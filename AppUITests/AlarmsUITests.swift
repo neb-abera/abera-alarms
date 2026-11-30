@@ -1376,6 +1376,10 @@ final class AlarmsUITests: XCTestCase {
             app.menuItems["Select All"].tap()
             field.typeText(text)
         } else {
+            // The caret goes to the end first. At Accessibility L the tap
+            // left it before the 1, the deletes removed nothing, and 2
+            // became 21 (CI, 2026-11-27).
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
             let old = (field.value as? String) ?? ""
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2) + text)
         }
@@ -2017,6 +2021,35 @@ extension AlarmsUITests {
         XCTAssertEqual(reopened.value as? String, "2")
         reveal(app.datePickers["step-every-0-from"], in: app)
         XCTAssertTrue(app.datePickers["step-every-0-from"].exists, app.debugDescription)
+    }
+
+    /// One alarm holds both nights. The step of this ring has a circle, and
+    /// the step of the other night is listed with the day it rings next.
+    /// The count is of this ring only. Neb said on 2026-11-29 that he
+    /// could not see his tretinoin and serum routines had become one.
+    func testTheStepOfTheOtherNightIsListedUnderTheSameAlarm() {
+        let app = launch("-demo-alternate", tab: nil)
+        let night = routine(app, "Night")
+        XCTAssertTrue(night.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(night, in: app)
+        openSteps(app, "Night")
+        let toggle = app.descendants(matching: .any)["steps-toggle-Night"].firstMatch
+        scrollTo(toggle, in: app)
+        XCTAssertTrue(toggle.label.contains("0 of 3 done"), toggle.label)
+        let moisturizer = first(app, "step-Moisturizer-")
+        for _ in 0..<6 where !moisturizer.exists { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertTrue(moisturizer.waitForExistence(timeout: 5), app.debugDescription)
+        let rings = ["Tretinoin", "Night serum"].filter { first(app, "step-\($0)-").exists }
+        let rests = ["Tretinoin", "Night serum"].filter { first(app, "resting-step-\($0)-").exists }
+        XCTAssertEqual(rings.count, 1, app.debugDescription)
+        XCTAssertEqual(rests.count, 1, app.debugDescription)
+        XCTAssertNotEqual(rings, rests)
+        let resting = first(app, "resting-step-\(rests.first ?? "")-")
+        XCTAssertTrue(resting.label.contains("Not this time. Every 2 days. Its next day is "), resting.label)
+        // It has no circle to check off.
+        XCTAssertFalse(first(app, "check-\(rests.first ?? "")-").exists)
+        // It sits inside the screen at his text size too.
+        XCTAssertLessThanOrEqual(resting.frame.maxX, app.windows.firstMatch.frame.width)
     }
 
     /// A ring that has rung, delayed, rings again through iOS at its new

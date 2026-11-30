@@ -94,6 +94,32 @@ import Testing
         #expect(RoutineStep.problems([tretinoin, serum, wash]).isEmpty)
     }
 
+    /// Neb said on 2026-11-29 that he could not see the two routines had
+    /// become one. The row hid the step of the other night.
+    @Test func theStepOfTheOtherNightIsListedWithItsNextDay() {
+        let friday = RoutineCycle.make(night, at: at(21, 30, day: 27), calendar: calendar)
+        #expect(friday.resting(of: night).map(\.label) == ["Night serum"])
+        #expect(friday.plannedDay(calendar: calendar) == calendar.startOfDay(for: at(21, 30, day: 27)))
+        let saturday = RoutineCycle.make(night, at: at(21, 30, day: 28), calendar: calendar)
+        #expect(saturday.resting(of: night).map(\.label) == ["Tretinoin"])
+        let words = serum.restingWords(on: at(21, 30, day: 27), calendar: calendar) ?? ""
+        #expect(words.hasPrefix("Every 2 days. Its next day is "))
+        #expect(words.contains("28") && words.contains("Sat"))
+        #expect(serum.restingWords(on: at(21, 30, day: 28), calendar: calendar) == nil)
+        #expect(wash.restingWords(on: at(21, 30, day: 27), calendar: calendar) == nil)
+        // Every 3 days from the 27th: the 28th and 29th rest, and both name the 30th.
+        var third = tretinoin
+        third.everyDays = 3
+        #expect(third.restingWords(on: at(8, 0, day: 28), calendar: calendar)?.contains("30") == true)
+        #expect(third.restingWords(on: at(8, 0, day: 29), calendar: calendar)?.contains("30") == true)
+        // A ring delayed into the next day keeps the steps of its own day.
+        var late = night
+        late.delays = [friday.stamp: 240]
+        let moved = RoutineCycle.make(late, at: at(21, 30, day: 27), calendar: calendar)
+        #expect(moved.resting(of: late).map(\.label) == ["Night serum"])
+        #expect(moved.plannedDay(calendar: calendar) == friday.plannedDay(calendar: calendar))
+    }
+
     @Test func theWordsBesideAStepNameItsFirstDay() {
         let words = tretinoin.everyWords(calendar: calendar) ?? ""
         #expect(words.hasPrefix("every 2 days from "))

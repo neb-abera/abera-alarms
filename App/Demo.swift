@@ -43,6 +43,7 @@
             if arguments.contains("-demo-steps") { initial.routines.append(morning) }
             if arguments.contains("-demo-step-soon") { initial.routines.append(pills(now: Date())) }
             if arguments.contains("-demo-ring-soon") { initial.routines.append(gym(now: Date())) }
+            if arguments.contains("-demo-alternate") { initial.routines.append(night(now: Date())) }
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
@@ -113,6 +114,30 @@
                 context.fill(CGRect(origin: .zero, size: size))
             }
             return image.jpegData(compressionQuality: 0.8)
+        }
+
+        /// Night at 21:30 every day. Tretinoin rings every 2 days from
+        /// today and Night serum every 2 days from tomorrow, so each ring
+        /// has one of them and lists the other as sitting out.
+        static func night(now: Date) -> Routine {
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+            return Routine(
+                id: UUID(uuidString: "00000000-0000-4000-8000-000000000006")!, label: "Night",
+                hour: 21, minute: 30, days: [1, 2, 3, 4, 5, 6, 7],
+                steps: [
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000061")!, label: "Wash face",
+                        offsetMinutes: 1),
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000062")!, label: "Tretinoin",
+                        offsetMinutes: 24, everyDays: 2, startsOn: StepDays.text(now)),
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000063")!, label: "Night serum",
+                        offsetMinutes: 3, everyDays: 2, startsOn: StepDays.text(tomorrow)),
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000064")!, label: "Moisturizer",
+                        offsetMinutes: 3),
+                ])
         }
 
         /// Pills at the current minute, every day. Skip me and Take

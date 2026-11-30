@@ -64,6 +64,22 @@ public struct RoutineStep: Codable, Equatable, Hashable, Sendable, Identifiable 
         return "every \(everyDays) days from \(first.formatted(style))"
     }
 
+    /// "Every 2 days. Its next day is Tue 1 Dec." for a step that sits out
+    /// the ring on the local day `date` falls on, or nil when it rings then.
+    /// The alarm row lists such a step, so a step that alternates with
+    /// another stays in view on the night it does not ring.
+    public func restingWords(on date: Date, calendar: Calendar = .current) -> String? {
+        guard !ringsOn(date, calendar: calendar) else { return nil }
+        let day = calendar.startOfDay(for: date)
+        let next = (1..<everyDays).lazy
+            .compactMap { calendar.date(byAdding: .day, value: $0, to: day) }
+            .first { ringsOn($0, calendar: calendar) }
+        guard let next else { return "Every \(everyDays) days." }
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated)
+        style.timeZone = calendar.timeZone
+        return "Every \(everyDays) days. Its next day is \(next.formatted(style))."
+    }
+
     /// The label as sent: trimmed, and "Step" when empty.
     public var sentLabel: String {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -134,6 +150,18 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
         public var at: Date
         public var key: String
         public var id: UUID { step.id }
+    }
+
+    /// The routine steps that sit this ring out, in the routine order.
+    public func resting(of routine: Routine) -> [RoutineStep] {
+        let ringing = Set(steps.map(\.id))
+        return routine.steps.filter { !ringing.contains($0.id) }
+    }
+
+    /// The local day the ring was planned for, from its stamp. A delay
+    /// moves the ring, and its steps stay those of this day.
+    public func plannedDay(calendar: Calendar) -> Date? {
+        StepDays.date(String(stamp.prefix(10)), calendar: calendar)
     }
 
     static func parentKey(routineID: UUID, stamp: String) -> String {
