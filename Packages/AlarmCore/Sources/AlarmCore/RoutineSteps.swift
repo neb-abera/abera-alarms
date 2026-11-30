@@ -195,7 +195,10 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
     static func make(_ routine: Routine, at planned: Date, calendar: Calendar) -> RoutineCycle {
         let stamp = routine.schedule.stamp(of: planned, calendar: calendar)
         let at = planned.addingTimeInterval(TimeInterval((routine.delays[stamp] ?? 0) * 60))
-        let steps = RoutineStep.ringing(routine.steps, on: planned, calendar: calendar).map { step, minutes in
+        // A step counts its days from the stamp's day, as abera.tech does:
+        // a ring the clocks moved past midnight keeps the steps of its own day.
+        let day = StepDays.date(String(stamp.prefix(10)), calendar: calendar) ?? planned
+        let steps = RoutineStep.ringing(routine.steps, on: day, calendar: calendar).map { step, minutes in
             StepRing(
                 step: step, at: at.addingTimeInterval(TimeInterval(minutes * 60)),
                 key: stepKey(routineID: routine.id, stamp: stamp, stepID: step.id))
@@ -251,9 +254,12 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
     static func moved(_ routine: Routine, before: Date, now: Date, calendar: Calendar) -> [RoutineCycle] {
         let schedule = routine.schedule
         return routine.delays.keys.sorted().compactMap { stamp -> RoutineCycle? in
+            // A weekly ring is the ring of the stamp's day, which a clock
+            // change can put at another time than the stamp reads.
             guard let named = plannedDate(stamp, calendar: calendar),
                 let planned = schedule.fitsSystemRepeat
-                    ? named : schedule.ring(stamped: stamp, near: named, calendar: calendar),
+                    ? CivilDate(iso: String(stamp.prefix(10))).flatMap({ schedule.ring(on: $0, calendar: calendar) })
+                    : schedule.ring(stamped: stamp, near: named, calendar: calendar),
                 planned < before,
                 planned >= now.addingTimeInterval(-TimeInterval(RoutineDelay.minutes.upperBound * 60) - 86_400)
             else { return nil }

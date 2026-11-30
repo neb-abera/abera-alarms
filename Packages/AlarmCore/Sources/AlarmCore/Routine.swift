@@ -204,41 +204,68 @@ public struct RoutineSchedule: Codable, Equatable, Hashable, Sendable {
     }
 
     /// The next hour:minute after `now` on one of `days`, or on any day when
-    /// `days` is empty.
+    /// `days` is empty. Each day has one ring, at `instant(of:in:)` of that
+    /// day's hour:minute. The day before `now`'s is looked at too: a time
+    /// the clocks skip across midnight rings on the day after its own.
     func clockFire(after now: Date, on days: [Int], calendar: Calendar) -> Date? {
-        var best: Date?
-        let weekdays: [Int?] = days.isEmpty ? [nil] : days.map { Optional($0) }
-        for iso in weekdays {
-            var components = DateComponents(hour: hour, minute: minute, second: 0)
-            // Calendar weekdays run Sunday 1 to Saturday 7. ISO runs Monday 1 to Sunday 7.
-            if let iso { components.weekday = iso % 7 + 1 }
-            var after = now
-            var found: Date?
-            // Two tries: the second skips the repeat of an hour the clocks passed twice.
-            for _ in 0..<2 {
-                guard
-                    let next = calendar.nextDate(
-                        after: after, matching: components, matchingPolicy: .nextTime, direction: .forward)
-                else { break }
-                if isRepeat(next, calendar: calendar) {
-                    after = next
-                    continue
-                }
-                found = next
-                break
-            }
-            if let found, best == nil || found < best! { best = found }
+        let zone = calendar.timeZone
+        guard let first = CivilDate(now, in: zone).adding(days: -1) else { return nil }
+        // Yesterday, today, and the 7 days after: every weekday comes up.
+        for ahead in 0..<9 {
+            guard let day = first.adding(days: ahead) else { return nil }
+            guard days.isEmpty || days.contains(day.weekday) else { continue }
+            if let ring = instant(of: day, in: zone), ring > now { return ring }
         }
-        return best
+        return nil
     }
 
-    /// True for the second pass of a wall-clock time, when the same time
-    /// read on the clock one hour earlier.
-    private func isRepeat(_ date: Date, calendar: Calendar) -> Bool {
-        let earlier = date.addingTimeInterval(-3600)
-        let now = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        let then = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: earlier)
-        return now == then
+    /// When hour:minute of `day` comes in `zone`, as abera.tech resolves a
+    /// local time. A time the clocks pass twice is its first pass. A time
+    /// the clocks skip is the first instant after the gap, whatever the
+    /// gap's length and wherever it starts: 02:00 to 03:00 in New York,
+    /// 23:00 to 00:00 in Nuuk, 02:00 to 02:30 on Lord Howe Island, 02:45 to
+    /// 03:45 on the Chatham Islands. `Calendar.nextDate` rang nothing in the
+    /// second and third, and 15 minutes late in the fourth.
+    func instant(of day: CivilDate, in zone: TimeZone) -> Date? {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard
+            let naive = utc.date(
+                from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute))
+        else { return nil }
+        // The offsets a day either side of the time: the same, or the two
+        // sides of one clock change.
+        let near = naive.addingTimeInterval(TimeInterval(-zone.secondsFromGMT(for: naive)))
+        let before = zone.secondsFromGMT(for: near.addingTimeInterval(-86_400))
+        let after = zone.secondsFromGMT(for: near.addingTimeInterval(86_400))
+        // An instant reads the local time when the offset there is the one it was worked out with.
+        let reads = [before, after]
+            .map { (naive.addingTimeInterval(TimeInterval(-$0)), $0) }
+            .filter { zone.secondsFromGMT(for: $0.0) == $0.1 }
+            .map(\.0)
+        if let first = reads.min() { return first }
+        // No instant reads it: the clocks skipped it. The change lies
+        // between the two candidates, and the ring is the instant of the change.
+        var low = naive.addingTimeInterval(TimeInterval(-max(before, after)))
+        var high = naive.addingTimeInterval(TimeInterval(-min(before, after)))
+        let old = zone.secondsFromGMT(for: low)
+        guard zone.secondsFromGMT(for: high) != old else { return nil }
+        while high.timeIntervalSince(low) > 1 {
+            let middle = low.addingTimeInterval((high.timeIntervalSince(low) / 2).rounded(.down))
+            if zone.secondsFromGMT(for: middle) == old { low = middle } else { high = middle }
+        }
+        return high
+    }
+
+    /// The local day a wall-clock ring belongs to: the day whose hour:minute
+    /// resolves to it. That is the day the ring reads, except for a time
+    /// the clocks skipped across midnight, which rings on the day after its
+    /// own (23:30 in Nuuk when 23:00 becomes 00:00).
+    func day(of ring: Date, in zone: TimeZone) -> CivilDate {
+        let own = CivilDate(ring, in: zone)
+        if instant(of: own, in: zone) == ring { return own }
+        let before = CivilDate(ring.addingTimeInterval(-1), in: zone)
+        return instant(of: before, in: zone) == ring ? before : own
     }
 }
 
