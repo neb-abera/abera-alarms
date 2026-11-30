@@ -21,24 +21,15 @@ import Testing
 
     static let id = UUID(uuidString: "0D8C6F1E-3F6E-4A53-9D53-8F1B2A7C4D10")!
 
-    /// Vectors the phone does not meet, found on 2026-11-26. All five are
-    /// a time the clocks skip where the gap does not run from one whole
-    /// hour to the next inside one day: 23:00 to 00:00 in Nuuk, 02:00 to
-    /// 02:30 on Lord Howe Island, and 02:45 to 03:45 on the Chatham
-    /// Islands. The contract rings at the next time that exists, and
-    /// abera.tech does. `clockFire` asks `Calendar.nextDate`. In Nuuk and
-    /// on Lord Howe Island it gives no ring for that day. On the Chatham
-    /// Islands it gives 04:00, 15 minutes late. Linux and macOS 26 agree.
-    /// A vector leaves this list when the phone rings it.
-    static let knownDifferences: Set<String> = [
-        "every day at 23:30 in Nuuk, where the clocks skip 23:00 to 00:00: "
-            + "the ring is at 00:00 the next day under the 23:30 stamp of its own day",
-        "weekdays every day at 23:30 in Nuuk across the same night",
-        "every day at 02:07 on Lord Howe Island, where the clocks skip 02:00 to 02:30: the ring is at 02:30",
-        "weekdays every 3 weeks at 02:07 on Lord Howe Island: "
-            + "the skipped Sunday rings at 02:30 and the Monday of the off week does not ring",
-        "every day at 03:15 on the Chatham Islands, where the clocks skip 02:45 to 03:45: the ring is at 03:45",
-    ]
+    /// Vectors the phone does not meet. None since 2026-11-30. Five were
+    /// listed from 2026-11-26: a time the clocks skip where the gap does
+    /// not run from one whole hour to the next inside one day (23:00 to
+    /// 00:00 in Nuuk, 02:00 to 02:30 on Lord Howe Island, 02:45 to 03:45 on
+    /// the Chatham Islands). `clockFire` asked `Calendar.nextDate`, which
+    /// rang nothing or 15 minutes late. It now resolves the local time
+    /// itself (`RoutineSchedule.instant`). A name goes here only with the
+    /// reason the phone cannot meet it, and leaves when it does.
+    static let knownDifferences: Set<String> = []
 
     struct VectorFile: Decodable {
         var vectors: [Vector]

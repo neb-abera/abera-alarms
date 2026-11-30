@@ -55,11 +55,16 @@ extension RoutineSchedule {
     /// carries the time it rings at. Any other ring carries the routine's
     /// hour and minute, so on a day the clocks skip that time the ring
     /// sounds later and the stamp still names the time it was scheduled for.
+    /// A time skipped across midnight sounds on the next day, and the stamp
+    /// keeps the day it was scheduled for too.
     public func stamp(of ring: Date, calendar: Calendar) -> String {
+        guard isElapsed else {
+            return day(of: ring, in: calendar.timeZone).iso + String(format: "T%02d:%02d", hour, minute)
+        }
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: ring)
         return String(
             format: "%04d-%02d-%02dT%02d:%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
-            isElapsed ? parts.hour ?? 0 : hour, isElapsed ? parts.minute ?? 0 : minute)
+            parts.hour ?? 0, parts.minute ?? 0)
     }
 
     /// The next ring strictly after `now` of a series the alarm system
@@ -103,21 +108,19 @@ extension RoutineSchedule {
         if isElapsed {
             candidates = [0, 1800, 3600, 7200].map { named.addingTimeInterval($0) }
         } else {
-            candidates = [ring(on: CivilDate(named, in: calendar.timeZone), calendar: calendar)].compactMap { $0 }
+            // The day is the stamp's own. `named` can fall on another day when the clocks skipped the time.
+            candidates = [CivilDate(iso: String(stamp.prefix(10))).flatMap { ring(on: $0, calendar: calendar) }]
+                .compactMap { $0 }
         }
         return candidates.first {
             self.stamp(of: $0, calendar: calendar) == stamp && lastFire(atOrBefore: $0, calendar: calendar) == $0
         }
     }
 
-    /// When hour:minute comes on `day`, by the same rules as a weekday ring.
+    /// The ring of `day`: when its hour:minute comes, by the same rule as a
+    /// weekday ring. Never another day's ring.
     func ring(on day: CivilDate, calendar: Calendar) -> Date? {
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = calendar.timeZone
-        guard
-            let midnight = gregorian.date(from: DateComponents(year: day.year, month: day.month, day: day.day))
-        else { return nil }
-        return clockFire(after: midnight.addingTimeInterval(-1), on: [], calendar: calendar)
+        instant(of: day, in: calendar.timeZone)
     }
 
     // MARK: Every N minutes or hours
