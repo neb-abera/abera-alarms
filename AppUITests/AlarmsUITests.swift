@@ -1370,19 +1370,33 @@ final class AlarmsUITests: XCTestCase {
 
     /// Clears a text field and types into it.
     private func replace(_ field: XCUIElement, with text: String, in app: XCUIApplication) {
-        field.tap()
-        field.press(forDuration: 1)
-        if app.menuItems["Select All"].waitForExistence(timeout: 2) {
-            app.menuItems["Select All"].tap()
-            field.typeText(text)
-        } else {
-            // The caret goes to the end first. At Accessibility L the tap
-            // left it before the 1, the deletes removed nothing, and 2
-            // became 21 (CI, 2026-11-27).
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-            let old = (field.value as? String) ?? ""
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2) + text)
+        // A text that ends in Return leaves the field, so it is typed once
+        // and not read back.
+        let checked = !text.hasSuffix("\n")
+        for attempt in 0..<3 {
+            field.tap()
+            if attempt == 0 {
+                field.press(forDuration: 1)
+                if app.menuItems["Select All"].waitForExistence(timeout: 2) {
+                    app.menuItems["Select All"].tap()
+                    field.typeText(text)
+                } else {
+                    erase(field, thenType: text)
+                }
+            } else {
+                // The caret goes to the end first. At Accessibility L the
+                // tap left it before the 1, the deletes removed nothing,
+                // and 2 became 21 (CI, 2026-11-27).
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+                erase(field, thenType: text)
+            }
+            if !checked || poll(2, { field.value as? String == text }) { return }
         }
+    }
+
+    private func erase(_ field: XCUIElement, thenType text: String) {
+        let old = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2) + text)
     }
 
     private func result(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -2036,14 +2050,21 @@ extension AlarmsUITests {
         let toggle = app.descendants(matching: .any)["steps-toggle-Night"].firstMatch
         scrollTo(toggle, in: app)
         XCTAssertTrue(toggle.label.contains("0 of 3 done"), toggle.label)
-        let moisturizer = first(app, "step-Moisturizer-")
-        for _ in 0..<6 where !moisturizer.exists { app.collectionViews.firstMatch.swipeUp() }
-        XCTAssertTrue(moisturizer.waitForExistence(timeout: 5), app.debugDescription)
-        let rings = ["Tretinoin", "Night serum"].filter { first(app, "step-\($0)-").exists }
-        let rests = ["Tretinoin", "Night serum"].filter { first(app, "resting-step-\($0)-").exists }
+        // The list builds only the rows near the screen: each name is
+        // looked for as the list scrolls, and kept once seen.
+        var rings: Set<String> = []
+        var rests: Set<String> = []
+        for _ in 0..<8 {
+            for name in ["Tretinoin", "Night serum"] {
+                if first(app, "step-\(name)-").exists { rings.insert(name) }
+                if first(app, "resting-step-\(name)-").exists { rests.insert(name) }
+            }
+            if !rests.isEmpty { break }
+            app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+        }
         XCTAssertEqual(rings.count, 1, app.debugDescription)
         XCTAssertEqual(rests.count, 1, app.debugDescription)
-        XCTAssertNotEqual(rings, rests)
+        XCTAssertTrue(rings.isDisjoint(with: rests))
         let resting = first(app, "resting-step-\(rests.first ?? "")-")
         XCTAssertTrue(resting.label.contains("Not this time. Every 2 days. Its next day is "), resting.label)
         // It has no circle to check off.
