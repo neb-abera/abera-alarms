@@ -2340,6 +2340,14 @@ extension AlarmsUITests {
         XCTAssertTrue(amount.waitForExistence(timeout: 5), "\(size)\n\(app.debugDescription)")
         reach(amount, in: app)
         replace(amount, with: "999", in: app)
+        // Clearing the number keeps the field and its keyboard. At
+        // Accessibility L the row changed layout as it emptied, the keyboard
+        // went, and the digits typed next went nowhere (CI, 2026-11-30).
+        // Typed here with no second try, which would hide that.
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "\(size): the keyboard left when the number was cleared")
+        amount.typeText("999")
+        XCTAssertEqual(amount.value as? String, "999", "\(size): the number typed after clearing did not land")
         choose("months", from: "routine-every-unit", in: app)
         let unit = app.buttons["routine-every-unit"].firstMatch
         let number = fits(amount, "the interval number")
@@ -2349,6 +2357,9 @@ extension AlarmsUITests {
         // The number and its unit do not overlap, and the unit draws its
         // word, in the accent blue.
         XCTAssertFalse(number.intersects(unitFrame), "\(size): the number and the unit overlap")
+        // The unit's word stays on one line. "hour" broke into "hou" and
+        // "r", and its menu stood 1.8 times the number's height.
+        XCTAssertLessThan(unitFrame.height, number.height * 1.5, "\(size): the unit's word wrapped")
         reach(unit, in: app)
         XCTAssertGreaterThan(
             pixels(unit) { r, g, b in b > 180 && b > r + 80 && b > g + 30 }, 40, "\(size): the unit shows no text")

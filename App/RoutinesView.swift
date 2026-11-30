@@ -410,9 +410,9 @@ struct RoutineEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var time: Date
     @State private var choice: RepeatChoice
-    /// Weeks between ring weeks, for days of the week. 0 while the field is empty.
+    /// Weeks between ring weeks, for days of the week. 1 while the field is empty.
     @State private var weeks: Int
-    /// The N of an interval. 0 while the field is empty.
+    /// The N of an interval. 1 while the field is empty.
     @State private var every: Int
     @State private var unit: RoutineUnit
     @State private var starts: Date
@@ -634,29 +634,41 @@ struct RoutineEditor: View {
     }
 }
 
-/// "Every", a typed number, and its unit: "Every 97 minutes". On one line,
-/// or the number and unit under the word when the text is large.
+/// "Every", a typed number, and its unit: "Every 97 minutes". On one line
+/// at the standard text sizes, the number and unit under the word at the
+/// accessibility sizes, and each on its own line at the three largest.
+///
+/// The layout follows the text size alone. It was a ViewThatFits. At
+/// Accessibility L, clearing the number made the unit read "hours", one
+/// letter wider than "hour", the row changed layout, the new field had no
+/// keyboard, and the digits typed next went nowhere (CI, 2026-11-30). The
+/// one-line layout also broke "hour" into "hou" and "r".
 struct EveryRow<Trailing: View>: View {
     @Binding var amount: Int
     let id: String
     let unit: Trailing
+    /// What the field shows. Empty is 1, shown as a grey 1, so a typed
+    /// number replaces it and never lands beside a 1 already there.
+    @State private var text: String
     /// Wide enough for 999 at the text size in use.
     @ScaledMetric(relativeTo: .body) private var fieldWidth: CGFloat = 64
+    @Environment(\.dynamicTypeSize) private var textSize
 
     init(amount: Binding<Int>, id: String, @ViewBuilder unit: () -> Trailing) {
         _amount = amount
+        _text = State(initialValue: amount.wrappedValue == 1 ? "" : String(amount.wrappedValue))
         self.id = id
         self.unit = unit()
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
+        if textSize >= .accessibility3 {
+            VStack(alignment: .leading) {
                 Text("Every")
                 field
                 unit
-                Spacer(minLength: 0)
             }
+        } else if textSize.isAccessibilitySize {
             VStack(alignment: .leading) {
                 Text("Every")
                 HStack {
@@ -665,23 +677,29 @@ struct EveryRow<Trailing: View>: View {
                     Spacer(minLength: 0)
                 }
             }
+        } else {
+            HStack {
+                Text("Every")
+                field
+                unit
+                Spacer(minLength: 0)
+            }
         }
     }
 
-    // An empty field shows a grey 0, so a typed number replaces it.
     private var field: some View {
-        TextField(
-            "Every",
-            text: Binding(
-                get: { amount == 0 ? "" : String(amount) },
-                set: { amount = min(TimeSpan.amount(typed: $0), 9999) }),
-            prompt: Text("0")
-        )
-        .keyboardType(.numberPad)
-        .multilineTextAlignment(.trailing)
-        .textFieldStyle(.roundedBorder)
-        .frame(width: fieldWidth)
-        .accessibilityIdentifier("\(id)-amount")
+        TextField("Every", text: $text, prompt: Text("1"))
+            .keyboardType(.numberPad)
+            .multilineTextAlignment(.trailing)
+            .textFieldStyle(.roundedBorder)
+            .frame(width: fieldWidth)
+            .accessibilityIdentifier("\(id)-amount")
+            .onChange(of: text) { _, typed in
+                // Digits only, four at most, so a paste of "30 min" keeps 30.
+                let digits = String(typed.filter(\.isWholeNumber).prefix(4))
+                if digits != typed { text = digits }
+                amount = digits.isEmpty ? 1 : Int(digits) ?? 1
+            }
     }
 }
 
