@@ -2341,8 +2341,9 @@ extension AlarmsUITests {
     }
 
     private func repeatControlsFit(at size: String) {
-        // About 60 s on the Xcode 27 runner and 100 s on the Xcode 26.5 one.
-        executionTimeAllowance = 180
+        // About 60 s on the Xcode 27 runner and 100 s on the Xcode 26.5 one. On
+        // 2026-11-30 the launch alone took 70 s on Xcode 26.5 and 180 s ran out.
+        executionTimeAllowance = 300
         let app = launch("-UIPreferredContentSizeCategoryName", size, tab: nil)
         XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10), "\(size)\n\(app.debugDescription)")
         app.buttons["add-routine"].tap()
