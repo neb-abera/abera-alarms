@@ -53,7 +53,10 @@ final class AlarmsUITests: XCTestCase {
     /// pushes the row down, and tapping it scrolls the picker away.
     private func show(_ side: String, in app: XCUIApplication) {
         let button = app.segmentedControls.buttons[side]
-        for _ in 0..<5 where !button.exists { app.collectionViews.firstMatch.swipeDown() }
+        for _ in 0..<5 {
+            guard !button.exists else { break }
+            app.collectionViews.firstMatch.swipeDown()
+        }
         button.tap()
     }
 
@@ -446,7 +449,10 @@ final class AlarmsUITests: XCTestCase {
         // The list builds only the rows on screen: look at the top, then lower down.
         if !flight.waitForExistence(timeout: 10) {
             app.collectionViews.firstMatch.swipeDown()
-            for _ in 0..<4 where !flight.waitForExistence(timeout: 2) { app.collectionViews.firstMatch.swipeUp() }
+            for _ in 0..<4 {
+                guard !flight.waitForExistence(timeout: 2) else { break }
+                app.collectionViews.firstMatch.swipeUp()
+            }
         }
         XCTAssertTrue(flight.exists, app.debugDescription)
         flight.tap()
@@ -663,7 +669,8 @@ final class AlarmsUITests: XCTestCase {
         // tab bar moves between tabs: at 22:51 UTC the row sat half under it,
         // and the swipe opened the Alarms tab.
         let bar = app.tabBars.firstMatch
-        for _ in 0..<6 where !pt.isHittable || pt.frame.maxY > bar.frame.minY - 24 {
+        for _ in 0..<6 {
+            guard !pt.isHittable || pt.frame.maxY > bar.frame.minY - 24 else { break }
             app.collectionViews.firstMatch.swipeUp()
         }
         snap("scrolled", app)
@@ -672,7 +679,8 @@ final class AlarmsUITests: XCTestCase {
         // dialog. Both are ways a person reaches it, so either passes.
         let delete = app.buttons["Delete"].firstMatch
         let one = app.buttons["Delete This Event"]
-        for _ in 0..<2 where !delete.exists && !one.exists && pt.exists {
+        for _ in 0..<2 {
+            guard !delete.exists && !one.exists && pt.exists else { break }
             pt.swipeLeft()
             _ = poll(5) { delete.exists || one.exists }
             snap("swiped", app)
@@ -737,6 +745,132 @@ final class AlarmsUITests: XCTestCase {
         let added = routine(app, "Alarm")
         XCTAssertTrue(added.waitForExistence(timeout: 10))
         XCTAssertTrue(added.label.contains("Tue Thu"), added.label)
+    }
+
+    /// One short drag of the alarm editor, about a quarter of the screen,
+    /// so no row is jumped over. It starts above the keyboard and at the
+    /// form's right edge, clear of the time wheel. A full swipe moved the
+    /// form past the start date at large text (CI, 2026-11-25).
+    private func nudge(_ app: XCUIApplication, up: Bool) {
+        let form = app.collectionViews.firstMatch
+        let low = form.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.50))
+        let high = form.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.25))
+        if up {
+            low.press(forDuration: 0.05, thenDragTo: high)
+        } else {
+            high.press(forDuration: 0.05, thenDragTo: low)
+        }
+    }
+
+    /// The editor scrolled down until its form has built `element`. A form
+    /// builds only the rows on screen, and the repeat rows pushed the steps
+    /// below it. An element already built costs one query: a `for where`
+    /// loop asked 24 times, 3 to 6 s for each control (CI, 2026-11-25).
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<6 {
+            if element.exists { return }
+            nudge(app, up: true)
+        }
+    }
+
+    /// The editor scrolled until `element` can be tapped: down the form
+    /// first, then back up it. `above` looks up the form first, for a
+    /// control known to be over the rows on screen.
+    private func reach(_ element: XCUIElement, in app: XCUIApplication, above: Bool = false) {
+        for _ in 0..<(above ? 10 : 6) {
+            if element.exists && element.isHittable { return }
+            nudge(app, up: !above)
+        }
+        for _ in 0..<(above ? 6 : 10) {
+            if element.exists && element.isHittable { return }
+            nudge(app, up: above)
+        }
+    }
+
+    /// Neb asked on 2026-11-25 to set an alarm by a number and a unit: every
+    /// 97 minutes.
+    func testAddingARoutineThatRepeatsEvery97Minutes() {
+        let app = launch(tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        let save = app.buttons["save-routine"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        choose("Every…", from: "routine-repeat", in: app)
+        let amount = app.textFields["routine-every-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
+        // An interval has no days of the week.
+        XCTAssertFalse(app.buttons["day-2"].exists)
+        replace(amount, with: "97", in: app)
+        choose("minutes", from: "routine-every-unit", in: app)
+        XCTAssertEqual(amount.value as? String, "97")
+        let note = app.staticTexts["repeat-note"]
+        reveal(note, in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["routine-starts"].firstMatch.exists, app.debugDescription)
+        XCTAssertTrue(waitFor(note, labelContaining: "Repeats: Every 97 minutes, from "), note.label)
+        XCTAssertTrue(
+            note.label.hasSuffix("It rings until you stop it. The phone sets the next rings each time it syncs."),
+            note.label)
+        save.tap()
+        let added = routine(app, "Alarm")
+        XCTAssertTrue(added.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(added.label.contains("Alarm, Every 97 minutes"), added.label)
+        XCTAssertTrue(waitFor(added, labelContaining: "Rings in ", timeout: 15), added.label)
+
+        // The editor opens on what was saved.
+        added.tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(amount.value as? String, "97")
+        XCTAssertTrue(
+            app.buttons["routine-every-unit"].firstMatch.label.contains("minutes"),
+            app.buttons["routine-every-unit"].firstMatch.label)
+        reveal(note, in: app)
+        XCTAssertTrue(waitFor(note, labelContaining: "Every 97 minutes"), note.label)
+    }
+
+    /// Every other week on the days chosen.
+    func testAddingARoutineOnDaysEveryTwoWeeks() {
+        let app = launch(tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        let save = app.buttons["save-routine"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        let note = app.staticTexts["repeat-note"]
+        // A day tapped with no repeat chosen sets days of the week.
+        app.buttons["day-2"].tap()
+        app.buttons["day-4"].tap()
+        XCTAssertEqual(note.label, "Repeats: Tue Thu. It rings until you stop it.")
+        let weeks = app.textFields["routine-weeks-amount"]
+        XCTAssertTrue(weeks.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(weeks.value as? String, "1")
+        // Every week needs no start date.
+        XCTAssertFalse(app.descendants(matching: .any)["routine-starts"].firstMatch.exists)
+        replace(weeks, with: "2", in: app)
+        reveal(note, in: app)
+        XCTAssertTrue(waitFor(note, labelContaining: "Repeats: Every 2 weeks on Tue Thu, from "), note.label)
+        XCTAssertTrue(app.descendants(matching: .any)["routine-starts"].firstMatch.waitForExistence(timeout: 5))
+        save.tap()
+        let added = routine(app, "Alarm")
+        XCTAssertTrue(added.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(added.label.contains("Alarm, Every 2 weeks on Tue Thu"), added.label)
+    }
+
+    /// No repeat in the menu takes the days off again.
+    func testChoosingNoRepeatClearsTheDays() {
+        let app = launch(tab: nil)
+        let wake = routine(app, "Wake")
+        XCTAssertTrue(wake.waitForExistence(timeout: 10))
+        wake.tap()
+        let note = app.staticTexts["repeat-note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        XCTAssertEqual(note.label, "Repeats: Weekdays. It rings until you stop it.")
+        // The menu shows the choice in its label or its value.
+        let menu = app.buttons["routine-repeat"].firstMatch
+        XCTAssertTrue(
+            "\(menu.label) \(menu.value as? String ?? "")".contains("Days of the week"), menu.debugDescription)
+        choose("No repeat", from: "routine-repeat", in: app)
+        XCTAssertTrue(waitFor(note, labelContaining: "No repeat."), note.label)
+        XCTAssertEqual(app.buttons["day-1"].value as? String, "Off")
+        XCTAssertFalse(app.textFields["routine-weeks-amount"].exists)
     }
 
     func testAddingARoutineOfflineSetsItAndSaysItWaits() {
@@ -860,7 +994,10 @@ final class AlarmsUITests: XCTestCase {
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
         wake.tap()
         let label = app.textFields["routine-label"]
-        XCTAssertTrue(label.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        // The label sits below the repeat rows.
+        reach(label, in: app)
+        XCTAssertTrue(label.waitForExistence(timeout: 5), app.debugDescription)
         label.tap()
         label.press(forDuration: 1)
         if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
@@ -873,7 +1010,10 @@ final class AlarmsUITests: XCTestCase {
         let delete = app.buttons["delete-routine"]
         // It sits below the Steps section.
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
-        for _ in 0..<5 where !delete.isHittable { app.swipeUp() }
+        for _ in 0..<5 {
+            guard !delete.isHittable else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(delete.waitForExistence(timeout: 5), app.debugDescription)
         delete.tap()
         XCTAssertTrue(waitForGone(routine(app, "Gym")))
@@ -1241,15 +1381,33 @@ final class AlarmsUITests: XCTestCase {
 
     /// Clears a text field and types into it.
     private func replace(_ field: XCUIElement, with text: String, in app: XCUIApplication) {
-        field.tap()
-        field.press(forDuration: 1)
-        if app.menuItems["Select All"].waitForExistence(timeout: 2) {
-            app.menuItems["Select All"].tap()
-            field.typeText(text)
-        } else {
-            let old = (field.value as? String) ?? ""
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2) + text)
+        // A text that ends in Return leaves the field, so it is typed once
+        // and not read back.
+        let checked = !text.hasSuffix("\n")
+        for attempt in 0..<3 {
+            field.tap()
+            if attempt == 0 {
+                field.press(forDuration: 1)
+                if app.menuItems["Select All"].waitForExistence(timeout: 2) {
+                    app.menuItems["Select All"].tap()
+                    field.typeText(text)
+                } else {
+                    erase(field, thenType: text)
+                }
+            } else {
+                // The caret goes to the end first. At Accessibility L the
+                // tap left it before the 1, the deletes removed nothing,
+                // and 2 became 21 (CI, 2026-11-27).
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+                erase(field, thenType: text)
+            }
+            if !checked || poll(2, { field.value as? String == text }) { return }
         }
+    }
+
+    private func erase(_ field: XCUIElement, thenType text: String) {
+        let old = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2) + text)
     }
 
     private func result(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -1342,7 +1500,10 @@ extension AlarmsUITests {
 
     /// The Alarms tab scrolled until `element` shows.
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<6 where !element.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        for _ in 0..<6 {
+            guard !element.isHittable else { break }
+            app.collectionViews.firstMatch.swipeUp()
+        }
     }
 
     private func clock(_ hour: Int, _ minute: Int) -> String {
@@ -1361,7 +1522,10 @@ extension AlarmsUITests {
         let toggle = app.descendants(matching: .any)["steps-toggle-\(label)"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(toggle, in: app)
-        if toggle.value as? String == "Closed" { toggle.tap() }
+        // Read once. Already open needs no second look.
+        let state = toggle.value as? String
+        if state == "Open" { return }
+        if state == "Closed" { toggle.tap() }
         XCTAssertTrue(poll(5) { toggle.value as? String == "Open" }, "\(label) steps did not open")
     }
 
@@ -1396,11 +1560,14 @@ extension AlarmsUITests {
 
     /// Scrolls a form until `element` sits above the keyboard. A step's
     /// Rings every row put the second step's time under it (2026-11-26).
+    /// The form builds the row first when it is not there yet, then moves
+    /// by the same short drag as `reveal` and `reach`.
     private func aboveKeyboard(_ element: XCUIElement, in app: XCUIApplication) {
+        reveal(element, in: app)
         let keyboard = app.keyboards.firstMatch
-        for _ in 0..<5 where keyboard.exists && element.frame.maxY > keyboard.frame.minY - 8 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+        for _ in 0..<5 {
+            guard keyboard.exists, element.exists, element.frame.maxY > keyboard.frame.minY - 8 else { return }
+            nudge(app, up: true)
         }
     }
 
@@ -1409,25 +1576,33 @@ extension AlarmsUITests {
     }
 
     func testAddingStepsToAnAlarmShowsThemUnderIt() {
+        // 70 s on the xcode-27 runner on a normal run (CI, 2026-11-30), with
+        // two fields typed and the list scrolled: 50 s short of the default.
+        executionTimeAllowance = 240
         let app = launch(tab: nil)
         XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
         app.buttons["add-routine"].tap()
         let save = app.buttons["save-routine"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
+        // The label sits below the repeat rows.
+        reach(app.textFields["routine-label"], in: app)
         app.textFields["routine-label"].tap()
         app.textFields["routine-label"].typeText("Get up")
         let addStep = app.buttons["add-step"]
-        for _ in 0..<4 where !addStep.isHittable { app.swipeUp() }
+        reach(addStep, in: app)
         addStep.tap()
         let firstLabel = app.textFields["step-label-0"]
+        reach(firstLabel, in: app)
         XCTAssertTrue(firstLabel.waitForExistence(timeout: 5), app.debugDescription)
         firstLabel.tap()
         firstLabel.typeText("Take medication")
+        reveal(app.textFields["step-after-0-amount"], in: app)
         XCTAssertEqual(app.textFields["step-after-0-amount"].value as? String, "5")
-        for _ in 0..<4 where !addStep.isHittable { app.swipeUp() }
+        reach(addStep, in: app)
         addStep.tap()
         let secondLabel = app.textFields["step-label-1"]
-        XCTAssertTrue(secondLabel.waitForExistence(timeout: 5))
+        reach(secondLabel, in: app)
+        XCTAssertTrue(secondLabel.waitForExistence(timeout: 5), app.debugDescription)
         secondLabel.tap()
         secondLabel.typeText("Beauty care")
         let amount = app.textFields["step-after-1-amount"]
@@ -1487,6 +1662,10 @@ extension AlarmsUITests {
     }
 
     func testACheckOffKeepsItsNote() {
+        // It takes about 30 s. As the second test after boot on the xcode-27
+        // runner each query took 2 to 7 s and typing the note 27 s: it was
+        // at 120 s with the note saved and one reopen left (CI, 2026-11-30).
+        executionTimeAllowance = 240
         let app = launch("-demo-steps", tab: nil)
         openSteps(app, "Morning")
         let line = first(app, "step-Take medication-")
@@ -1517,7 +1696,10 @@ extension AlarmsUITests {
         let earlier = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'history-step-Take medication-' AND label CONTAINS 'Vitamin D'")
         ).firstMatch
-        for _ in 0..<4 where !earlier.exists { app.swipeUp() }
+        for _ in 0..<4 {
+            guard !earlier.exists else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(earlier.waitForExistence(timeout: 5), app.debugDescription)
         let missed = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'history-step-Beauty care-' AND label CONTAINS 'Missed'")
@@ -1525,7 +1707,10 @@ extension AlarmsUITests {
         XCTAssertTrue(missed.exists, app.debugDescription)
 
         let photo = first(app, "history-photo-Take medication-")
-        for _ in 0..<4 where !photo.isHittable { app.swipeUp() }
+        for _ in 0..<4 {
+            guard !photo.isHittable else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(photo.waitForExistence(timeout: 5), app.debugDescription)
         photo.tap()
         XCTAssertTrue(app.images["history-photo-full"].waitForExistence(timeout: 10), app.debugDescription)
@@ -1555,12 +1740,26 @@ extension AlarmsUITests {
         // which a second pass found and tapped once the picker had closed.
         let picture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
         let shown = app.images["completion-photo"]
+        // The picker's first load can outlast the wait. One tap at 61 s
+        // landed before the grid had drawn, nothing was picked, and the test
+        // waited 30 s for a photo that never came (CI, 2026-11-30). A tap
+        // at the first photo's place is tried again until a photo shows, and
+        // the photo itself is tapped once the tree lists it.
+        let center = CGVector(dx: 0.5, dy: 0.5)
         if picture.waitForExistence(timeout: 20) {
-            picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            picture.coordinate(withNormalizedOffset: center).tap()
+            _ = shown.waitForExistence(timeout: 30)
         } else {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.72)).tap()
+            for _ in 0..<4 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.72)).tap()
+                if shown.waitForExistence(timeout: 15) { break }
+                if picture.waitForExistence(timeout: 3) {
+                    picture.coordinate(withNormalizedOffset: center).tap()
+                    _ = shown.waitForExistence(timeout: 30)
+                    break
+                }
+            }
         }
-        _ = shown.waitForExistence(timeout: 30)
         XCTAssertTrue(shown.exists, app.debugDescription)
         app.buttons["save-completion"].tap()
         XCTAssertTrue(waitFor(line, labelContaining: "Done today, ", timeout: 10), line.label)
@@ -1604,8 +1803,12 @@ extension AlarmsUITests {
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
         wake.tap()
         let existing = app.buttons["add-existing-step"]
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        // The form builds only the rows on screen. With the repeat rows
+        // above it, Add Step is the last one built when the editor opens
+        // (CI, 2026-11-25), so scroll before looking.
+        reach(existing, in: app)
         XCTAssertTrue(existing.waitForExistence(timeout: 5), app.debugDescription)
-        for _ in 0..<4 where !existing.isHittable { app.swipeUp() }
         existing.tap()
         let weekend = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weekend,'")).firstMatch
         XCTAssertTrue(weekend.waitForExistence(timeout: 5), app.debugDescription)
@@ -1665,7 +1868,8 @@ extension AlarmsUITests {
         XCTAssertTrue(alert.contains("Take medication"), alert)
         XCTAssertFalse(alert.contains("Skip me"), alert)
         // The alert can move between finding Stop and the tap. Tap it while it shows.
-        for _ in 0..<5 where stop.exists {
+        for _ in 0..<5 {
+            guard stop.exists else { break }
             if stop.isHittable { stop.tap() }
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
@@ -1840,22 +2044,28 @@ extension AlarmsUITests {
         app.buttons["add-routine"].tap()
         let save = app.buttons["save-routine"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
+        // The label, the steps, and a step's rows sit below the repeat rows:
+        // the form builds each only once it is scrolled to.
+        reach(app.textFields["routine-label"], in: app)
         app.textFields["routine-label"].tap()
         app.textFields["routine-label"].typeText("Night")
         let addStep = app.buttons["add-step"]
-        for _ in 0..<4 where !addStep.isHittable { app.swipeUp() }
+        reach(addStep, in: app)
         addStep.tap()
         let label = app.textFields["step-label-0"]
+        reach(label, in: app)
         XCTAssertTrue(label.waitForExistence(timeout: 5), app.debugDescription)
         label.tap()
         label.typeText("Tretinoin")
         let every = app.textFields["step-every-0-amount"]
+        reveal(every, in: app)
         XCTAssertEqual(every.value as? String, "1", "an empty field shows a grey 1")
         XCTAssertFalse(app.datePickers["step-every-0-from"].exists)
         aboveKeyboard(every, in: app)
         every.tap()
         every.typeText("2")
         XCTAssertEqual(every.value as? String, "2")
+        reveal(app.datePickers["step-every-0-from"], in: app)
         XCTAssertTrue(app.datePickers["step-every-0-from"].waitForExistence(timeout: 5), app.debugDescription)
         save.tap()
 
@@ -1864,10 +2074,48 @@ extension AlarmsUITests {
         scrollTo(night, in: app)
         night.tap()
         let reopened = app.textFields["step-every-0-amount"]
-        for _ in 0..<4 where !reopened.exists { app.swipeUp() }
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        reveal(reopened, in: app)
         XCTAssertTrue(reopened.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(reopened.value as? String, "2")
+        reveal(app.datePickers["step-every-0-from"], in: app)
         XCTAssertTrue(app.datePickers["step-every-0-from"].exists, app.debugDescription)
+    }
+
+    /// One alarm holds both nights. The step of this ring has a circle, and
+    /// the step of the other night is listed with the day it rings next.
+    /// The count is of this ring only. Neb said on 2026-11-29 that he
+    /// could not see his tretinoin and serum routines had become one.
+    func testTheStepOfTheOtherNightIsListedUnderTheSameAlarm() {
+        let app = launch("-demo-alternate", tab: nil)
+        let night = routine(app, "Night")
+        XCTAssertTrue(night.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(night, in: app)
+        openSteps(app, "Night")
+        let toggle = app.descendants(matching: .any)["steps-toggle-Night"].firstMatch
+        scrollTo(toggle, in: app)
+        XCTAssertTrue(toggle.label.contains("0 of 3 done"), toggle.label)
+        // The list builds only the rows near the screen: each name is
+        // looked for as the list scrolls, and kept once seen.
+        var rings: Set<String> = []
+        var rests: Set<String> = []
+        for _ in 0..<8 {
+            for name in ["Tretinoin", "Night serum"] {
+                if first(app, "step-\(name)-").exists { rings.insert(name) }
+                if first(app, "resting-step-\(name)-").exists { rests.insert(name) }
+            }
+            if !rests.isEmpty { break }
+            app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+        }
+        XCTAssertEqual(rings.count, 1, app.debugDescription)
+        XCTAssertEqual(rests.count, 1, app.debugDescription)
+        XCTAssertTrue(rings.isDisjoint(with: rests))
+        let resting = first(app, "resting-step-\(rests.first ?? "")-")
+        XCTAssertTrue(resting.label.contains("Not this time. Every 2 days. Its next day is "), resting.label)
+        // It has no circle to check off.
+        XCTAssertFalse(first(app, "check-\(rests.first ?? "")-").exists)
+        // It sits inside the screen at his text size too.
+        XCTAssertLessThanOrEqual(resting.frame.maxX, app.windows.firstMatch.frame.width)
     }
 
     /// A ring that has rung, delayed, rings again through iOS at its new
@@ -1906,11 +2154,63 @@ extension AlarmsUITests {
             return
         }
         XCTAssertTrue(springboard.debugDescription.contains("Pills"), springboard.debugDescription)
-        for _ in 0..<5 where stop.exists {
+        for _ in 0..<5 {
+            guard stop.exists else { break }
             if stop.isHittable { stop.tap() }
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
         XCTAssertTrue(poll(15) { !stop.exists }, "Stop did not end the ring")
+    }
+
+    /// An alarm every minute rings through iOS, stops on Stop, and rings
+    /// again a minute later: each ring is its own alarm, and the next is set.
+    func testAnIntervalAlarmRingsThroughIOSAndItsNextRingRingsToo() throws {
+        // The first ring comes up to 2 minutes 20 s after launch, the second a minute after it.
+        executionTimeAllowance = 360
+        addTeardownBlock { @MainActor in
+            let cleaner = XCUIApplication()
+            cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
+            cleaner.launch()
+            RunLoop.current.run(until: Date().addingTimeInterval(5))
+            cleaner.terminate()
+        }
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let app = launch("-demo-interval-soon", "-demo-real-alarms", tab: nil)
+        let allow = springboard.buttons["Allow"].firstMatch
+        let asked = allow.waitForExistence(timeout: 5)
+        if asked { allow.tap() }
+        let water = routine(app, "Water")
+        XCTAssertTrue(water.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(water.label.contains("Water, Every minute"), water.label)
+        XCTAssertTrue(waitFor(water, labelContaining: "Rings in 0 days 00:0"), water.label)
+        if alarmsRefusedUnasked(app, asked: asked) { throw XCTSkip("The simulator refused alarms without asking") }
+
+        let ios = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        XCUIDevice.shared.press(.home)
+        let stop = springboard.buttons["Stop"].firstMatch
+        if !stop.waitForExistence(timeout: 170) {
+            if !asked && ios >= 27 { throw XCTSkip("The iOS \(ios) simulator denied alarms without asking") }
+            XCTFail("the interval alarm did not ring:\n\(springboard.debugDescription)")
+            return
+        }
+        XCTAssertTrue(springboard.debugDescription.contains("Water"), springboard.debugDescription)
+        for _ in 0..<5 {
+            guard stop.exists else { break }
+            if stop.isHittable { stop.tap() }
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
+        XCTAssertTrue(poll(15) { !stop.exists }, "Stop did not end the first ring")
+
+        // The ring a minute on is a separate alarm, set before the first rang.
+        XCTAssertTrue(
+            stop.waitForExistence(timeout: 90), "the next ring did not ring:\n\(springboard.debugDescription)")
+        XCTAssertTrue(springboard.debugDescription.contains("Water"), springboard.debugDescription)
+        for _ in 0..<5 {
+            guard stop.exists else { break }
+            if stop.isHittable { stop.tap() }
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
+        XCTAssertTrue(poll(15) { !stop.exists }, "Stop did not end the second ring")
     }
 
     func testDoneAndSkipAreInTheAlarmsMenu() {
@@ -1962,7 +2262,8 @@ extension AlarmsUITests {
         let alert = springboard.debugDescription
         XCTAssertTrue(alert.contains("Stretch"), alert)
         XCTAssertFalse(alert.contains("Gym"), alert)
-        for _ in 0..<5 where stop.exists {
+        for _ in 0..<5 {
+            guard stop.exists else { break }
             if stop.isHittable { stop.tap() }
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
@@ -2008,16 +2309,126 @@ extension AlarmsUITests {
                 XCTAssertLessThanOrEqual(button.frame.maxX, width, "\(size): \(button.identifier) is cut off")
             }
             // Reaching Delay can scroll Done up and out of reach.
-            for _ in 0..<4 where !done.isHittable { app.collectionViews.firstMatch.swipeDown() }
+            for _ in 0..<4 {
+                guard !done.isHittable else { break }
+                app.collectionViews.firstMatch.swipeDown()
+            }
             done.tap()
             // Done moves Gym below the alarms that now ring before it, and
             // at this size its row can sit below the screen (CI recording,
             // 2026-11-24). Scroll to it.
             let undo = app.buttons["ring-undo-Gym"]
-            for _ in 0..<6 where !undo.exists { app.collectionViews.firstMatch.swipeUp() }
+            for _ in 0..<6 {
+                guard !undo.exists else { break }
+                app.collectionViews.firstMatch.swipeUp()
+            }
             XCTAssertTrue(undo.waitForExistence(timeout: 5), "\(size)\n\(app.debugDescription)")
             XCTAssertLessThanOrEqual(undo.frame.maxX, width, size)
             app.terminate()
+        }
+    }
+
+    /// The repeat controls in the alarm's editor sit inside the screen at
+    /// large text sizes: the menu, the days, the number, the unit, and the
+    /// start date. One test for each size: both in one ran past 2 minutes
+    /// (CI, 2026-11-25).
+    func testTheRepeatControlsFitAtXXXLText() {
+        repeatControlsFit(at: "UICTContentSizeCategoryXXXL")
+    }
+
+    func testTheRepeatControlsFitAtAccessibilityLargeText() {
+        repeatControlsFit(at: "UICTContentSizeCategoryAccessibilityL")
+    }
+
+    private func repeatControlsFit(at size: String) {
+        // About 60 s on the Xcode 27 runner and 100 s on the Xcode 26.5 one. On
+        // 2026-11-30 the launch alone took 70 s on Xcode 26.5 and 180 s ran out.
+        executionTimeAllowance = 300
+        let app = launch("-UIPreferredContentSizeCategoryName", size, tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10), "\(size)\n\(app.debugDescription)")
+        app.buttons["add-routine"].tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5), size)
+        let width = app.windows.firstMatch.frame.width
+        let form = app.collectionViews.firstMatch
+        /// Scrolls until the form has built the control, then checks its
+        /// edges. The frame is read once. Returns it for the checks after.
+        @discardableResult
+        func fits(_ element: XCUIElement, _ name: String) -> CGRect {
+            reveal(element, in: app)
+            guard element.exists else {
+                XCTFail("\(size): \(name) is missing\n\(app.debugDescription)")
+                return .zero
+            }
+            let frame = element.frame
+            XCTAssertGreaterThan(frame.width, 0, "\(size): \(name) has no width")
+            XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(size): \(name) is cut off")
+            XCTAssertLessThanOrEqual(frame.maxX, width, "\(size): \(name) is cut off")
+            return frame
+        }
+        let menu = app.buttons["routine-repeat"].firstMatch
+        fits(menu, "the repeat menu")
+
+        // Days of the week, every 2 weeks.
+        let tuesday = app.buttons["day-2"]
+        reach(tuesday, in: app)
+        tuesday.tap()
+        var days: [CGRect] = []
+        for day in 1...7 { days.append(fits(app.buttons["day-\(day)"], "day \(day)")) }
+        // The seven days sit in one row, each clear of the next.
+        for (day, next) in zip(days, days.dropFirst()) {
+            XCTAssertEqual(day.midY, next.midY, accuracy: 1, "\(size): the days wrapped")
+            XCTAssertLessThanOrEqual(day.maxX, next.minX + 0.5, "\(size): two days overlap")
+        }
+        let weeks = app.textFields["routine-weeks-amount"]
+        fits(weeks, "the weeks number")
+        reach(weeks, in: app)
+        replace(weeks, with: "2", in: app)
+        let starts = app.descendants(matching: .any)["routine-starts"].firstMatch
+        fits(starts, "the start date")
+        let note = app.staticTexts["repeat-note"]
+        fits(note, "the note")
+        XCTAssertTrue(waitFor(note, labelContaining: "Every 2 weeks on Tue"), "\(size): \(note.label)")
+
+        // Every 999 months: the widest number and a long unit.
+        reach(menu, in: app, above: true)
+        choose("Every…", from: "routine-repeat", in: app)
+        let amount = app.textFields["routine-every-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), "\(size)\n\(app.debugDescription)")
+        reach(amount, in: app)
+        replace(amount, with: "999", in: app)
+        // Clearing the number keeps the field and its keyboard. At
+        // Accessibility L the row changed layout as it emptied, the keyboard
+        // went, and the digits typed next went nowhere (CI, 2026-11-30).
+        // Typed here with no second try, which would hide that.
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "\(size): the keyboard left when the number was cleared")
+        amount.typeText("999")
+        XCTAssertEqual(amount.value as? String, "999", "\(size): the number typed after clearing did not land")
+        choose("months", from: "routine-every-unit", in: app)
+        let unit = app.buttons["routine-every-unit"].firstMatch
+        let number = fits(amount, "the interval number")
+        let unitFrame = fits(unit, "the unit menu")
+        XCTAssertTrue(unit.label.contains("months"), "\(size): \(unit.label)")
+        XCTAssertEqual(amount.value as? String, "999", size)
+        // The number and its unit do not overlap, and the unit draws its
+        // word, in the accent blue.
+        XCTAssertFalse(number.intersects(unitFrame), "\(size): the number and the unit overlap")
+        // The unit's word stays on one line. "hour" broke into "hou" and
+        // "r", and its menu stood 1.8 times the number's height.
+        XCTAssertLessThan(unitFrame.height, number.height * 1.5, "\(size): the unit's word wrapped")
+        reach(unit, in: app)
+        XCTAssertGreaterThan(
+            pixels(unit) { r, g, b in b > 180 && b > r + 80 && b > g + 30 }, 40, "\(size): the unit shows no text")
+        fits(starts, "the start date")
+        fits(note, "the note")
+        XCTAssertTrue(waitFor(note, labelContaining: "Every 999 months"), "\(size): \(note.label)")
+        // Every button and field the form has built sits inside the screen's width.
+        for element in form.buttons.allElementsBoundByIndex + form.textFields.allElementsBoundByIndex {
+            guard element.exists else { continue }
+            let frame = element.frame
+            guard frame.width > 0 else { continue }
+            XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(size): a control is cut off at \(frame)")
+            XCTAssertLessThanOrEqual(frame.maxX, width, "\(size): a control is cut off at \(frame)")
         }
     }
 
@@ -2033,7 +2444,10 @@ extension AlarmsUITests {
         let weekly = routine(app, "Weekly review")
         let weekend = routine(app, "Weekend")
         XCTAssertLessThan(gym.frame.minY, wake.frame.minY)
-        for _ in 0..<6 where !weekend.exists { app.collectionViews.firstMatch.swipeUp() }
+        for _ in 0..<6 {
+            guard !weekend.exists else { break }
+            app.collectionViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(weekend.exists, app.debugDescription)
         XCTAssertLessThan(weekly.frame.minY, weekend.frame.minY)
     }
@@ -2092,7 +2506,10 @@ extension AlarmsUITests {
         // below the screen, where the list has not built its row (Xcode 27,
         // CI, 2026-11-23). Scroll until the row exists.
         XCTAssertTrue(gymToggle.waitForExistence(timeout: 15), app.debugDescription)
-        for _ in 0..<6 where !weeklyToggle.exists { app.collectionViews.firstMatch.swipeUp() }
+        for _ in 0..<6 {
+            guard !weeklyToggle.exists else { break }
+            app.collectionViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(weeklyToggle.waitForExistence(timeout: 5), app.debugDescription)
         scrollTo(weeklyToggle, in: app)
         XCTAssertEqual(weeklyToggle.value as? String, "Open")

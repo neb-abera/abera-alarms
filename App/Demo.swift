@@ -28,6 +28,8 @@
     /// Brush rung and Rinse still to ring.
     /// `-demo-weekly` adds Weekly review, at 09:00 on the weekday two days
     /// from now only, with its step Review. Its steps start closed.
+    /// `-demo-interval-soon` adds Water, every minute from a first ring 2 to 3
+    /// minutes after launch, held as one-time alarms.
     /// `-demo-clear-alarms` stops and cancels every alarm the app holds in
     /// AlarmKit, so a test that rang real alarms leaves none ringing for the
     /// tests after it.
@@ -41,8 +43,10 @@
             if arguments.contains("-demo-steps") { initial.routines.append(morning) }
             if arguments.contains("-demo-step-soon") { initial.routines.append(pills(now: Date())) }
             if arguments.contains("-demo-ring-soon") { initial.routines.append(gym(now: Date())) }
+            if arguments.contains("-demo-alternate") { initial.routines.append(night(now: Date())) }
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
+            if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
             let server = FakeAlertsServer(
                 state: initial, token: token,
                 offline: arguments.contains("-demo-offline"),
@@ -112,6 +116,30 @@
             return image.jpegData(compressionQuality: 0.8)
         }
 
+        /// Night at 21:30 every day. Tretinoin rings every 2 days from
+        /// today and Night serum every 2 days from tomorrow, so each ring
+        /// has one of them and lists the other as sitting out.
+        static func night(now: Date) -> Routine {
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+            return Routine(
+                id: UUID(uuidString: "00000000-0000-4000-8000-000000000009")!, label: "Night",
+                hour: 21, minute: 30, days: [1, 2, 3, 4, 5, 6, 7],
+                steps: [
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000091")!, label: "Wash face",
+                        offsetMinutes: 1),
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000092")!, label: "Tretinoin",
+                        offsetMinutes: 24, everyDays: 2, startsOn: StepDays.text(now)),
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000093")!, label: "Night serum",
+                        offsetMinutes: 3, everyDays: 2, startsOn: StepDays.text(tomorrow)),
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000094")!, label: "Moisturizer",
+                        offsetMinutes: 3),
+                ])
+        }
+
         /// Pills at the current minute, every day. Skip me and Take
         /// medication both ring 2 minutes after it.
         static func pills(now: Date) -> Routine {
@@ -160,6 +188,17 @@
                         id: UUID(uuidString: "00000000-0000-4000-8000-000000000072")!, label: "Rinse",
                         offsetMinutes: 10),
                 ], updatedAt: now.addingTimeInterval(-86_400))
+        }
+
+        /// Water, every minute, first at the minute at least 80 s ahead.
+        static func water(now: Date) -> Routine {
+            let ring = Calendar.current.dateInterval(of: .minute, for: now.addingTimeInterval(140))?.start ?? now
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: ring)
+            return Routine(
+                id: UUID(uuidString: "00000000-0000-4000-8000-000000000008")!, label: "Water",
+                hour: parts.hour ?? 0, minute: parts.minute ?? 0, days: [],
+                updatedAt: now.addingTimeInterval(-86_400), repeatMode: .interval, every: 1, unit: .minutes,
+                startsOn: CivilDate(ring, in: .current).iso)
         }
 
         /// Weekly review at 09:00 on the weekday two days from now.

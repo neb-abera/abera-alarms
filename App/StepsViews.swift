@@ -13,6 +13,8 @@ struct StepsEditorSection: View {
     var addExisting: (Routine) -> Void = { _ in }
     /// Alarms picked here, deleted as alarms on Save.
     var absorbed: [Routine] = []
+    /// Why no existing alarm can be added, when none can.
+    var existingNote: String?
 
     var body: some View {
         Section {
@@ -47,6 +49,12 @@ struct StepsEditorSection: View {
                 }
                 .disabled(steps.count >= RoutineStep.maxSteps)
                 .accessibilityIdentifier("add-existing-step")
+            }
+            if let existingNote {
+                Text(existingNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("add-existing-blocked")
             }
             ForEach(absorbed) { alarm in
                 Text("\(alarm.label) becomes a step at its own time and stops being an alarm of its own when you save.")
@@ -376,7 +384,36 @@ struct StepRows: View {
             ForEach(cycle.steps) { ring in
                 row(cycle, ring)
             }
+            ForEach(cycle.resting(of: routine), id: \.id) { step in
+                resting(cycle, step)
+            }
         }
+    }
+
+    /// A step that sits this ring out, such as tretinoin on a night serum
+    /// night: no circle to check, and the day it rings next. Neb said on
+    /// 2026-11-29 that he could not see his two routines had become one.
+    private func resting(_ cycle: RoutineCycle, _ step: RoutineStep) -> some View {
+        let day = cycle.plannedDay(calendar: .current) ?? cycle.at
+        return HStack(alignment: .top) {
+            Image(systemName: "arrow.turn.down.right")
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Image(systemName: "circle.dashed")
+                .font(.title2)
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.label)
+                Text("Not this time. \(step.restingWords(on: day) ?? "")")
+                    .font(.caption)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("resting-step-\(step.label)-\(cycle.stamp)")
+            Spacer()
+        }
+        .padding(.leading, 20)
+        .foregroundStyle(.secondary)
     }
 
     private func row(_ cycle: RoutineCycle, _ ring: RoutineCycle.StepRing) -> some View {
@@ -431,17 +468,26 @@ struct StepRows: View {
             Button("Delete", role: .destructive) {
                 Task { await model.deleteStep(ring.step, from: routine) }
             }
-            Button("Separate") {
-                Task { await model.separate(ring.step, from: routine) }
+            // A step of an alarm that repeats by interval has no time of day of its own.
+            if RoutineChaining.canChain(routine) {
+                Button("Separate") {
+                    Task { await model.separate(ring.step, from: routine) }
+                }
+                .tint(.blue)
             }
-            .tint(.blue)
         }
         .contextMenu {
             Button("Note or Photo", systemImage: "square.and.pencil") { open(cycle, ring) }
-            Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") {
-                Task { await model.separate(ring.step, from: routine) }
+            if RoutineChaining.canChain(routine) {
+                Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") {
+                    Task { await model.separate(ring.step, from: routine) }
+                }
+                .accessibilityIdentifier("separate-step")
+            } else {
+                Button(RoutineChaining.intervalReason, systemImage: "arrow.uturn.left") {}
+                    .disabled(true)
+                    .accessibilityIdentifier("separate-step-blocked")
             }
-            .accessibilityIdentifier("separate-step")
             Button("Delete Step", systemImage: "trash", role: .destructive) {
                 Task { await model.deleteStep(ring.step, from: routine) }
             }
@@ -997,6 +1043,8 @@ struct StepsToggleRow: View {
     var body: some View {
         let cycle = model.shownCycle(routine, at: Date())
         let done = cycle?.steps.filter { model.completion(routine, $0) != nil }.count ?? 0
+        // Only the steps of this ring count: one that sits it out cannot be done.
+        let total = cycle?.steps.count ?? routine.steps.count
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { model.toggleSteps(routine, at: Date()) }
         } label: {
@@ -1008,9 +1056,9 @@ struct StepsToggleRow: View {
                     .foregroundStyle(Color.accentColor)
                     .lineLimit(1)
                 Spacer()
-                Text("\(done) of \(routine.steps.count) done")
+                Text("\(done) of \(total) done")
                     .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(done == routine.steps.count ? Color.green : Color.secondary)
+                    .foregroundStyle(done == total ? Color.green : Color.secondary)
                     .lineLimit(1)
                     .fixedSize()
             }
