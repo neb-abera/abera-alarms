@@ -8,8 +8,10 @@ workflow .github/workflows/ci.yml
 workflow .github/workflows/codeql.yml
 check core (AlarmCore on Linux)
 check gates (version, concurrency, required checks, prose)
-check app (build and UI tests, Xcode 27)
-check app (build and UI tests, Xcode 26.5)
+check app (build and UI tests, Xcode 27, screens)
+check app (build and UI tests, Xcode 27, steps)
+check app (build and UI tests, Xcode 26.5, screens)
+check app (build and UI tests, Xcode 26.5, steps)
 check dependency review
 check attribution (no AI credit in commits)
 check analyze (swift)

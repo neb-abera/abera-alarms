@@ -4,10 +4,21 @@
 # newest iPhone simulator the selected Xcode has, then print the app
 # target's line coverage.
 #
-#   scripts/test-app.sh
+#   scripts/test-app.sh            every UI test
+#   scripts/test-app.sh <shard>    one shard of them, as a CI job runs it
+#
+# scripts/ui-shards.sh names the shards and the tests in each.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# The tests to run, as xcodebuild options. An unknown shard stops here.
+shard="${1:-all}"
+selected="$(scripts/ui-shards.sh --args "$shard")"
+warm_up="$(scripts/ui-shards.sh --args warm-up)"
+selection=()
+while IFS= read -r option; do selection+=("$option"); done <<< "$selected"
+echo "shard $shard: ${selection[*]}"
 
 # The highest-numbered "iPhone N Pro" on the newest iOS that has one, among
 # the simulators the selected Xcode can run, else the newest iPhone. The
@@ -58,6 +69,7 @@ xcrun simctl list devices | grep "$device"
 # (51 s to launch the app on the xcode-27 runner) inside its two minutes.
 xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" -b
+echo "timing: simulator ready at ${SECONDS} s"
 
 mkdir -p build
 rm -rf build/AberaAlarms.xcresult build/WarmUp.xcresult
@@ -73,24 +85,27 @@ xcodebuild build-for-testing \
   -derivedDataPath build/DerivedData \
   "${signing[@]}" \
   > build/build-for-testing.log 2>&1 || { tail -80 build/build-for-testing.log >&2; exit 1; }
+echo "timing: built at ${SECONDS} s"
 
 # The first launch under XCUITest on a fresh simulator can take minutes or
 # fail (test0WarmUp in AppUITests says when). It runs alone and its result
 # does not count. The tests then run warm without it.
 set +e +o pipefail
+# shellcheck disable=SC2086 # one option, with no space in it
 xcodebuild test-without-building \
   -project AberaAlarms.xcodeproj \
   -scheme AberaAlarms \
   -destination "id=$device" \
   -resultBundlePath build/WarmUp.xcresult \
   -derivedDataPath build/DerivedData \
-  -only-testing:AberaAlarmsUITests/AlarmsUITests/test0WarmUp \
+  $warm_up \
   -test-timeouts-enabled YES \
   -default-test-execution-time-allowance 300 \
   -maximum-test-execution-time-allowance 300 \
   "${signing[@]}" \
   > build/warm-up.log 2>&1
 echo "warm-up: xcodebuild exited $?"
+echo "timing: warm at ${SECONDS} s"
 
 # Streamed, so a hung test shows where it hung. Each test gets two minutes,
 # unless it asks for more with executionTimeAllowance, up to five: a step
@@ -106,7 +121,7 @@ xcodebuild test-without-building \
   -destination "id=$device" \
   -resultBundlePath build/AberaAlarms.xcresult \
   -derivedDataPath build/DerivedData \
-  -skip-testing:AberaAlarmsUITests/AlarmsUITests/test0WarmUp \
+  "${selection[@]}" \
   -retry-tests-on-failure -test-iterations 2 \
   -test-timeouts-enabled YES \
   -default-test-execution-time-allowance 120 \
@@ -115,7 +130,46 @@ xcodebuild test-without-building \
   2>&1 | tee build/xcodebuild.log \
   | grep --line-buffered -E '^(Test Case|Test Suite|\*\*)|error:|warning:|t = .*(Launch|Wait|Tap|Type|Find)'
 status="${PIPESTATUS[0]}"
+echo "timing: tests done at ${SECONDS} s"
+
+# A test that ran out of time is not retried by xcodebuild, which restarts
+# the runner and goes on. In four of five runs to 2026-11-30 a slow
+# simulator cost one job one test that way (a 70-second launch, queries of
+# 2 to 7 seconds), a different test each time. Such a test runs once more
+# here, as a failed test does above. scripts/ui-shards.sh says when: no
+# test failed twice, and at most three ran out of time.
+logs=(build/xcodebuild.log)
+if [ "$status" -ne 0 ] && again="$(scripts/ui-shards.sh --timed-out build/xcodebuild.log)"; then
+  rerun=()
+  for t in $again; do
+    rerun+=("-only-testing:AberaAlarmsUITests/$t")
+    echo "::warning title=UI test ran out of time::$t ran out of time and runs once more"
+  done
+  rm -rf build/Rerun.xcresult
+  xcodebuild test-without-building \
+    -project AberaAlarms.xcodeproj \
+    -scheme AberaAlarms \
+    -destination "id=$device" \
+    -resultBundlePath build/Rerun.xcresult \
+    -derivedDataPath build/DerivedData \
+    "${rerun[@]}" \
+    -test-timeouts-enabled YES \
+    -default-test-execution-time-allowance 120 \
+    -maximum-test-execution-time-allowance 300 \
+    "${signing[@]}" \
+    2>&1 | tee build/xcodebuild-rerun.log \
+    | grep --line-buffered -E '^(Test Case|Test Suite|\*\*)|error:|warning:|t = .*(Launch|Wait|Tap|Type|Find)'
+  status="${PIPESTATUS[0]}"
+  logs+=(build/xcodebuild-rerun.log)
+  echo "timing: rerun done at ${SECONDS} s"
+fi
 set -e -o pipefail
+
+# xcodebuild ran the tests this shard holds, all of them and no others.
+if [ "$status" -eq 0 ] && ! scripts/ui-shards.sh --verify "$shard" "${logs[@]}"; then
+  echo "error: xcodebuild exited 0 and the tests it ran are not the shard's" >&2
+  status=1
+fi
 
 # A test that failed and then passed: a warning on the run, so a flake
 # stays in view.
@@ -127,19 +181,21 @@ for t in $retried; do
 done
 
 if [ "$status" -ne 0 ]; then
-  echo "error: xcodebuild exited $status. The last 80 lines of build/xcodebuild.log:" >&2
-  tail -80 build/xcodebuild.log >&2
+  echo "error: the UI tests failed (exit $status). The last 80 lines of ${logs[${#logs[@]}-1]}:" >&2
+  tail -80 "${logs[${#logs[@]}-1]}" >&2
 fi
 xcrun xccov view --report --only-targets build/AberaAlarms.xcresult 2>/dev/null || true
+# The simulator booted inside this run, so its log is no older than the run.
+window="$((SECONDS / 60 + 2))m"
 # Which process ran each Lock Screen button (App/Shared/WorkoutActivity.swift,
 # IntentLog), and what iOS said about the intents around it.
 echo "Lock Screen intents, from the simulator's log:"
-xcrun simctl spawn "$device" log show --last 90m --style compact \
+xcrun simctl spawn "$device" log show --last "$window" --style compact \
   --predicate 'subsystem == "tech.abera.alarms" OR eventMessage CONTAINS[c] "NextSetIntent" OR eventMessage CONTAINS[c] "LiveActivityIntent"' \
   2>/dev/null | tail -150 || true
 # Why iOS refused a timer, when it did (SystemDevice.log, category timer).
 echo "Timer refusals, from the simulator's log:"
-xcrun simctl spawn "$device" log show --last 90m --style compact \
+xcrun simctl spawn "$device" log show --last "$window" --style compact \
   --predicate 'subsystem == "tech.abera.alarms" AND category == "timer"' \
   2>/dev/null | tail -40 || true
 exit "$status"
