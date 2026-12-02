@@ -18,6 +18,14 @@ struct RoutinesView: View {
     @State private var openedStep: StepOpened?
     @State private var checklist: Routine?
     @State private var moving: Moving?
+    @State private var delaying: Delaying?
+
+    /// The ring the Delay sheet is open for.
+    struct Delaying: Identifiable {
+        var routineID: UUID
+        var cycle: RoutineCycle
+        var id: String { cycle.key }
+    }
 
     struct StepOpened: Identifiable {
         var routine: Routine
@@ -167,7 +175,9 @@ struct RoutinesView: View {
                         .accessibilityIdentifier("context-delete")
                     }
                     if !selecting, let control = model.ringControl(routine, at: Date()) {
-                        RingControlRow(model: model, routine: routine, control: control)
+                        RingControlRow(model: model, routine: routine, control: control) { cycle in
+                            delaying = Delaying(routineID: routine.id, cycle: cycle)
+                        }
                     }
                     if !selecting, !routine.steps.isEmpty {
                         let open = model.stepsOpen(routine, at: Date())
@@ -260,6 +270,12 @@ struct RoutinesView: View {
             }
             .sheet(item: $openedStep) { opened in
                 CompletionSheet(model: model, routine: opened.routine, cycle: opened.cycle, ring: opened.ring)
+            }
+            .sheet(item: $delaying) { delayed in
+                // The alarm as it is now, so a delay saved in the sheet shows in it.
+                if let routine = model.routines.first(where: { $0.id == delayed.routineID }) {
+                    DelaySheet(model: model, routine: routine, cycle: delayed.cycle)
+                }
             }
             .navigationDestination(item: $checklist) { routine in
                 ChecklistView(model: model, routineID: routine.id)

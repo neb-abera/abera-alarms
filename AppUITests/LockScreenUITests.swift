@@ -20,6 +20,10 @@ final class LockScreenUITests: AlarmsUITestCase {
     }
 
     private func lockScreenNextSet(closingTheApp: Bool) {
+        // About 35 s on a warm simulator. First in their shard on the
+        // xcode-27 runner, the launch alone took 38 s: one passed at
+        // 118.7 s and the other ran past the default 2 minutes (CI, 2026-12-02).
+        executionTimeAllowance = 240
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-demo-lock-screen", "-reset-lock-screen"]
         app.launch()
