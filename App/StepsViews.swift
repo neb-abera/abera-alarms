@@ -26,6 +26,13 @@ struct StepsEditorSection: View {
                         title: "After \(previousLabel(before: step))", span: $step.after,
                         id: "step-after-\(index(of: step))")
                     EveryDaysField(step: $step, id: "step-every-\(index(of: step))")
+                    // In view, so a step goes without a swipe. Neb asked on 2026-12-02.
+                    Button("Delete Step", systemImage: "trash", role: .destructive) {
+                        let id = step.id
+                        steps.removeAll { $0.id == id }
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("delete-step-\(index(of: step))")
                 }
             }
             .onDelete { steps.remove(atOffsets: $0) }
@@ -371,12 +378,15 @@ struct DelaySheet: View {
 /// A routine's steps, indented under it on the Alarms tab, for the time
 /// under way, or the next time once its steps have rung out. The circle
 /// checks a step off in one tap. A tap on the step adds a note or a photo.
-/// A swipe separates it into an alarm of its own, or deletes it.
+/// The button at the end of the row makes it an alarm of its own or deletes
+/// it. A swipe and a long press do the same.
 struct StepRows: View {
     @Bindable var model: AppModel
     let routine: Routine
     var ticking = true
     let open: (RoutineCycle, RoutineCycle.StepRing) -> Void
+    /// Opens the editor that sets the step's own time and repeat as an alarm.
+    var separate: (RoutineStep) -> Void = { _ in }
 
     /// Each step is its own row, so each swipes on its own. Only the time
     /// line under a step ticks.
@@ -462,6 +472,23 @@ struct StepRows: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { open(cycle, ring) }
+            // In view on the row: Neb could not find the swipe or the long
+            // press that separate and delete a step (2026-12-02).
+            Menu {
+                Button("Note or Photo", systemImage: "square.and.pencil") { open(cycle, ring) }
+                Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(ring.step) }
+                    .accessibilityIdentifier("menu-separate-step")
+                Button("Delete Step", systemImage: "trash", role: .destructive) {
+                    Task { await model.deleteStep(ring.step, from: routine) }
+                }
+                .accessibilityIdentifier("menu-delete-step")
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("More for \(ring.step.label)")
+            .accessibilityIdentifier("more-step-\(ring.step.label)-\(cycle.stamp)")
         }
         .padding(.leading, 20)
         .foregroundStyle(routine.enabled ? .primary : .secondary)
@@ -469,26 +496,13 @@ struct StepRows: View {
             Button("Delete", role: .destructive) {
                 Task { await model.deleteStep(ring.step, from: routine) }
             }
-            // A step of an alarm that repeats by interval has no time of day of its own.
-            if RoutineChaining.canChain(routine) {
-                Button("Separate") {
-                    Task { await model.separate(ring.step, from: routine) }
-                }
+            Button("Separate") { separate(ring.step) }
                 .tint(.blue)
-            }
         }
         .contextMenu {
             Button("Note or Photo", systemImage: "square.and.pencil") { open(cycle, ring) }
-            if RoutineChaining.canChain(routine) {
-                Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") {
-                    Task { await model.separate(ring.step, from: routine) }
-                }
+            Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(ring.step) }
                 .accessibilityIdentifier("separate-step")
-            } else {
-                Button(RoutineChaining.intervalReason, systemImage: "arrow.uturn.left") {}
-                    .disabled(true)
-                    .accessibilityIdentifier("separate-step-blocked")
-            }
             Button("Delete Step", systemImage: "trash", role: .destructive) {
                 Task { await model.deleteStep(ring.step, from: routine) }
             }
@@ -1069,5 +1083,142 @@ struct StepsToggleRow: View {
         .padding(.leading, 20)
         .accessibilityValue(open ? "Open" : "Closed")
         .accessibilityIdentifier("steps-toggle-\(routine.label)")
+    }
+}
+
+/// Asks when an alarm rings once it is a step of another: at its own time,
+/// or a set time after the alarm or one of its steps. Neb asked on
+/// 2026-12-02 for the offset to be asked for.
+struct MakeStepSheet: View {
+    enum Mode: Hashable {
+        case ownTime, after
+    }
+
+    @Bindable var model: AppModel
+    let child: Routine
+    let parent: Routine
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode: Mode
+    /// Nil for the alarm itself, or the step to ring after.
+    @State private var anchor: UUID?
+    @State private var span = TimeSpan(5, .minutes)
+
+    init(model: AppModel, child: Routine, parent: Routine) {
+        self.model = model
+        self.child = child
+        self.parent = parent
+        _mode = State(initialValue: RoutineChaining.ownTimeMinutes(of: child, under: parent) == nil ? .after : .ownTime)
+    }
+
+    private var placement: RoutineChaining.Placement {
+        mode == .ownTime ? .ownTime : .after(anchor: anchor, minutes: span.minutes)
+    }
+
+    private var result: Result<RoutineDraft, RoutineChaining.Refusal> {
+        RoutineChaining.subordinate(child, under: parent, placement)
+    }
+
+    private var refusal: String? {
+        if case .failure(let refusal) = result { return refusal.message }
+        return nil
+    }
+
+    private var anchorLabel: String {
+        parent.steps.first { $0.id == anchor }?.label ?? parent.label
+    }
+
+    /// What Make It a Step will do, in one line of times and days.
+    private var summary: String {
+        guard case .success(let draft) = result, let index = draft.steps.firstIndex(where: { $0.id == child.id })
+        else { return "" }
+        let minutes = RoutineStep.cumulativeMinutes(draft.steps)[index]
+        let after = MakeStepSheet.words(minutes)
+        let end = "It stops being an alarm of its own, and its steps move with it. Make it a separate alarm to undo."
+        if parent.repeatMode == .interval {
+            return
+                "\(child.label) rings \(after) after \(parent.label), each time it rings: \(parent.repeatText). \(end)"
+        }
+        let at = parent.hour * 60 + parent.minute + minutes
+        let time = RoutineText.time(hour: (at / 60) % 24, minute: at % 60)
+        return
+            "\(child.label) rings at \(time), \(after) after \(parent.label), on \(parent.label)'s days: \(parent.repeatText). \(end)"
+    }
+
+    /// "5 minutes", "2 hours", or "0 minutes".
+    static func words(_ minutes: Int) -> String {
+        let span = TimeSpan(minutes: minutes)
+        return "\(span.amount) \(span.unit.name(span.amount))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if RoutineChaining.ownTimeMinutes(of: child, under: parent) != nil {
+                        choice(
+                            .ownTime, "At its own time, \(RoutineText.time(hour: child.hour, minute: child.minute))",
+                            id: "make-step-own-time")
+                        choice(.after, "A set time after another item", id: "make-step-after")
+                    } else {
+                        Text(RoutineChaining.noOwnTimeReason)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("make-step-no-own-time")
+                    }
+                    if mode == .after {
+                        Picker("After", selection: $anchor) {
+                            Text(parent.label).tag(UUID?.none)
+                            ForEach(parent.steps) { step in
+                                Text(step.label).tag(UUID?.some(step.id))
+                            }
+                        }
+                        .accessibilityIdentifier("make-step-anchor")
+                        SpanField(title: "By", span: $span, id: "make-step-by")
+                    }
+                    if let refusal {
+                        Text(refusal).foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("When \(child.label) rings as a step of \(parent.label)")
+                } footer: {
+                    Text(summary)
+                        .accessibilityIdentifier("make-step-summary")
+                }
+            }
+            .navigationTitle("Make a Step")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Make It a Step") {
+                        let placement = placement
+                        Task { await model.subordinate(child, under: parent, placement) }
+                        dismiss()
+                    }
+                    .disabled(refusal != nil)
+                    .accessibilityIdentifier("confirm-make-step")
+                }
+            }
+        }
+    }
+
+    private func choice(_ value: Mode, _ title: String, id: String) -> some View {
+        Button {
+            mode = value
+        } label: {
+            HStack {
+                Text(title)
+                    .foregroundStyle(Color.primary)
+                Spacer()
+                if mode == value {
+                    Image(systemName: "checkmark")
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .accessibilityAddTraits(mode == value ? .isSelected : [])
+        .accessibilityIdentifier(id)
     }
 }
