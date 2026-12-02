@@ -154,8 +154,12 @@ struct RingControlRow: View {
     @Bindable var model: AppModel
     let routine: Routine
     let control: AppModel.RingControl
-    /// The ring the Delay sheet is open for.
-    @State var delaying: RoutineCycle?
+    /// Opens the Delay sheet for a ring. The Alarms tab holds the sheet,
+    /// beside its other sheets. It was held by this row, inside the list.
+    /// On the iOS 27 simulator the Delay tap then opened nothing once the
+    /// list had gained its "could not be set" section above the row
+    /// (CI, 2026-11-30 and 2026-12-02).
+    var delay: (RoutineCycle) -> Void = { _ in }
 
     var body: some View {
         switch control {
@@ -186,9 +190,6 @@ struct RingControlRow: View {
                 }
             }
             .padding(.leading, 20)
-            .sheet(item: $delaying) { cycle in
-                DelaySheet(model: model, routine: routine, cycle: cycle)
-            }
         case .marked(let cycle, let outcome):
             HStack {
                 Label(
@@ -265,7 +266,7 @@ extension RingControlRow {
 
     fileprivate func delayButton(_ cycle: RoutineCycle) -> some View {
         Button {
-            delaying = cycle
+            delay(cycle)
         } label: {
             Text("Delay")
                 .fontWeight(.semibold)

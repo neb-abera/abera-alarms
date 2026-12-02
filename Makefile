@@ -41,6 +41,8 @@ gates:
 	scripts/check-concurrency.sh
 	scripts/check-required-contexts.sh --self-test
 	scripts/check-required-contexts.sh
+	scripts/ui-shards.sh --self-test
+	scripts/ui-shards.sh
 	scripts/check-prose.sh --self-test
 	scripts/check-prose.sh
 

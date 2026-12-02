@@ -1,0 +1,141 @@
+import XCTest
+
+/// What the UI test classes share: the launch in `-demo` mode, and the
+/// helpers that find an element, scroll to it, and wait for it. It holds no
+/// test, because XCTest runs a test of this class once in every subclass.
+/// scripts/ui-shards.sh fails when one is added here.
+@MainActor
+class AlarmsUITestCase: XCTestCase {
+    /// Starts the app in -demo mode. A paired start opens the Calendar tab
+    /// unless `tab` names another one, or nil to stay on Alarms.
+    func launch(_ arguments: String..., tab: String? = "Calendar") -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        // Each test starts from the default open and closed steps.
+        app.launchArguments = ["-demo", "-reset-steps-open"] + arguments
+        app.launch()
+        if let tab, !arguments.contains("-demo-unpaired") { open(tab, in: app) }
+        return app
+    }
+
+    func open(_ tab: String, in app: XCUIApplication) {
+        let button = app.tabBars.buttons[tab]
+        XCTAssertTrue(button.waitForExistence(timeout: 15))
+        button.tap()
+    }
+
+    /// Opens a unit menu and picks an option, never the other unit menu's own button.
+    func choose(_ option: String, from menu: String, in app: XCUIApplication) {
+        app.buttons[menu].firstMatch.tap()
+        let item = app.buttons.matching(
+            NSPredicate(format: "label == %@ AND NOT (identifier ENDSWITH '-unit')", option)
+        ).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
+        item.tap()
+    }
+
+    func poll(_ timeout: TimeInterval, _ holds: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !holds() {
+            if Date() >= deadline { return false }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return true
+    }
+
+    func waitForGone(_ element: XCUIElement) -> Bool {
+        poll(5) { !element.exists }
+    }
+
+    func waitFor(_ element: XCUIElement, labelContaining text: String, timeout: TimeInterval = 5) -> Bool {
+        poll(timeout) { element.exists && element.label.contains(text) }
+    }
+
+    func routine(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.descendants(matching: .any)["routine-\(label)"].firstMatch
+    }
+
+    /// One short drag of the alarm editor, about a quarter of the screen,
+    /// so no row is jumped over. It starts above the keyboard and at the
+    /// form's right edge, clear of the time wheel. A full swipe moved the
+    /// form past the start date at large text (CI, 2026-11-25).
+    func nudge(_ app: XCUIApplication, up: Bool) {
+        let form = app.collectionViews.firstMatch
+        let low = form.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.50))
+        let high = form.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.25))
+        if up {
+            low.press(forDuration: 0.05, thenDragTo: high)
+        } else {
+            high.press(forDuration: 0.05, thenDragTo: low)
+        }
+    }
+
+    /// The editor scrolled down until its form has built `element`. A form
+    /// builds only the rows on screen, and the repeat rows pushed the steps
+    /// below it. An element already built costs one query: a `for where`
+    /// loop asked 24 times, 3 to 6 s for each control (CI, 2026-11-25).
+    func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<6 {
+            if element.exists { return }
+            nudge(app, up: true)
+        }
+    }
+
+    /// The editor scrolled until `element` can be tapped: down the form
+    /// first, then back up it. `above` looks up the form first, for a
+    /// control known to be over the rows on screen.
+    func reach(_ element: XCUIElement, in app: XCUIApplication, above: Bool = false) {
+        for _ in 0..<(above ? 10 : 6) {
+            if element.exists && element.isHittable { return }
+            nudge(app, up: !above)
+        }
+        for _ in 0..<(above ? 6 : 10) {
+            if element.exists && element.isHittable { return }
+            nudge(app, up: above)
+        }
+    }
+
+    /// True once the element's label is no longer `old`.
+    func waitForChange(_ element: XCUIElement, from old: String, timeout: TimeInterval = 5) -> Bool {
+        poll(timeout) { element.exists && element.label != old }
+    }
+
+    func workoutClock(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["workout-clock"].firstMatch
+    }
+
+    /// Clears a text field and types into it.
+    func replace(_ field: XCUIElement, with text: String, in app: XCUIApplication) {
+        // A text that ends in Return leaves the field, so it is typed once
+        // and not read back.
+        let checked = !text.hasSuffix("\n")
+        for attempt in 0..<3 {
+            field.tap()
+            if attempt == 0 {
+                field.press(forDuration: 1)
+                if app.menuItems["Select All"].waitForExistence(timeout: 2) {
+                    app.menuItems["Select All"].tap()
+                    field.typeText(text)
+                } else {
+                    erase(field, thenType: text)
+                }
+            } else {
+                // The caret goes to the end first. At Accessibility L the
+                // tap left it before the 1, the deletes removed nothing,
+                // and 2 became 21 (CI, 2026-11-27).
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+                erase(field, thenType: text)
+            }
+            if !checked || poll(2, { field.value as? String == text }) { return }
+        }
+    }
+
+    func erase(_ field: XCUIElement, thenType text: String) {
+        let old = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2) + text)
+    }
+
+    func waitFor(_ element: XCUIElement, value: String) -> Bool {
+        poll(5) { element.exists && element.value as? String == value }
+    }
+}

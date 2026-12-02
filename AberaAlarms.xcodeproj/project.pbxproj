@@ -12,10 +12,12 @@
 		0F54B98BDB5A3A8E72AC3C35 /* WorkoutActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4081CA2CA8C755D797C6B56 /* WorkoutActivity.swift */; };
 		1195A46C96C80469377E9DBF /* AlarmsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A38D1652297D6AE051F5D2C7 /* AlarmsUITests.swift */; };
 		21A0EE61A30E51A88A5E116F /* WorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B890D84B86C41523A8B16CA1 /* WorkoutView.swift */; };
+		26314729ED620EADBDA0FEC9 /* WarmUpUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623B559993B81E3C4B0E358B /* WarmUpUITests.swift */; };
 		2D2C2BD99FC5AEEB28175FF7 /* RestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875322B8C145E438EE7839FA /* RestView.swift */; };
 		3F2C4196F064F18529EC988F /* beacon.caf in Resources */ = {isa = PBXBuildFile; fileRef = 353CC3BC76C14D96A55388B0 /* beacon.caf */; };
 		3F8CB1B5E13B33DEB82AEB01 /* SoundSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 109FDAD022B2FBCE1704C3C4 /* SoundSettingsView.swift */; };
 		42220319EE8008F3B60C5B17 /* StepsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B44B5B7BA28B993F9C5F2EEE /* StepsViews.swift */; };
+		553E2EA9D3289A567DEB63B3 /* LockScreenUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3179CE1167CE3557099D7FB4 /* LockScreenUITests.swift */; };
 		5EE8C24CEB42BE45177F402B /* AlarmKitScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB8C6AD30D64F7BB5F2BD47 /* AlarmKitScheduler.swift */; };
 		6B7962F1731E152BBCED7696 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CD10358D4297D739F6D33457 /* Assets.xcassets */; };
 		6D52A8647A8176E4DD28B934 /* RestActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75EC5437F55BD0851B427512 /* RestActivity.swift */; };
@@ -25,6 +27,7 @@
 		85A87E44C4A4EE885EF64D5B /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB5AB52E6B03EE0B3B1CCA2B /* AppModel.swift */; };
 		863EED47AD906A64D07F5160 /* WidgetFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18942D83DFFA3BC6C8B7F613 /* WidgetFeed.swift */; };
 		89EA624F8A5C80A53050F8EC /* DateCalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC3807C95C862E7DE6B55EE /* DateCalculatorView.swift */; };
+		909E842F3570E144227CAC43 /* StepsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2DF61F07935743E8020FBCF /* StepsUITests.swift */; };
 		960520946296F5CDD6566973 /* AlarmCore in Frameworks */ = {isa = PBXBuildFile; productRef = 52B8C26D5E43ADF190CCBDD2 /* AlarmCore */; };
 		9EC8846156730D3AC266B10B /* CountdownsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CD63EB2EC69A6237B225939 /* CountdownsView.swift */; };
 		A40157B9C05DD6765E8B519E /* rise.caf in Resources */ = {isa = PBXBuildFile; fileRef = 25BC4ED3BD714FA459CFCBA5 /* rise.caf */; };
@@ -34,6 +37,7 @@
 		B0F33FA774A56E06B3CB61BE /* HomeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02215F5407623AF3967C9A92 /* HomeWidgets.swift */; };
 		B6911E0572F1689B6487B830 /* pulse.caf in Resources */ = {isa = PBXBuildFile; fileRef = 6825764355CCF69E47B68355 /* pulse.caf */; };
 		BAD1171ACB15FA680E814E50 /* AberaAlarmsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF32BE35666133BE9BB5CF35 /* AberaAlarmsApp.swift */; };
+		C81C7FC1A755EA1434881AD4 /* AlarmsUITestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC4CDEF9F7BB45B20F91D236 /* AlarmsUITestCase.swift */; };
 		CDFF3E835C13A95FAA6E6D1C /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D1EAB7B27CD3EB5A7CF344 /* WidgetStore.swift */; };
 		DB15419C87DF8B5D7C88D72E /* AlarmCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5C1DB0A5BDFD4210EC59B6A7 /* AlarmCore */; };
 		E4DC7525B58540D4E190F542 /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D1EAB7B27CD3EB5A7CF344 /* WidgetStore.swift */; };
@@ -92,9 +96,11 @@
 		25BC4ED3BD714FA459CFCBA5 /* rise.caf */ = {isa = PBXFileReference; path = rise.caf; sourceTree = "<group>"; };
 		2BB38860B8B6E179D39318BB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2CD63EB2EC69A6237B225939 /* CountdownsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountdownsView.swift; sourceTree = "<group>"; };
+		3179CE1167CE3557099D7FB4 /* LockScreenUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenUITests.swift; sourceTree = "<group>"; };
 		353CC3BC76C14D96A55388B0 /* beacon.caf */ = {isa = PBXFileReference; path = beacon.caf; sourceTree = "<group>"; };
 		3C8B5FA7AC8F1C9E2F54CAB4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		41A62A1C2210F5E236DC124A /* AlarmCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AlarmCore; path = Packages/AlarmCore; sourceTree = SOURCE_ROOT; };
+		623B559993B81E3C4B0E358B /* WarmUpUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmUpUITests.swift; sourceTree = "<group>"; };
 		6825764355CCF69E47B68355 /* pulse.caf */ = {isa = PBXFileReference; path = pulse.caf; sourceTree = "<group>"; };
 		68D589961DE69EA2F1B8E08D /* AberaAlarmsUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AberaAlarmsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7303A32E048F632D91CF877A /* AlarmsWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AlarmsWidget.entitlements; sourceTree = "<group>"; };
@@ -109,7 +115,9 @@
 		B3D757DF0CE2B28CA2EF99FC /* AberaAlarms.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AberaAlarms.entitlements; sourceTree = "<group>"; };
 		B44B5B7BA28B993F9C5F2EEE /* StepsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepsViews.swift; sourceTree = "<group>"; };
 		B890D84B86C41523A8B16CA1 /* WorkoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutView.swift; sourceTree = "<group>"; };
+		C2DF61F07935743E8020FBCF /* StepsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepsUITests.swift; sourceTree = "<group>"; };
 		CA375A6D175B012E7A00735A /* PushDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushDelegate.swift; sourceTree = "<group>"; };
+		CC4CDEF9F7BB45B20F91D236 /* AlarmsUITestCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmsUITestCase.swift; sourceTree = "<group>"; };
 		CD10358D4297D739F6D33457 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CF1B80F6CA8CFDF72AEFA15E /* AberaAlarms.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AberaAlarms.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5684150D92B9CB17980975A /* siren.caf */ = {isa = PBXFileReference; path = siren.caf; sourceTree = "<group>"; };
@@ -232,7 +240,11 @@
 		FBF46A4B9A05CB30FB924CFF /* AppUITests */ = {
 			isa = PBXGroup;
 			children = (
+				CC4CDEF9F7BB45B20F91D236 /* AlarmsUITestCase.swift */,
 				A38D1652297D6AE051F5D2C7 /* AlarmsUITests.swift */,
+				3179CE1167CE3557099D7FB4 /* LockScreenUITests.swift */,
+				C2DF61F07935743E8020FBCF /* StepsUITests.swift */,
+				623B559993B81E3C4B0E358B /* WarmUpUITests.swift */,
 				025F773C291EF10998E2C4D1 /* WidgetUITests.swift */,
 			);
 			path = AppUITests;
@@ -366,7 +378,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C81C7FC1A755EA1434881AD4 /* AlarmsUITestCase.swift in Sources */,
 				1195A46C96C80469377E9DBF /* AlarmsUITests.swift in Sources */,
+				553E2EA9D3289A567DEB63B3 /* LockScreenUITests.swift in Sources */,
+				909E842F3570E144227CAC43 /* StepsUITests.swift in Sources */,
+				26314729ED620EADBDA0FEC9 /* WarmUpUITests.swift in Sources */,
 				B0E2A30BA559F3109C963896 /* WidgetUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
