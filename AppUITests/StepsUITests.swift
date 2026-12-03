@@ -411,6 +411,90 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertFalse(app.descendants(matching: .any)["steps-toggle-Wake"].exists, "Wake has no steps")
     }
 
+    /// Two steps typed in one order, then Move Up puts the second first.
+    /// Each keeps its own time after the item above it.
+    func testMoveUpAndMoveDownChangeTheOrderOfSteps() {
+        let app = launch(tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        let save = app.buttons["save-routine"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        reach(app.textFields["routine-label"], in: app)
+        app.textFields["routine-label"].tap()
+        app.textFields["routine-label"].typeText("Get up")
+        let addStep = app.buttons["add-step"]
+        for (at, name) in ["Take medication", "Beauty care"].enumerated() {
+            reach(addStep, in: app)
+            addStep.tap()
+            let label = app.textFields["step-label-\(at)"]
+            reach(label, in: app)
+            XCTAssertTrue(label.waitForExistence(timeout: 5), app.debugDescription)
+            label.tap()
+            label.typeText(name)
+        }
+        let amount = app.textFields["step-after-1-amount"]
+        aboveKeyboard(amount, in: app)
+        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        amount.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "10")
+
+        // The first step cannot go up, and the last cannot go down.
+        reveal(app.buttons["move-step-up-0"], in: app)
+        XCTAssertFalse(app.buttons["move-step-up-0"].isEnabled)
+        reveal(app.buttons["move-step-down-1"], in: app)
+        XCTAssertFalse(app.buttons["move-step-down-1"].isEnabled)
+
+        let up = app.buttons["move-step-up-1"]
+        reach(up, in: app)
+        XCTAssertTrue(up.isEnabled)
+        up.tap()
+        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Beauty care")
+        XCTAssertEqual(app.textFields["step-label-1"].value as? String, "Take medication")
+        reveal(app.textFields["step-after-0-amount"], in: app)
+        XCTAssertEqual(app.textFields["step-after-0-amount"].value as? String, "10")
+
+        // Move Down puts it back, and Move Up again sets the order saved.
+        let down = app.buttons["move-step-down-0"]
+        reach(down, in: app)
+        down.tap()
+        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Take medication")
+        reach(app.buttons["move-step-up-1"], in: app)
+        app.buttons["move-step-up-1"].tap()
+        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Beauty care")
+        save.tap()
+        openSteps(app, "Get up")
+
+        // 06:00, Beauty care 10 minutes later, then Take medication 5 more.
+        let beauty = first(app, "step-Beauty care-")
+        XCTAssertTrue(beauty.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(beauty, in: app)
+        let medication = first(app, "step-Take medication-")
+        XCTAssertTrue(medication.exists)
+        XCTAssertTrue(beauty.label.contains(clock(6, 10)), beauty.label)
+        XCTAssertTrue(medication.label.contains(clock(6, 15)), medication.label)
+        XCTAssertLessThan(beauty.frame.minY, medication.frame.minY)
+    }
+
+    func testAStepsButtonsFitAtAccessibilityLargeText() {
+        executionTimeAllowance = 300
+        let app = launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL", tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        let addStep = app.buttons["add-step"]
+        reach(addStep, in: app)
+        addStep.tap()
+        reach(addStep, in: app)
+        addStep.tap()
+        let width = app.windows.firstMatch.frame.width
+        for id in ["move-step-up-1", "move-step-down-0", "delete-step-1"] {
+            let button = app.buttons[id]
+            reveal(button, in: app)
+            XCTAssertTrue(button.exists, "\(id) is missing\n\(app.debugDescription)")
+            XCTAssertGreaterThanOrEqual(button.frame.minX, 0, "\(id) is cut off")
+            XCTAssertLessThanOrEqual(button.frame.maxX, width, "\(id) is cut off")
+        }
+    }
+
     func testTheEditorAddsAnExistingAlarmAsAStep() {
         let app = launch(tab: nil)
         let wake = routine(app, "Wake")
