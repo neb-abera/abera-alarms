@@ -26,13 +26,14 @@ struct StepsEditorSection: View {
                         title: "After \(previousLabel(before: step))", span: $step.after,
                         id: "step-after-\(index(of: step))")
                     EveryDaysField(step: $step, id: "step-every-\(index(of: step))")
-                    // In view, so a step goes without a swipe. Neb asked on 2026-12-02.
-                    Button("Delete Step", systemImage: "trash", role: .destructive) {
-                        let id = step.id
-                        steps.removeAll { $0.id == id }
+                    // Each in view and one tap: delete (Neb, 2026-12-02), and
+                    // move a place up or down (Neb, 2026-12-03). Side by side,
+                    // or one per line when the text is large.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) { stepButtons(step) }
+                        VStack(alignment: .leading, spacing: 8) { stepButtons(step) }
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityIdentifier("delete-step-\(index(of: step))")
                 }
             }
             .onDelete { steps.remove(atOffsets: $0) }
@@ -74,9 +75,30 @@ struct StepsEditorSection: View {
             Text(
                 steps.isEmpty
                     ? "A step rings after the alarm, such as Take medication 5 minutes later. Check one off and it does not ring that day. The next day every step is set again."
-                    : "Each step rings its time after the one above it. A step every 2 days rings every other day from its first day, and on a day it does not ring it takes no time. Check one off and it does not ring until the next time the alarm rings. Swipe to delete a step."
+                    : "Each step rings its time after the one above it. A step every 2 days rings every other day from its first day, and on a day it does not ring it takes no time. Check one off and it does not ring until the next time the alarm rings. Move Up and Move Down change the order, and each step keeps its own time after the one above it."
             )
         }
+    }
+
+    @ViewBuilder
+    private func stepButtons(_ step: EditableStep) -> some View {
+        let at = index(of: step)
+        Button("Move Up", systemImage: "arrow.up") { move(step, .up) }
+            .disabled(!StepOrder.canMove(at: at, .up, count: steps.count))
+            .accessibilityIdentifier("move-step-up-\(at)")
+        Button("Move Down", systemImage: "arrow.down") { move(step, .down) }
+            .disabled(!StepOrder.canMove(at: at, .down, count: steps.count))
+            .accessibilityIdentifier("move-step-down-\(at)")
+        Button("Delete Step", systemImage: "trash", role: .destructive) {
+            let id = step.id
+            steps.removeAll { $0.id == id }
+        }
+        .accessibilityIdentifier("delete-step-\(at)")
+    }
+
+    private func move(_ step: EditableStep, _ direction: StepOrder.Direction) {
+        guard let at = steps.firstIndex(where: { $0.id == step.id }) else { return }
+        withAnimation { _ = StepOrder.move(&steps, at: at, direction) }
     }
 
     private func index(of step: EditableStep) -> Int {
