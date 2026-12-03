@@ -304,10 +304,195 @@ final class StepsUITests: AlarmsUITestCase {
         let separate = app.buttons["separate-step"]
         XCTAssertTrue(separate.waitForExistence(timeout: 5), app.debugDescription)
         separate.tap()
+        // The editor asks for the alarm's own time, and opens on the time it rang as a step.
+        let note = app.staticTexts["separating-note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(note.label.contains("Weekend is a step of Wake"), note.label)
+        XCTAssertFalse(weekend.exists, "nothing changes until Save")
+        app.buttons["save-routine"].tap()
         XCTAssertTrue(weekend.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(weekend.label.contains(clock(8, 0)), weekend.label)
         XCTAssertTrue(weekend.label.contains("Weekdays"), "it kept Wake's days: \(weekend.label)")
         XCTAssertTrue(waitForGone(step))
+    }
+
+    /// Neb asked on 2026-12-02 for an alarm made a step to ask for its
+    /// offset from the alarm or one of its steps, and for a step to be
+    /// deleted and separated from buttons in view.
+    func testTheEditorMakesAnAlarmAStepASetTimeAfterAnotherAndTheStepMenuDeletesIt() {
+        let app = launch(tab: nil)
+        let weekend = routine(app, "Weekend")
+        XCTAssertTrue(weekend.waitForExistence(timeout: 10))
+        weekend.tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        let makeStep = app.buttons["editor-make-step-of"]
+        reach(makeStep, in: app)
+        XCTAssertTrue(makeStep.waitForExistence(timeout: 5), app.debugDescription)
+        makeStep.tap()
+        let wake = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wake,'")).firstMatch
+        XCTAssertTrue(wake.waitForExistence(timeout: 5), app.debugDescription)
+        wake.tap()
+
+        // The sheet opens on the alarm's own time, 08:00.
+        let after = app.buttons["make-step-after"]
+        XCTAssertTrue(after.waitForExistence(timeout: 10), app.debugDescription)
+        let summary = app.staticTexts["make-step-summary"]
+        XCTAssertTrue(waitFor(summary, labelContaining: clock(8, 0)), summary.label)
+        // A set time after Wake at 05:30: 5 minutes to start, then 12.
+        after.tap()
+        XCTAssertTrue(waitFor(summary, labelContaining: clock(5, 35)), summary.label)
+        replace(app.textFields["make-step-by-amount"], with: "12", in: app)
+        XCTAssertTrue(waitFor(summary, labelContaining: clock(5, 42)), summary.label)
+        app.buttons["confirm-make-step"].firstMatch.tap()
+        openSteps(app, "Wake")
+
+        let step = first(app, "step-Weekend-")
+        XCTAssertTrue(step.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(step.label.contains(clock(5, 42)), step.label)
+        XCTAssertTrue(waitForGone(weekend), "Weekend is no longer an alarm of its own")
+
+        // The button at the end of the step's row deletes it in two taps.
+        let more = first(app, "more-step-Weekend-")
+        XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
+        scrollTo(more, in: app)
+        more.tap()
+        let delete = app.buttons["menu-delete-step"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), app.debugDescription)
+        delete.tap()
+        XCTAssertTrue(waitForGone(step), app.debugDescription)
+        XCTAssertFalse(weekend.exists, "a deleted step does not come back as an alarm")
+    }
+
+    func testTheStepMenuSeparatesAStepAfterAskingForItsTime() {
+        let app = launch("-demo-steps", tab: nil)
+        openSteps(app, "Morning")
+        let more = first(app, "more-step-Take medication-")
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(more, in: app)
+        more.tap()
+        let separate = app.buttons["menu-separate-step"]
+        XCTAssertTrue(separate.waitForExistence(timeout: 5), app.debugDescription)
+        separate.tap()
+        let note = app.staticTexts["separating-note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(note.label.contains("Take medication is a step of Morning"), note.label)
+        XCTAssertEqual(app.textFields["routine-label"].value as? String, "Take medication")
+        app.buttons["save-routine"].tap()
+        let alarm = routine(app, "Take medication")
+        XCTAssertTrue(alarm.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waitForGone(first(app, "step-Take medication-")), "it left Morning's steps")
+    }
+
+    /// A step deleted in the editor with its button. An alarm picked as a
+    /// step and then deleted there stays an alarm.
+    func testTheEditorDeletesAStepWithItsButton() {
+        let app = launch(tab: nil)
+        let wake = routine(app, "Wake")
+        XCTAssertTrue(wake.waitForExistence(timeout: 10))
+        wake.tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        let existing = app.buttons["add-existing-step"]
+        reach(existing, in: app)
+        XCTAssertTrue(existing.waitForExistence(timeout: 5), app.debugDescription)
+        existing.tap()
+        let pick = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weekend,'")).firstMatch
+        XCTAssertTrue(pick.waitForExistence(timeout: 5), app.debugDescription)
+        pick.tap()
+        let label = app.textFields["step-label-0"]
+        XCTAssertTrue(label.waitForExistence(timeout: 5), app.debugDescription)
+        let delete = app.buttons["delete-step-0"]
+        reach(delete, in: app)
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), app.debugDescription)
+        delete.tap()
+        XCTAssertTrue(waitForGone(label), app.debugDescription)
+        app.buttons["save-routine"].tap()
+        XCTAssertTrue(wake.waitForExistence(timeout: 10))
+        XCTAssertTrue(routine(app, "Weekend").exists, "Weekend is still an alarm of its own")
+        XCTAssertFalse(app.descendants(matching: .any)["steps-toggle-Wake"].exists, "Wake has no steps")
+    }
+
+    /// Two steps typed in one order, then Move Up puts the second first.
+    /// Each keeps its own time after the item above it.
+    func testMoveUpAndMoveDownChangeTheOrderOfSteps() {
+        let app = launch(tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        let save = app.buttons["save-routine"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        reach(app.textFields["routine-label"], in: app)
+        app.textFields["routine-label"].tap()
+        app.textFields["routine-label"].typeText("Get up")
+        let addStep = app.buttons["add-step"]
+        for (at, name) in ["Take medication", "Beauty care"].enumerated() {
+            reach(addStep, in: app)
+            addStep.tap()
+            let label = app.textFields["step-label-\(at)"]
+            reach(label, in: app)
+            XCTAssertTrue(label.waitForExistence(timeout: 5), app.debugDescription)
+            label.tap()
+            label.typeText(name)
+        }
+        let amount = app.textFields["step-after-1-amount"]
+        aboveKeyboard(amount, in: app)
+        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        amount.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "10")
+
+        // The first step cannot go up, and the last cannot go down.
+        reveal(app.buttons["move-step-up-0"], in: app)
+        XCTAssertFalse(app.buttons["move-step-up-0"].isEnabled)
+        reveal(app.buttons["move-step-down-1"], in: app)
+        XCTAssertFalse(app.buttons["move-step-down-1"].isEnabled)
+
+        let up = app.buttons["move-step-up-1"]
+        reach(up, in: app)
+        XCTAssertTrue(up.isEnabled)
+        up.tap()
+        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Beauty care")
+        XCTAssertEqual(app.textFields["step-label-1"].value as? String, "Take medication")
+        reveal(app.textFields["step-after-0-amount"], in: app)
+        XCTAssertEqual(app.textFields["step-after-0-amount"].value as? String, "10")
+
+        // Move Down puts it back, and Move Up again sets the order saved.
+        let down = app.buttons["move-step-down-0"]
+        reach(down, in: app)
+        down.tap()
+        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Take medication")
+        reach(app.buttons["move-step-up-1"], in: app)
+        app.buttons["move-step-up-1"].tap()
+        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Beauty care")
+        save.tap()
+        openSteps(app, "Get up")
+
+        // 06:00, Beauty care 10 minutes later, then Take medication 5 more.
+        let beauty = first(app, "step-Beauty care-")
+        XCTAssertTrue(beauty.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(beauty, in: app)
+        let medication = first(app, "step-Take medication-")
+        XCTAssertTrue(medication.exists)
+        XCTAssertTrue(beauty.label.contains(clock(6, 10)), beauty.label)
+        XCTAssertTrue(medication.label.contains(clock(6, 15)), medication.label)
+        XCTAssertLessThan(beauty.frame.minY, medication.frame.minY)
+    }
+
+    func testAStepsButtonsFitAtAccessibilityLargeText() {
+        executionTimeAllowance = 300
+        let app = launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL", tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        let addStep = app.buttons["add-step"]
+        reach(addStep, in: app)
+        addStep.tap()
+        reach(addStep, in: app)
+        addStep.tap()
+        let width = app.windows.firstMatch.frame.width
+        for id in ["move-step-up-1", "move-step-down-0", "delete-step-1"] {
+            let button = app.buttons[id]
+            reveal(button, in: app)
+            XCTAssertTrue(button.exists, "\(id) is missing\n\(app.debugDescription)")
+            XCTAssertGreaterThanOrEqual(button.frame.minX, 0, "\(id) is cut off")
+            XCTAssertLessThanOrEqual(button.frame.maxX, width, "\(id) is cut off")
+        }
     }
 
     func testTheEditorAddsAnExistingAlarmAsAStep() {
@@ -851,6 +1036,50 @@ final class StepsUITests: AlarmsUITestCase {
 
     func testTheRepeatControlsFitAtAccessibilityLargeText() {
         repeatControlsFit(at: "UICTContentSizeCategoryAccessibilityL")
+    }
+
+    /// The sheet that makes an alarm a step, and the button at the end of a
+    /// step's row, sit inside the screen at Neb's larger text.
+    func testMakingAStepFitsAtAccessibilityLargeText() {
+        let size = "UICTContentSizeCategoryAccessibilityL"
+        executionTimeAllowance = 300
+        let app = launch("-UIPreferredContentSizeCategoryName", size, tab: nil)
+        let weekend = routine(app, "Weekend")
+        XCTAssertTrue(weekend.waitForExistence(timeout: 10), app.debugDescription)
+        reach(weekend, in: app)
+        weekend.tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        let width = app.windows.firstMatch.frame.width
+        func fits(_ element: XCUIElement, _ name: String) {
+            reveal(element, in: app)
+            guard element.exists else { return XCTFail("\(name) is missing\n\(app.debugDescription)") }
+            let frame = element.frame
+            XCTAssertGreaterThan(frame.width, 0, "\(name) has no width")
+            XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(name) is cut off")
+            XCTAssertLessThanOrEqual(frame.maxX, width, "\(name) is cut off")
+        }
+        let makeStep = app.buttons["editor-make-step-of"]
+        fits(makeStep, "Make This Alarm a Step of")
+        reach(makeStep, in: app)
+        makeStep.tap()
+        let wake = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wake,'")).firstMatch
+        XCTAssertTrue(wake.waitForExistence(timeout: 5), app.debugDescription)
+        wake.tap()
+        let after = app.buttons["make-step-after"]
+        XCTAssertTrue(after.waitForExistence(timeout: 10), app.debugDescription)
+        fits(app.buttons["make-step-own-time"], "At its own time")
+        fits(after, "A set time after another item")
+        reach(after, in: app)
+        after.tap()
+        fits(app.textFields["make-step-by-amount"], "the number of minutes")
+        fits(app.descendants(matching: .any)["make-step-by-unit"].firstMatch, "the unit")
+        let confirm = app.buttons["confirm-make-step"].firstMatch
+        fits(confirm, "Make It a Step")
+        confirm.tap()
+        openSteps(app, "Wake")
+        let more = first(app, "more-step-Weekend-")
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        fits(more, "the step's button")
     }
 
     private func repeatControlsFit(at size: String) {
