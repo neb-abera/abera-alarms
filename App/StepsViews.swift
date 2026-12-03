@@ -98,7 +98,7 @@ struct StepsEditorSection: View {
 
     private func move(_ step: EditableStep, _ direction: StepOrder.Direction) {
         guard let at = steps.firstIndex(where: { $0.id == step.id }) else { return }
-        withAnimation { StepOrder.move(&steps, at: at, direction) }
+        withAnimation { _ = StepOrder.move(&steps, at: at, direction) }
     }
 
     private func index(of step: EditableStep) -> Int {
