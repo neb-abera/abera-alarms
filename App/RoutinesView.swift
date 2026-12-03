@@ -26,6 +26,10 @@ struct RoutinesView: View {
         var cycle: RoutineCycle
         var id: String { cycle.key }
     }
+    @State private var separating: Separating?
+    /// An alarm the editor saved and is to go under another, by their ids,
+    /// held until the editor has closed.
+    @State private var pendingMove: (child: UUID, parent: UUID)?
 
     struct StepOpened: Identifiable {
         var routine: Routine
@@ -39,6 +43,12 @@ struct RoutinesView: View {
         var child: Routine
         var parent: Routine
         var id: String { child.id.uuidString + parent.id.uuidString }
+    }
+    /// A step about to become an alarm of its own.
+    struct Separating: Identifiable {
+        var step: RoutineStep
+        var parent: Routine
+        var id: UUID { step.id }
     }
     var onScreen = true
 
@@ -147,13 +157,8 @@ struct RoutinesView: View {
                                 Task { await model.mark(routine, cycle: cycle, .skipped) }
                             }
                         }
-                        // An alarm that repeats by interval has no time of day to keep as a step.
-                        let others = model.routines.filter { $0.id != routine.id && RoutineChaining.canChain($0) }
-                        if !RoutineChaining.canChain(routine) {
-                            Button(RoutineChaining.intervalReason, systemImage: "arrow.turn.down.right") {}
-                                .disabled(true)
-                                .accessibilityIdentifier("make-step-blocked")
-                        } else if !others.isEmpty {
+                        let others = model.routines.filter { $0.id != routine.id }
+                        if !others.isEmpty {
                             Menu("Make a Step of…", systemImage: "arrow.turn.down.right") {
                                 ForEach(others) { parent in
                                     Button(
@@ -183,9 +188,12 @@ struct RoutinesView: View {
                         let open = model.stepsOpen(routine, at: Date())
                         StepsToggleRow(model: model, routine: routine, open: open)
                         if open {
-                            StepRows(model: model, routine: routine, ticking: onScreen) { cycle, ring in
-                                openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring)
-                            }
+                            StepRows(
+                                model: model, routine: routine, ticking: onScreen,
+                                open: { cycle, ring in
+                                    openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring)
+                                },
+                                separate: { step in separating = Separating(step: step, parent: routine) })
                         }
                     }
                 }
@@ -280,23 +288,28 @@ struct RoutinesView: View {
             .navigationDestination(item: $checklist) { routine in
                 ChecklistView(model: model, routineID: routine.id)
             }
-            .confirmationDialog(
-                moving.map { "Make \($0.child.label) a step of \($0.parent.label)?" } ?? "",
-                isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }),
-                titleVisibility: .visible,
-                presenting: moving
-            ) { move in
-                Button("Make It a Step") {
-                    Task { await model.subordinate(move.child, under: move.parent) }
-                }
-                .accessibilityIdentifier("confirm-make-step")
-            } message: { move in
-                Text(
-                    "It rings at \(RoutineText.time(hour: move.child.hour, minute: move.child.minute)) as a step of \(move.parent.label), on \(move.parent.label)'s days: \(move.parent.repeatText). It is no longer an alarm of its own. Separate it to undo."
-                )
+            .sheet(item: $moving) { move in
+                MakeStepSheet(model: model, child: move.child, parent: move.parent)
             }
-            .sheet(item: $editing) { routine in
-                RoutineEditor(model: model, routine: routine)
+            .sheet(item: $separating) { separating in
+                RoutineEditor(model: model, routine: nil, separating: separating)
+            }
+            .sheet(
+                item: $editing,
+                onDismiss: {
+                    // The editor saved the alarm and asked for it to go under another.
+                    guard let move = pendingMove else { return }
+                    pendingMove = nil
+                    if let child = model.routines.first(where: { $0.id == move.child }),
+                        let parent = model.routines.first(where: { $0.id == move.parent })
+                    {
+                        moving = Moving(child: child, parent: parent)
+                    }
+                }
+            ) { routine in
+                RoutineEditor(model: model, routine: routine) { parent in
+                    pendingMove = (routine.id, parent.id)
+                }
             }
         }
     }
@@ -423,6 +436,11 @@ struct RoutineEditor: View {
 
     @Bindable var model: AppModel
     let routine: Routine?
+    /// A step this editor makes an alarm of its own. The fields open on
+    /// the time it rings as a step, and Save takes it out of its alarm.
+    let separating: RoutinesView.Separating?
+    /// Called once the alarm is saved, to go on and make it a step of the alarm picked.
+    let makeStepOf: (Routine) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var time: Date
     @State private var choice: RepeatChoice
@@ -439,29 +457,60 @@ struct RoutineEditor: View {
     @State private var absorbed: [Routine] = []
     @State private var stepRefusal: String?
 
-    init(model: AppModel, routine: Routine?) {
+    init(
+        model: AppModel, routine: Routine?, separating: RoutinesView.Separating? = nil,
+        makeStepOf: @escaping (Routine) -> Void = { _ in }
+    ) {
         self.model = model
         self.routine = routine
-        let hour = routine?.hour ?? 6
-        let minute = routine?.minute ?? 0
+        self.separating = separating
+        self.makeStepOf = makeStepOf
+        // What the fields open on: the alarm edited, or the alarm a step would be on its own.
+        let offered = separating.flatMap { RoutineChaining.proposedAlarm(for: $0.step.id, from: $0.parent) }
+        let source =
+            routine
+            ?? offered.map {
+                Routine(
+                    id: UUID(), label: $0.label, hour: $0.hour, minute: $0.minute, days: $0.days,
+                    enabled: $0.enabled, snoozeMinutes: $0.snoozeMinutes, repeatMode: $0.repeatMode, every: $0.every,
+                    unit: $0.unit, startsOn: $0.startsOn)
+            }
+        let hour = source?.hour ?? 6
+        let minute = source?.minute ?? 0
         _time = State(initialValue: Calendar.current.date(from: DateComponents(hour: hour, minute: minute)) ?? Date())
-        _days = State(initialValue: Set(routine?.days ?? []))
-        let interval = routine?.repeatMode == .interval
-        let choice: RepeatChoice = interval ? .interval : (routine?.days.isEmpty ?? true) ? .once : .weekdays
+        _days = State(initialValue: Set(source?.days ?? []))
+        let interval = source?.repeatMode == .interval
+        let choice: RepeatChoice = interval ? .interval : (source?.days.isEmpty ?? true) ? .once : .weekdays
         _choice = State(initialValue: choice)
-        _weeks = State(initialValue: interval ? 1 : max(routine?.every ?? 1, 1))
-        _every = State(initialValue: interval ? routine?.every ?? 1 : 1)
-        _unit = State(initialValue: interval ? routine?.unit ?? .hours : .hours)
+        _weeks = State(initialValue: interval ? 1 : max(source?.every ?? 1, 1))
+        _every = State(initialValue: interval ? source?.every ?? 1 : 1)
+        _unit = State(initialValue: interval ? source?.unit ?? .hours : .hours)
         _starts = State(
-            initialValue: Self.date(of: routine?.startsOn) ?? Calendar.current.startOfDay(for: Date()))
-        _label = State(initialValue: routine?.label == RoutineDraft.defaultLabel ? "" : routine?.label ?? "")
-        _snoozeMinutes = State(initialValue: routine?.snoozeMinutes ?? 9)
-        _steps = State(initialValue: routine?.steps.map(EditableStep.init) ?? [])
+            initialValue: Self.date(of: source?.startsOn) ?? Calendar.current.startOfDay(for: Date()))
+        _label = State(initialValue: source?.label == RoutineDraft.defaultLabel ? "" : source?.label ?? "")
+        _snoozeMinutes = State(initialValue: source?.snoozeMinutes ?? 9)
+        _steps = State(initialValue: source?.steps.map(EditableStep.init) ?? [])
+    }
+
+    /// What a step being separated is now, and what Save does.
+    private var separatingNote: String? {
+        guard let separating else { return nil }
+        let parent = separating.parent
+        let index = parent.steps.firstIndex { $0.id == separating.step.id } ?? 0
+        let minutes = RoutineStep.cumulativeMinutes(parent.steps).dropFirst(index).first ?? 0
+        return
+            "\(separating.step.label) is a step of \(parent.label). It rings \(MakeStepSheet.words(minutes)) after \(parent.label). Set the time and the repeat it has as an alarm of its own. Save takes it out of \(parent.label), and the other steps keep their times."
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                if let separatingNote {
+                    Section {
+                        Text(separatingNote)
+                            .accessibilityIdentifier("separating-note")
+                    }
+                }
                 DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
                     .datePickerStyle(.wheel)
                     .labelsHidden()
@@ -525,7 +574,8 @@ struct RoutineEditor: View {
                 }
                 StepsEditorSection(
                     steps: $steps, routineLabel: label,
-                    existing: chainable, addExisting: absorb, absorbed: absorbed,
+                    existing: chainable, addExisting: absorb,
+                    absorbed: absorbed.filter { alarm in steps.contains(where: { $0.id == alarm.id }) },
                     existingNote: chainingNote)
                 if let stepRefusal {
                     Text(stepRefusal).foregroundStyle(.red)
@@ -534,6 +584,38 @@ struct RoutineEditor: View {
                     Text(problem).foregroundStyle(.red)
                 }
                 if let routine {
+                    let others = model.routines.filter { other in
+                        other.id != routine.id && !absorbed.contains(where: { $0.id == other.id })
+                    }
+                    if !others.isEmpty {
+                        Section {
+                            Menu {
+                                ForEach(others) { parent in
+                                    Button(
+                                        "\(parent.label), \(RoutineText.time(hour: parent.hour, minute: parent.minute))"
+                                    ) {
+                                        let draft = draft
+                                        let absorbed = absorbed
+                                        Task {
+                                            guard await model.saveRoutine(id: routine.id, draft) else { return }
+                                            for alarm in absorbed
+                                            where draft.steps.contains(where: { $0.id == alarm.id }) {
+                                                await model.deleteRoutine(alarm)
+                                            }
+                                            makeStepOf(parent)
+                                            dismiss()
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Label("Make This Alarm a Step of…", systemImage: "arrow.turn.down.right")
+                            }
+                            .disabled(!draft.problems.isEmpty)
+                            .accessibilityIdentifier("editor-make-step-of")
+                        } footer: {
+                            Text("Saves this alarm, then asks when it rings as a step.")
+                        }
+                    }
                     Section {
                         Button("Delete Alarm", role: .destructive) {
                             Task { await model.deleteRoutine(routine) }
@@ -546,7 +628,7 @@ struct RoutineEditor: View {
                     Text(error).foregroundStyle(.red)
                 }
             }
-            .navigationTitle(routine == nil ? "Add Alarm" : "Edit Alarm")
+            .navigationTitle(separating != nil ? "Separate Alarm" : routine == nil ? "Add Alarm" : "Edit Alarm")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -557,9 +639,15 @@ struct RoutineEditor: View {
                         let draft = draft
                         let absorbed = absorbed
                         Task {
+                            if let separating {
+                                await model.separate(separating.step, from: separating.parent, as: draft)
+                                return
+                            }
                             // The picked alarms go only once their steps are saved.
                             guard await model.saveRoutine(id: routine?.id, draft) else { return }
-                            for alarm in absorbed { await model.deleteRoutine(alarm) }
+                            for alarm in absorbed where draft.steps.contains(where: { $0.id == alarm.id }) {
+                                await model.deleteRoutine(alarm)
+                            }
                         }
                         dismiss()
                     }
@@ -629,7 +717,8 @@ struct RoutineEditor: View {
         let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
         var draft = RoutineDraft(
             label: label, hour: parts.hour ?? 0, minute: parts.minute ?? 0, days: [],
-            enabled: routine?.enabled ?? true, snoozeMinutes: snoozeMinutes, steps: steps.map(\.step))
+            enabled: routine?.enabled ?? separating?.parent.enabled ?? true, snoozeMinutes: snoozeMinutes,
+            steps: steps.map(\.step))
         let start = CivilDate(starts, in: .current).iso
         // A day just tapped counts at once, before the menu follows it.
         let shown: RepeatChoice = choice == .once && !days.isEmpty ? .weekdays : choice
