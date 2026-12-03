@@ -400,10 +400,13 @@ final class AppModel {
         }
     }
 
-    /// Makes `child` a step of `parent`, at the time it rang on its own, and
-    /// deletes it as an alarm. Works offline like any alarm change.
-    func subordinate(_ child: Routine, under parent: Routine) async {
-        switch RoutineChaining.subordinate(child, under: parent) {
+    /// Makes `child` a step of `parent`, at its own time or a set time
+    /// after the alarm or one of its steps, and deletes it as an alarm.
+    /// Works offline like any alarm change.
+    func subordinate(_ child: Routine, under parent: Routine, _ placement: RoutineChaining.Placement = .ownTime) async {
+        // The alarm as it is now: a step may have gone since the sheet opened.
+        let parent = routines.first { $0.id == parent.id } ?? parent
+        switch RoutineChaining.subordinate(child, under: parent, placement) {
         case .failure(let refusal):
             routineError = refusal.message
         case .success(let draft):
@@ -412,17 +415,14 @@ final class AppModel {
         }
     }
 
-    /// Makes a step an alarm of its own, at the time it rang as a step.
-    func separate(_ step: RoutineStep, from parent: Routine) async {
-        guard let (remaining, alarm) = RoutineChaining.separate(step.id, from: parent) else {
-            // The step is there and no alarm of its own rings where it did.
-            if parent.steps.contains(where: { $0.id == step.id }) {
-                routineError =
-                    RoutineChaining.canChain(parent) ? RoutineChaining.separateReason : RoutineChaining.intervalReason
-            }
-            return
-        }
+    /// Makes a step the alarm `alarm`, which the owner set in the editor,
+    /// and takes it out of its alarm. The steps after it keep their times.
+    func separate(_ step: RoutineStep, from parent: Routine, as alarm: RoutineDraft) async {
+        let parent = routines.first { $0.id == parent.id } ?? parent
+        guard parent.steps.contains(where: { $0.id == step.id }) else { return }
         guard await saveRoutine(id: nil, alarm) else { return }
+        var remaining = parent.draft
+        remaining.steps = RoutineChaining.remove(step.id, from: parent.steps)
         await saveRoutine(id: parent.id, remaining)
     }
 

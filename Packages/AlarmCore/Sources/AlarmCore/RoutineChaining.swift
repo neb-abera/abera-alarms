@@ -14,6 +14,8 @@ public enum RoutineChaining {
         case sameAlarm
         /// One of the two repeats by interval, so it has no time of day to keep.
         case interval
+        /// The step to ring after is not one of the alarm's.
+        case noSuchStep
 
         public var message: String {
             switch self {
@@ -21,6 +23,7 @@ public enum RoutineChaining {
             case .tooManySteps: "An alarm holds at most \(RoutineStep.maxSteps) steps."
             case .tooLate: "Every step must ring within 24 hours of its alarm."
             case .sameAlarm: "An alarm cannot be moved under itself."
+            case .noSuchStep: "That step is no longer part of the alarm."
             }
         }
     }
@@ -28,9 +31,6 @@ public enum RoutineChaining {
     /// Why an alarm that repeats by interval is not moved under another,
     /// takes none under it, and gives none of its steps back as an alarm.
     public static let intervalReason = "Only an alarm set by days of the week can become a step or take one."
-
-    /// Why a step is not made an alarm of its own.
-    public static let separateReason = "This step cannot ring at the same times as an alarm of its own."
 
     /// True when the alarm can become a step of another, take another as a
     /// step, or give a step back as an alarm: it repeats on weekdays or
@@ -66,15 +66,68 @@ public enum RoutineChaining {
         ((hour * 60 + minute) - (parent.hour * 60 + parent.minute) + 1440) % 1440
     }
 
+    /// Where an alarm moved under another rings as a step.
+    public enum Placement: Equatable, Sendable {
+        /// At the time it rang on its own.
+        case ownTime
+        /// `minutes` after the alarm's own ring (`anchor` nil), or after
+        /// the step of it that `anchor` names.
+        case after(anchor: UUID?, minutes: Int)
+    }
+
+    /// Why an alarm has no time of its own to keep under another.
+    public static let noOwnTimeReason =
+        "One of the two repeats by interval, so it rings a set time after the other."
+
+    /// Minutes from `parent`'s ring to `child`'s own time, or nil when one
+    /// of them repeats by interval and has no time of day to keep.
+    public static func ownTimeMinutes(of child: Routine, under parent: Routine) -> Int? {
+        guard canChain(child), canChain(parent) else { return nil }
+        return delta(from: (parent.hour, parent.minute), to: child.hour, child.minute)
+    }
+
     /// `parent`'s draft with `child` as a step at the time `child` rings,
     /// and `child`'s own steps after it at their times. The step rings on
     /// the parent's days. The caller deletes `child`.
     public static func subordinate(_ child: Routine, under parent: Routine) -> Result<RoutineDraft, Refusal> {
+        subordinate(child, under: parent, .ownTime)
+    }
+
+    /// The same with the step where `placement` puts it. A set time after
+    /// the alarm or one of its steps needs no time of day, so an alarm that
+    /// repeats by interval can go under another, or take one, that way. The
+    /// other steps keep their times.
+    public static func subordinate(_ child: Routine, under parent: Routine, _ placement: Placement)
+        -> Result<RoutineDraft, Refusal>
+    {
         guard child.id != parent.id else { return .failure(.sameAlarm) }
-        guard canChain(child), canChain(parent) else { return .failure(.interval) }
-        let start = delta(from: (parent.hour, parent.minute), to: child.hour, child.minute)
-        var steps = insert(
-            RoutineStep(id: child.id, label: child.label, offsetMinutes: 0), atDelta: start, into: parent.steps)
+        let start: Int
+        switch placement {
+        case .ownTime:
+            guard let own = ownTimeMinutes(of: child, under: parent) else { return .failure(.interval) }
+            start = own
+        case .after(let anchor, let minutes):
+            var base = 0
+            if let anchor {
+                guard let index = parent.steps.firstIndex(where: { $0.id == anchor }) else {
+                    return .failure(.noSuchStep)
+                }
+                base = RoutineStep.cumulativeMinutes(parent.steps)[index]
+            }
+            guard (0...RoutineStep.maxOffsetMinutes).contains(minutes),
+                base + minutes <= RoutineStep.maxOffsetMinutes
+            else { return .failure(.tooLate) }
+            start = base + minutes
+        }
+        var first = RoutineStep(id: child.id, label: child.label, offsetMinutes: 0)
+        // An alarm every N days stays every N days as a step.
+        if child.repeatMode == .interval, child.unit == .days, (2...RoutineStep.maxEveryDays).contains(child.every),
+            let from = child.schedule.start
+        {
+            first.everyDays = child.every
+            first.startsOn = from.iso
+        }
+        var steps = insert(first, atDelta: start, into: parent.steps)
         for (step, minutes) in zip(child.steps, RoutineStep.cumulativeMinutes(child.steps)) {
             guard start + minutes <= RoutineStep.maxOffsetMinutes else { return .failure(.tooLate) }
             steps = insert(step, atDelta: start + minutes, into: steps)
@@ -84,6 +137,51 @@ public enum RoutineChaining {
         var draft = parent.draft
         draft.steps = steps
         return .success(draft)
+    }
+
+    /// The alarm a step would be on its own, for the editor to open with:
+    /// the time it rings as a step, and the repeat nearest the one it had.
+    /// The owner sets the time and the repeat it keeps. Nil when the parent
+    /// has no such step.
+    ///
+    /// A step every N days under an alarm that rings every day becomes an
+    /// alarm every N days from the step's first day. A step under an alarm
+    /// on days of the week keeps those days, a day on when it rang after
+    /// midnight. A step under an alarm that repeats by interval keeps the
+    /// interval, counted from its own time.
+    public static func proposedAlarm(for stepID: UUID, from parent: Routine) -> RoutineDraft? {
+        guard let index = parent.steps.firstIndex(where: { $0.id == stepID }) else { return nil }
+        let step = parent.steps[index]
+        let at = parent.hour * 60 + parent.minute + RoutineStep.cumulativeMinutes(parent.steps)[index]
+        let nextDay = at >= 1440
+        let hour = (at / 60) % 24
+        let minute = at % 60
+        func moved(_ date: CivilDate?) -> String? {
+            guard let date else { return nil }
+            return nextDay ? CivilDate(dayNumber: date.dayNumber + 1).iso : date.iso
+        }
+        let everyDay =
+            parent.repeatMode == .weekdays && parent.schedule.fitsSystemRepeat
+            && Set(parent.days) == Set(1...7)
+        if step.everyDays > 1, everyDay, let first = step.startsOn.flatMap({ CivilDate(iso: $0) }) {
+            return RoutineDraft(
+                label: step.sentLabel, hour: hour, minute: minute, days: [], enabled: parent.enabled,
+                snoozeMinutes: parent.snoozeMinutes, repeatMode: .interval, every: step.everyDays, unit: .days,
+                startsOn: moved(first))
+        }
+        if parent.repeatMode == .interval {
+            return RoutineDraft(
+                label: step.sentLabel, hour: hour, minute: minute, days: [], enabled: parent.enabled,
+                snoozeMinutes: parent.snoozeMinutes, repeatMode: .interval, every: parent.every, unit: parent.unit,
+                startsOn: moved(parent.schedule.start) ?? parent.startsOn)
+        }
+        if let exact = separate(stepID, from: parent) { return exact.alarm }
+        // No one alarm rings where the step did. The nearest: the parent's days, a day on.
+        return RoutineDraft(
+            label: step.sentLabel, hour: hour, minute: minute,
+            days: (nextDay ? parent.days.map { $0 % 7 + 1 } : parent.days).sorted(), enabled: parent.enabled,
+            snoozeMinutes: parent.snoozeMinutes, repeatMode: .weekdays, every: parent.every, unit: .weeks,
+            startsOn: parent.startsOn)
     }
 
     /// `parent`'s draft without the step, and a new alarm at the time the
