@@ -472,6 +472,20 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(beauty.label.contains(clock(6, 10)), beauty.label)
         XCTAssertTrue(medication.label.contains(clock(6, 15)), medication.label)
         XCTAssertLessThan(beauty.frame.minY, medication.frame.minY)
+
+        // The step's button on the Alarms tab moves it back up.
+        let more = first(app, "more-step-Take medication-")
+        scrollTo(more, in: app)
+        more.tap()
+        let menuUp = app.buttons["menu-move-step-up"]
+        XCTAssertTrue(menuUp.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["menu-move-step-down"].exists, "the last step offers no Move Down")
+        menuUp.tap()
+        let medicationFirst = first(app, "step-Take medication-")
+        XCTAssertTrue(poll(10) { medicationFirst.label.contains(self.clock(6, 5)) }, medicationFirst.label)
+        let beautyAfter = first(app, "step-Beauty care-")
+        XCTAssertTrue(beautyAfter.label.contains(clock(6, 15)), beautyAfter.label)
+        XCTAssertLessThan(medicationFirst.frame.minY, beautyAfter.frame.minY)
     }
 
     func testAStepsButtonsFitAtAccessibilityLargeText() {
@@ -814,6 +828,14 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertFalse(first(app, "check-\(rests.first ?? "")-").exists)
         // It sits inside the screen at his text size too.
         XCTAssertLessThanOrEqual(resting.frame.maxX, app.windows.firstMatch.frame.width)
+        // Its button moves, separates, or deletes it like any step.
+        let more = first(app, "more-resting-step-\(rests.first ?? "")-")
+        XCTAssertTrue(more.exists, app.debugDescription)
+        XCTAssertLessThanOrEqual(more.frame.maxX, app.windows.firstMatch.frame.width)
+        more.tap()
+        let up = app.buttons["menu-move-step-up"]
+        let down = app.buttons["menu-move-step-down"]
+        XCTAssertTrue(up.waitForExistence(timeout: 5) || down.exists, app.debugDescription)
     }
 
     /// A ring that has rung, delayed, rings again through iOS at its new
