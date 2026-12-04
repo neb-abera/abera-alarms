@@ -400,8 +400,8 @@ struct DelaySheet: View {
 /// A routine's steps, indented under it on the Alarms tab, for the time
 /// under way, or the next time once its steps have rung out. The circle
 /// checks a step off in one tap. A tap on the step adds a note or a photo.
-/// The button at the end of the row makes it an alarm of its own or deletes
-/// it. A swipe and a long press do the same.
+/// The button at the end of the row moves it up or down, makes it an alarm
+/// of its own, or deletes it. A swipe and a long press do the same.
 struct StepRows: View {
     @Bindable var model: AppModel
     let routine: Routine
@@ -444,6 +444,21 @@ struct StepRows: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("resting-step-\(step.label)-\(cycle.stamp)")
             Spacer()
+            // The same button as a step that rings this time, so a resting
+            // step can move, separate, or go (Neb, 2026-12-03).
+            Menu {
+                moveButtons(step)
+                Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(step) }
+                Button("Delete Step", systemImage: "trash", role: .destructive) {
+                    Task { await model.deleteStep(step, from: routine) }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("More for \(step.label)")
+            .accessibilityIdentifier("more-resting-step-\(step.label)-\(cycle.stamp)")
         }
         .padding(.leading, 20)
         .foregroundStyle(.secondary)
@@ -498,6 +513,7 @@ struct StepRows: View {
             // press that separate and delete a step (2026-12-02).
             Menu {
                 Button("Note or Photo", systemImage: "square.and.pencil") { open(cycle, ring) }
+                moveButtons(ring.step)
                 Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(ring.step) }
                     .accessibilityIdentifier("menu-separate-step")
                 Button("Delete Step", systemImage: "trash", role: .destructive) {
@@ -523,11 +539,31 @@ struct StepRows: View {
         }
         .contextMenu {
             Button("Note or Photo", systemImage: "square.and.pencil") { open(cycle, ring) }
+            moveButtons(ring.step)
             Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(ring.step) }
                 .accessibilityIdentifier("separate-step")
             Button("Delete Step", systemImage: "trash", role: .destructive) {
                 Task { await model.deleteStep(ring.step, from: routine) }
             }
+        }
+    }
+
+    /// Move Up and Move Down, offered only where the step can go. Neb
+    /// could not reorder steps from this menu (2026-12-03).
+    @ViewBuilder
+    private func moveButtons(_ step: RoutineStep) -> some View {
+        let at = routine.steps.firstIndex { $0.id == step.id } ?? 0
+        if StepOrder.canMove(at: at, .up, count: routine.steps.count) {
+            Button("Move Up", systemImage: "arrow.up") {
+                Task { await model.moveStep(step, in: routine, .up) }
+            }
+            .accessibilityIdentifier("menu-move-step-up")
+        }
+        if StepOrder.canMove(at: at, .down, count: routine.steps.count) {
+            Button("Move Down", systemImage: "arrow.down") {
+                Task { await model.moveStep(step, in: routine, .down) }
+            }
+            .accessibilityIdentifier("menu-move-step-down")
         }
     }
 }
