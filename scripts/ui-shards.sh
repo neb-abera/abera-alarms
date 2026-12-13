@@ -137,7 +137,7 @@ model() { # model <root>
 names() { printf '%s\n' "$SHARDS" | awk '{ print $1 }'; }
 
 known() { # known <shard>
-  [ "$1" = all ] || [ "$1" = warm-up ] || names | grep -qFx -- "$1" \
+  [ "$1" = all ] || [ "$1" = warm-up ] || grep -qFx -- "$1" < <(names) \
     || { echo "error: no shard '$1'. The shards: all, $(names | tr '\n' ' ')" >&2; return 2; }
 }
 
@@ -180,7 +180,7 @@ check() ( # check <root>
   root="$1"
   out="$(model "$root")" || exit 1
   status=0
-  if printf '%s\n' "$out" | grep -q '^error '; then
+  if grep -q '^error ' <<<"$out"; then
     printf '%s\n' "$out" | sed -n 's/^error /error: /p' >&2
     status=1
   fi
@@ -273,7 +273,7 @@ expect() {
   local want="$1" needle="$2" label="$3" code=0 out
   shift 3
   out="$("$@" 2>&1)" || code=$?
-  if [ "$code" -eq "$want" ] && printf '%s\n' "$out" | grep -qF -- "$needle"; then
+  if [ "$code" -eq "$want" ] && grep -qF -- "$needle" <<<"$out"; then
     echo "self-test: ok: $label (exit $code)"
   else
     echo "self-test FAILED: $label: wanted exit $want and '$needle', got exit $code:" >&2
