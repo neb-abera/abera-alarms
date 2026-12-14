@@ -703,7 +703,8 @@ final class StepsUITests: AlarmsUITestCase {
 
         app.buttons["ring-undo-Gym"].tap()
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 0 days"), gymClock(app).label)
-        // Today's ring is open again: Done and Skip are back.
+        // Today's ring is open again: its mark goes, and Done and Skip are for it.
+        XCTAssertTrue(poll(5) { !mark.exists }, app.debugDescription)
         XCTAssertTrue(app.buttons["ring-done-Gym"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
@@ -713,10 +714,19 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(skip.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(skip, in: app)
         let today = first(app, "check-Stretch-").identifier
+        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let skippedTime = time.label
         skip.tap()
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
         XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"), app.debugDescription)
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 1 day"), gymClock(app).label)
+        // Tomorrow's ring offers Done, Skip, and Delay under the mark, a
+        // day off. Neb had only the mark and its Undo on 2026-12-14.
+        XCTAssertTrue(poll(5) { time.exists && time.label != skippedTime }, "\(skippedTime) \(time.label)")
+        XCTAssertTrue(app.buttons["ring-done-Gym"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["ring-skip-Gym"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["ring-delay-Gym"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["ring-undo-Gym"].exists, app.debugDescription)
         // The list moves to tomorrow's ring, whose steps start closed.
         let toggle = app.descendants(matching: .any)["steps-toggle-Gym"].firstMatch
         XCTAssertTrue(poll(10) { toggle.value as? String == "Closed" }, app.debugDescription)
