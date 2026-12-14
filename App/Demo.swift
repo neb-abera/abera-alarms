@@ -12,6 +12,9 @@
     /// countdowns, one passed. `-demo-unpaired` starts on
     /// the pairing screen. `-demo-offline` starts with the server unreachable.
     /// `-demo-slow` answers every request after 8 s, as a weak signal does.
+    /// `-demo-held` answers every read at once and every change after
+    /// 10 minutes, so a test sees what the screen shows before abera.tech
+    /// answers.
     /// `-demo-real-timer` gives the timer to AlarmKit, so a UI test hears
     /// it ring through iOS and stops it there.
     /// `-demo-started` adds an event that started 10 minutes ago and ends in 20.
@@ -51,6 +54,9 @@
                 state: initial, token: token,
                 offline: arguments.contains("-demo-offline"),
                 latency: arguments.contains("-demo-slow") ? .seconds(8) : .zero)
+            if arguments.contains("-demo-held") {
+                Task { await server.holdChanges(for: .seconds(600)) }
+            }
             if arguments.contains("-demo-invited") {
                 Task { await server.refuseNewEvents("Only the organizer can change this event.") }
             }

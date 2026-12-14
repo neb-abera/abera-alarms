@@ -90,6 +90,7 @@ struct RoutinesView: View {
                             .accessibilityIdentifier("routine-error")
                     }
                 }
+                EditErrorSection(model: model)
                 if model.waitingRoutineChanges > 0 {
                     Section {
                         Label(
@@ -598,15 +599,11 @@ struct RoutineEditor: View {
                                     ) {
                                         let draft = draft
                                         let absorbed = absorbed
-                                        Task {
-                                            guard await model.saveRoutine(id: routine.id, draft) else { return }
-                                            for alarm in absorbed
-                                            where draft.steps.contains(where: { $0.id == alarm.id }) {
-                                                await model.deleteRoutine(alarm)
-                                            }
-                                            makeStepOf(parent)
-                                            dismiss()
-                                        }
+                                        // The list holds the saved alarm on the tap, so
+                                        // the step sheet opens on it at once.
+                                        Task { await model.saveRoutine(id: routine.id, draft, absorbing: absorbed) }
+                                        makeStepOf(parent)
+                                        dismiss()
                                     }
                                 }
                             } label: {
@@ -643,12 +640,9 @@ struct RoutineEditor: View {
                         Task {
                             if let separating {
                                 await model.separate(separating.step, from: separating.parent, as: draft)
-                                return
-                            }
-                            // The picked alarms go only once their steps are saved.
-                            guard await model.saveRoutine(id: routine?.id, draft) else { return }
-                            for alarm in absorbed where draft.steps.contains(where: { $0.id == alarm.id }) {
-                                await model.deleteRoutine(alarm)
+                            } else {
+                                // The picked alarms go only once their steps are saved.
+                                await model.saveRoutine(id: routine?.id, draft, absorbing: absorbed)
                             }
                         }
                         dismiss()

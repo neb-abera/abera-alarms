@@ -41,9 +41,6 @@ struct SoundSettingsView: View {
                 } footer: {
                     Text("For calendar alarms. Each alarm on the Alarms tab keeps its own snooze.")
                 }
-                if let error = model.settingsError {
-                    Text(error).foregroundStyle(.red)
-                }
             }
             .navigationTitle("Sound & Snooze")
             .navigationBarTitleDisplayMode(.inline)
@@ -52,13 +49,12 @@ struct SoundSettingsView: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    // Saved on the tap. A refusal says so on the Alarms tab.
                     Button("Save") {
-                        Task {
-                            await model.savePhoneSettings(PhoneSettings(sound: sound, snoozeMinutes: snoozeMinutes))
-                            if model.settingsError == nil { dismiss() }
-                        }
+                        let settings = PhoneSettings(sound: sound, snoozeMinutes: snoozeMinutes)
+                        Task { await model.savePhoneSettings(settings) }
+                        dismiss()
                     }
-                    .disabled(model.busy)
                     .accessibilityIdentifier("save-sound")
                 }
             }

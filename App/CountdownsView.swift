@@ -71,10 +71,10 @@ extension View {
             titleVisibility: .visible,
             presenting: countdown.wrappedValue
         ) { target in
+            // Off the list on the tap. A refusal puts it back and says so.
             Button("Delete Countdown", role: .destructive) {
-                Task {
-                    if await model.deleteCountdown(target) { done() }
-                }
+                Task { await model.deleteCountdown(target) }
+                done()
             }
             .accessibilityIdentifier("confirm-delete-countdown")
         } message: { _ in
@@ -208,11 +208,6 @@ struct CountdownEditor: View {
                 ForEach(draft.problems, id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }
-                if let error = model.countdownError {
-                    Text(error)
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("countdown-editor-error")
-                }
                 if let countdown {
                     Section {
                         Button("Delete Countdown", role: .destructive) { deleting = countdown }
@@ -227,18 +222,18 @@ struct CountdownEditor: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    // On the list at once. A refusal takes it off and says so.
                     Button("Save") {
-                        Task {
-                            if await model.saveCountdown(id: countdown?.id, draft) { dismiss() }
-                        }
+                        let (id, draft) = (countdown?.id, draft)
+                        Task { await model.saveCountdown(id: id, draft) }
+                        dismiss()
                     }
-                    .disabled(!draft.problems.isEmpty || model.busy)
+                    .disabled(!draft.problems.isEmpty)
                     .accessibilityIdentifier("save-countdown")
                 }
             }
             .confirmDelete($deleting, model: model) { dismiss() }
             .onChange(of: zone) { old, new in target = CountdownDraft.sameWallClock(target, from: old, to: new) }
-            .onAppear { model.clearCountdownError() }
         }
     }
 }
