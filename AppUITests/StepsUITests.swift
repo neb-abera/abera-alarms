@@ -502,10 +502,13 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(medication.exists)
         XCTAssertLessThan(medication.frame.minY, beauty.frame.minY)
 
-        // Held, then dragged to the top half of the step above it.
+        // Held until the row lifts, dragged slowly above the step over it,
+        // and held there before the drop, as a finger does. A quick drag
+        // that let go on the edge of the row above left the order alone on
+        // iOS 27 (CI, 2026-12-14).
         let from = beauty.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let to = medication.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
-        from.press(forDuration: 1.0, thenDragTo: to)
+        let to = medication.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.6))
+        from.press(forDuration: 1.2, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 1.0)
 
         let beautyFirst = first(app, "step-Beauty care-")
         XCTAssertTrue(poll(10) { beautyFirst.label.contains(self.clock(6, 5)) }, beautyFirst.label)
