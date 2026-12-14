@@ -120,9 +120,10 @@ final class WidgetUITests: XCTestCase {
     private func check(_ app: XCUIApplication, shows texts: [String]) {
         // The empty state, when the widget cannot read the app group.
         XCTAssertFalse(onHomeScreen("Open Alarms to load").waitForExistence(timeout: 5), "the widget read no snapshot")
+        // 20 s was too short on the Xcode 27 runner (CI, 2026-12-14).
         for text in texts {
             XCTAssertTrue(
-                onHomeScreen(text).waitForExistence(timeout: 20),
+                onHomeScreen(text).waitForExistence(timeout: 45),
                 "the widget does not show \(text) with the app open:\n\(springboard.debugDescription)")
         }
         onHomeScreen(texts[0]).tap()
@@ -152,6 +153,9 @@ final class WidgetUITests: XCTestCase {
     }
 
     func testTheNextAlarmWidgetShowsTheNextRingOnTheHomeScreen() {
+        // Adding a widget through Springboard ran past 2 minutes on the
+        // Xcode 27 runner (CI, 2026-12-14), as the Lock Screen tests did.
+        executionTimeAllowance = 240
         let app = launchDemo()
         let expected = nextDemoAlarm
         addTeardownBlock { @MainActor in self.removeWidget(showing: expected) }
@@ -162,6 +166,9 @@ final class WidgetUITests: XCTestCase {
     /// With no countdown chosen, the widget shows the next to come: the
     /// demo's Home, 41 days out, in its own zone, Asia/Amman.
     func testTheCountdownWidgetShowsTheNextCountdownOnTheHomeScreen() {
+        // Adding a widget through Springboard ran past 2 minutes on the
+        // Xcode 27 runner (CI, 2026-12-14), as the Lock Screen tests did.
+        executionTimeAllowance = 240
         let app = launchDemo()
         addTeardownBlock { @MainActor in self.removeWidget(showing: "Asia/Amman") }
         addWidget(named: "Countdown")
