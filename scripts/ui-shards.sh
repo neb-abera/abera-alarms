@@ -264,7 +264,14 @@ verify() ( # verify <root> <shard> <log>...
 )
 
 timed_out() ( # timed_out <log>
-  timed="$(log_tests 'exceeded execution time allowance' "$1")"
+  # A test that started and never finished hung too: XCTest restarted the
+  # runner and skipped it with no "exceeded" line. On 14 December 2026
+  # (abera-alarms#92, Xcode 27 steps) testACheckOffTakesAPhotoFromTheLibrary
+  # did that, and no rerun ran.
+  started="$(log_tests 'started' "$1")"
+  finished="$(log_tests 'passed|failed|skipped|exceeded' "$1")"
+  hung="$(comm -23 <(printf '%s\n' "$started") <(printf '%s\n' "$finished") | grep -v '^$' || true)"
+  timed="$( { log_tests 'exceeded execution time allowance' "$1"; printf '%s\n' "$hung"; } | grep -v '^$' | sort -u)"
   passed="$(log_passed "$1")"
   failed="$(log_tests 'failed' "$1")"
   failed_twice="$(comm -23 <(printf '%s\n' "$failed") <(printf '%s\n' "$passed") | grep -v '^$' || true)"
@@ -403,6 +410,8 @@ c skip $first_class" "$0" --check-root "$plant"
   expect 1 "failed and did not pass on their retry" "no rerun when a test failed twice" timed_out "$log.failed"
   { cat "$log.timeout"; line "$second" "failed (40.000 seconds)."; } > "$log.retried"
   expect 0 "$first" "a test that failed once and passed does not stop the rerun" timed_out "$log.retried"
+  { grep -vF -- "${first##*/}]' passed" "$log"; line "$first" "started (Iteration 1 of 2)."; } > "$log.hung"
+  expect 0 "$first" "a test that started and never finished is offered for one more run" timed_out "$log.hung"
   expect 1 "no test ran out of time" "no rerun without a timeout" timed_out "$log"
   { cat "$log"; tests "$dir/healthy" "$(names | head -1)" | head -4 | while IFS= read -r t; do line "$t" "$timeout"; done; } \
     | grep -vF -- "]' passed" > "$log.many"
