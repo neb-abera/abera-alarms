@@ -426,6 +426,19 @@ final class AppModel {
         await saveRoutine(id: parent.id, remaining)
     }
 
+    /// Moves one step a place up or down. Each step keeps its own time
+    /// after the item above it.
+    func moveStep(_ step: RoutineStep, in parent: Routine, _ direction: StepOrder.Direction) async {
+        let parent = routines.first { $0.id == parent.id } ?? parent
+        var steps = parent.steps
+        guard let at = steps.firstIndex(where: { $0.id == step.id }),
+            StepOrder.move(&steps, at: at, direction)
+        else { return }
+        var draft = parent.draft
+        draft.steps = steps
+        await saveRoutine(id: parent.id, draft)
+    }
+
     /// Deletes one step. The step after it keeps its time.
     func deleteStep(_ step: RoutineStep, from parent: Routine) async {
         var draft = parent.draft
