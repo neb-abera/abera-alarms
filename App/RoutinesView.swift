@@ -149,7 +149,7 @@ struct RoutinesView: View {
                     }
                     .contextMenu {
                         Button("Edit", systemImage: "pencil") { editing = routine }
-                        if case .mark(let cycle) = model.ringControl(routine, at: Date()) {
+                        if case .mark(let cycle) = model.ringControls(routine, at: Date()).last {
                             Button("Done for \(StepText.when(cycle.at))", systemImage: "checkmark.circle") {
                                 Task { await model.mark(routine, cycle: cycle, .done) }
                             }
@@ -179,9 +179,11 @@ struct RoutinesView: View {
                         }
                         .accessibilityIdentifier("context-delete")
                     }
-                    if !selecting, let control = model.ringControl(routine, at: Date()) {
-                        RingControlRow(model: model, routine: routine, control: control) { cycle in
-                            delaying = Delaying(routineID: routine.id, cycle: cycle)
+                    if !selecting {
+                        ForEach(model.ringControls(routine, at: Date()), id: \.self) { control in
+                            RingControlRow(model: model, routine: routine, control: control) { cycle in
+                                delaying = Delaying(routineID: routine.id, cycle: cycle)
+                            }
                         }
                     }
                     if !selecting, !routine.steps.isEmpty {
