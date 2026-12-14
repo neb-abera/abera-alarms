@@ -137,7 +137,7 @@ model() { # model <root>
 names() { printf '%s\n' "$SHARDS" | awk '{ print $1 }'; }
 
 known() { # known <shard>
-  [ "$1" = all ] || [ "$1" = warm-up ] || names | grep -qFx -- "$1" \
+  [ "$1" = all ] || [ "$1" = warm-up ] || grep -qFx -- "$1" < <(names) \
     || { echo "error: no shard '$1'. The shards: all, $(names | tr '\n' ' ')" >&2; return 2; }
 }
 
@@ -180,7 +180,7 @@ check() ( # check <root>
   root="$1"
   out="$(model "$root")" || exit 1
   status=0
-  if printf '%s\n' "$out" | grep -q '^error '; then
+  if grep -q '^error ' <<<"$out"; then
     printf '%s\n' "$out" | sed -n 's/^error /error: /p' >&2
     status=1
   fi
@@ -223,11 +223,28 @@ log_tests() { # log_tests <result> <log>...
   cat -- "$@" | sed -nE "s/^Test Case '-\[[A-Za-z0-9_]+\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' ($result).*/\1\/\2/p" | sort -u
 }
 
+# The Class/test names that passed or were skipped. A pass printed right after
+# the same test ran out of time is not one: Xcode 27 prints "exceeded
+# execution time allowance" and then "passed" for one run of a test, and
+# counts the test as failed. On 13 December 2026 (run 49046613979) that pass
+# hid the timeout, no rerun ran, and main went red.
+# Each log is read on its own, so the pass of a rerun counts.
+log_passed() { # log_passed <log>...
+  local f
+  for f in "$@"; do
+    sed -nE "s/^Test Case '-\[[A-Za-z0-9_]+\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' (started|exceeded|passed|skipped).*/\1\/\2 \3/p" "$f" \
+      | awk '$2 == "exceeded" { late[$1] = 1; next }
+             $2 == "started" { late[$1] = 0; next }
+             late[$1] { late[$1] = 0; next }
+             { print $1 }'
+  done | sort -u
+}
+
 verify() ( # verify <root> <shard> <log>...
   root="$1" shard="$2"
   shift 2
   expected="$(tests "$root" "$shard" | sort)" || exit 2
-  done_tests="$(log_tests 'passed|skipped' "$@")"
+  done_tests="$(log_passed "$@")"
   ran="$(log_tests 'started|passed|failed|skipped|exceeded' "$@")"
   missing="$(comm -23 <(printf '%s\n' "$expected") <(printf '%s\n' "$done_tests"))"
   extra="$(comm -13 <(printf '%s\n' "$expected") <(printf '%s\n' "$ran") | grep -v '^$' || true)"
@@ -248,7 +265,7 @@ verify() ( # verify <root> <shard> <log>...
 
 timed_out() ( # timed_out <log>
   timed="$(log_tests 'exceeded execution time allowance' "$1")"
-  passed="$(log_tests 'passed|skipped' "$1")"
+  passed="$(log_passed "$1")"
   failed="$(log_tests 'failed' "$1")"
   failed_twice="$(comm -23 <(printf '%s\n' "$failed") <(printf '%s\n' "$passed") | grep -v '^$' || true)"
   if [ -n "$failed_twice" ]; then
@@ -273,7 +290,7 @@ expect() {
   local want="$1" needle="$2" label="$3" code=0 out
   shift 3
   out="$("$@" 2>&1)" || code=$?
-  if [ "$code" -eq "$want" ] && printf '%s\n' "$out" | grep -qF -- "$needle"; then
+  if [ "$code" -eq "$want" ] && grep -qF -- "$needle" <<<"$out"; then
     echo "self-test: ok: $label (exit $code)"
   else
     echo "self-test FAILED: $label: wanted exit $want and '$needle', got exit $code:" >&2
@@ -378,6 +395,10 @@ c skip $first_class" "$0" --check-root "$plant"
   expect 1 "  - $first" "and the shard is not done without it" verify "$dir/healthy" "$(names | head -1)" "$log.timeout"
   line "$first" "passed (30.000 seconds)." > "$log.rerun"
   expect 0 "tests passed or were skipped" "the shard is done once the rerun passes" verify "$dir/healthy" "$(names | head -1)" "$log.timeout" "$log.rerun"
+  { grep -vF -- "${first##*/}]' passed" "$log"; line "$first" "$timeout"; line "$first" "passed (124.501 seconds)."; } > "$log.late"
+  expect 0 "$first" "a test Xcode marks passed right after it ran out of time is offered for one more run" timed_out "$log.late"
+  expect 1 "  - $first" "and that pass does not finish the shard" verify "$dir/healthy" "$(names | head -1)" "$log.late"
+  expect 0 "tests passed or were skipped" "its rerun's pass does" verify "$dir/healthy" "$(names | head -1)" "$log.late" "$log.rerun"
   { grep -vF -- "${second##*/}]' passed" "$log.timeout"; line "$second" "failed (40.000 seconds)."; line "$second" "failed (41.000 seconds)."; } > "$log.failed"
   expect 1 "failed and did not pass on their retry" "no rerun when a test failed twice" timed_out "$log.failed"
   { cat "$log.timeout"; line "$second" "failed (40.000 seconds)."; } > "$log.retried"
