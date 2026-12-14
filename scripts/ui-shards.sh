@@ -45,8 +45,12 @@ TARGET=AberaAlarmsUITests
 WARM_UP=WarmUpUITests
 # <shard> only <class>...   the shard runs these classes
 # <shard> skip <class>...   the shard runs every other class
+# The Xcode 27 steps shard ran 61 minutes of its 65 on 2026-12-14, with
+# the Home Screen and Lock Screen tests in it. Those 4 tests took 8.5
+# minutes, so they run in a shard of their own.
 SHARDS="${UI_SHARDS:-screens only AlarmsUITests
-steps skip AlarmsUITests}"
+steps skip AlarmsUITests LockScreenUITests WidgetUITests
+system only LockScreenUITests WidgetUITests}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3
