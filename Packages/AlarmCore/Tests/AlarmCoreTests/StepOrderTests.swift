@@ -45,4 +45,25 @@ import Testing
         #expect(steps.map(\.label) == ["Shower", "Medication"])
         #expect(steps.map(\.offsetMinutes) == [10, 5])
     }
+
+    /// A drag reports the place before which the step lands.
+    @Test func aDraggedStepLandsBeforeTheStepItIsDroppedOn() {
+        var steps = ["Medication", "Shower", "Dress", "Coffee"]
+        #expect(StepOrder.move(&steps, from: 3, to: 1))
+        #expect(steps == ["Medication", "Coffee", "Shower", "Dress"])
+        #expect(StepOrder.move(&steps, from: 0, to: 4))
+        #expect(steps == ["Coffee", "Shower", "Dress", "Medication"])
+        #expect(StepOrder.move(&steps, from: 1, to: 3))
+        #expect(steps == ["Coffee", "Dress", "Shower", "Medication"])
+    }
+
+    @Test func aDragThatEndsWhereItStartedChangesNothing() {
+        var steps = ["Medication", "Shower", "Dress"]
+        #expect(!StepOrder.move(&steps, from: 1, to: 1))
+        #expect(!StepOrder.move(&steps, from: 1, to: 2))
+        #expect(!StepOrder.move(&steps, from: 3, to: 0))
+        #expect(!StepOrder.move(&steps, from: 0, to: 4))
+        #expect(!StepOrder.move(&steps, from: 0, to: -1))
+        #expect(steps == ["Medication", "Shower", "Dress"])
+    }
 }

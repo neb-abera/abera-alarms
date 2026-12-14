@@ -1,6 +1,6 @@
-/// Moves one step a place up or down in its alarm's list. The alarm editor
-/// shows a Move Up and a Move Down button on each step. Neb asked on
-/// 2026-12-03 to put steps in any order.
+/// Moves a step in its alarm's list: a place up or down from a button, or
+/// to any place by a drag. Neb asked on 2026-12-03 to put steps in any
+/// order, and on 2026-12-13 to drag a step by holding it.
 public enum StepOrder {
     public enum Direction: Sendable {
         case up, down
@@ -19,6 +19,19 @@ public enum StepOrder {
     public static func move<Item>(_ items: inout [Item], at index: Int, _ direction: Direction) -> Bool {
         guard canMove(at: index, direction, count: items.count) else { return false }
         items.swapAt(index, direction == .up ? index - 1 : index + 1)
+        return true
+    }
+
+    /// Moves the step at `source` to sit before the step now at
+    /// `destination`, as a list's drag reports it. A destination of the
+    /// count puts it last. False, and the list unchanged, when the step
+    /// lands where it was or either place is outside the list.
+    @discardableResult
+    public static func move<Item>(_ items: inout [Item], from source: Int, to destination: Int) -> Bool {
+        guard items.indices.contains(source), destination >= 0, destination <= items.count else { return false }
+        let target = destination > source ? destination - 1 : destination
+        guard target != source else { return false }
+        items.insert(items.remove(at: source), at: target)
         return true
     }
 }
