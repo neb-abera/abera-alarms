@@ -150,15 +150,18 @@ import Testing
 /// The fake server can hold changes while it answers reads, for the UI
 /// tests that check a tap shows before abera.tech answers.
 @Suite struct HeldChangeTests {
-    @Test func aHeldServerAnswersReadsAtOnceAndChangesLater() async {
+    /// Order, not time: a loaded runner has taken 3.9 s for one read.
+    @Test func aHeldServerAnswersAReadWhileAChangeWaits() async throws {
         let rig = Fixtures.rig([Fixtures.alert("standup", inMinutes: 30)])
-        await rig.server.holdChanges(for: .milliseconds(300))
-        let clock = ContinuousClock()
-        let read = await clock.measure { _ = await rig.sync.sync() }
-        let change = await clock.measure {
-            _ = await rig.sync.perform { client throws(APIError) in try await client.skip(key: "standup") }
-        }
-        #expect(read < .milliseconds(300))
-        #expect(change >= .milliseconds(300))
+        await rig.server.holdChanges(for: .seconds(600))
+        let client = AlertsClient(pairing: Fixtures.pairing, transport: rig.server)
+        let change = Task { try await client.skip(key: "standup") }
+        let read = try await client.status()
+        #expect(read.alerts.first?.skipped == false)
+        #expect(await rig.server.state.alerts.first?.skipped == false)
+        change.cancel()
+        // A cancelled hold ends at once, and the change then lands.
+        _ = try await change.value
+        #expect(await rig.server.state.alerts.first?.skipped == true)
     }
 }
