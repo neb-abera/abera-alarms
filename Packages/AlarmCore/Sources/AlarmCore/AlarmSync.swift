@@ -300,11 +300,7 @@ public actor AlarmSync {
     static func shown(_ server: AlertsState, _ routines: [RoutineChange], _ completions: [CompletionChange])
         -> AlertsState
     {
-        var state = RoutineChange.overlay(server, routines)
-        state.routineCompletions = CompletionChange.overlay(state.routineCompletions, completions)
-        state.routineOutcomes = CompletionChange.overlayOutcomes(state.routineOutcomes, completions)
-        state.routineDelays = CompletionChange.overlayDelays(state.routineDelays, completions)
-        return state
+        CompletionChange.applied(completions, to: RoutineChange.overlay(server, routines))
     }
 
     /// A ring-once routine with steps stays until its last step has rung

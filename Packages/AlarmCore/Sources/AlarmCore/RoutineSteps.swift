@@ -389,6 +389,19 @@ public enum CompletionChange: Codable, Equatable, Sendable {
         }
     }
 
+    /// The state with these changes laid over it: check-offs, marks and
+    /// delays. The screen shows a tap this way the moment it is made, before
+    /// the phone's own copy or abera.tech has it. Laying a change over a
+    /// state that already holds it changes nothing.
+    public static func applied(_ changes: [CompletionChange], to state: AlertsState) -> AlertsState {
+        guard !changes.isEmpty else { return state }
+        var state = state
+        state.routineCompletions = overlay(state.routineCompletions, changes)
+        state.routineOutcomes = overlayOutcomes(state.routineOutcomes, changes)
+        state.routineDelays = overlayDelays(state.routineDelays, changes)
+        return state
+    }
+
     /// The outcomes as they will be once abera.tech has these changes.
     public static func overlayOutcomes(_ outcomes: [RoutineOutcome], _ changes: [CompletionChange])
         -> [RoutineOutcome]

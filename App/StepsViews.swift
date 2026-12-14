@@ -401,7 +401,8 @@ struct DelaySheet: View {
 /// under way, or the next time once its steps have rung out. The circle
 /// checks a step off in one tap. A tap on the step adds a note or a photo.
 /// The button at the end of the row moves it up or down, makes it an alarm
-/// of its own, or deletes it. A swipe and a long press do the same.
+/// of its own, or deletes it. A swipe separates or deletes it. Holding a
+/// step lifts it, to drag to another place among its alarm's steps.
 struct StepRows: View {
     @Bindable var model: AppModel
     let routine: Routine
@@ -411,14 +412,22 @@ struct StepRows: View {
     var separate: (RoutineStep) -> Void = { _ in }
 
     /// Each step is its own row, so each swipes on its own. Only the time
-    /// line under a step ticks.
+    /// line under a step ticks. The rows are in the alarm's own order,
+    /// resting steps among them, so a drag reports places in that order.
+    /// Neb asked on 2026-12-13 to drag a step by holding it.
     var body: some View {
         if let cycle = model.shownCycle(routine, at: Date()) {
-            ForEach(cycle.steps) { ring in
-                row(cycle, ring)
+            let rings = Dictionary(cycle.steps.map { ($0.step.id, $0) }, uniquingKeysWith: { first, _ in first })
+            ForEach(routine.steps) { step in
+                if let ring = rings[step.id] {
+                    row(cycle, ring)
+                } else {
+                    resting(cycle, step)
+                }
             }
-            ForEach(cycle.resting(of: routine), id: \.id) { step in
-                resting(cycle, step)
+            .onMove { source, destination in
+                guard let from = source.first, source.count == 1 else { return }
+                Task { await model.moveStep(in: routine, from: from, to: destination) }
             }
         }
     }
@@ -537,15 +546,8 @@ struct StepRows: View {
             Button("Separate") { separate(ring.step) }
                 .tint(.blue)
         }
-        .contextMenu {
-            Button("Note or Photo", systemImage: "square.and.pencil") { open(cycle, ring) }
-            moveButtons(ring.step)
-            Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(ring.step) }
-                .accessibilityIdentifier("separate-step")
-            Button("Delete Step", systemImage: "trash", role: .destructive) {
-                Task { await model.deleteStep(ring.step, from: routine) }
-            }
-        }
+        // No long-press menu: holding a step lifts it to drag. The button
+        // at the end of the row holds every item that menu held.
     }
 
     /// Move Up and Move Down, offered only where the step can go. Neb

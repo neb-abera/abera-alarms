@@ -4,7 +4,8 @@ import Foundation
 import Observation
 
 /// The screen's state. Every button calls one method here, and each method
-/// ends in the one sync path (AlarmSync).
+/// ends in the one sync path (AlarmSync). A tap shows on the screen before
+/// that path runs: the sync waits on the network, and the screen does not.
 @MainActor
 @Observable
 final class AppModel {
@@ -91,7 +92,7 @@ final class AppModel {
 
     func start() async {
         paired = await dependencies.sync.pairing() != nil
-        state = await dependencies.sync.lastState()
+        if let last = await dependencies.sync.lastState() { show(last) } else { state = nil }
         permission = await dependencies.permissions.current()
         started = true
         if paired { await sync() } else { await checkReadiness() }
@@ -215,17 +216,37 @@ final class AppModel {
 
     func skip(_ alert: PlannedAlert) async {
         let key = alert.key
-        await perform { client throws(APIError) in try await client.skip(key: key) }
+        await tap({ state in Self.changing(key, in: state) { $0.skipped = true } }) {
+            await self.dependencies.sync.perform { client throws(APIError) in try await client.skip(key: key) }
+        }
     }
 
     func unskip(_ alert: PlannedAlert) async {
         let key = alert.key
-        await perform { client throws(APIError) in try await client.unskip(key: key) }
+        await tap({ state in Self.changing(key, in: state) { $0.skipped = false } }) {
+            await self.dependencies.sync.perform { client throws(APIError) in try await client.unskip(key: key) }
+        }
     }
 
+    /// The event's own row shows the type at once. Following the calendar
+    /// and the default shows once abera.tech says what that is.
     func setType(_ alert: PlannedAlert, _ type: String) async {
         let key = alert.key
-        await perform { client throws(APIError) in try await client.setType(key: key, type: type) }
+        let shown: (AlertsState) -> AlertsState =
+            type == AlertType.default ? { $0 } : { state in Self.changing(key, in: state) { $0.type = type } }
+        await tap(shown) {
+            await self.dependencies.sync.perform { client throws(APIError) in
+                try await client.setType(key: key, type: type)
+            }
+        }
+    }
+
+    private static func changing(_ key: String, in state: AlertsState, _ change: (inout PlannedAlert) -> Void)
+        -> AlertsState
+    {
+        var state = state
+        if let at = state.alerts.firstIndex(where: { $0.key == key }) { change(&state.alerts[at]) }
+        return state
     }
 
     /// True when abera.tech made the event, so the form can close.
@@ -372,19 +393,26 @@ final class AppModel {
         _ routine: Routine, cycle: RoutineCycle, step: RoutineStep, note: String? = nil, photo: Data? = nil,
         removePhoto: Bool = false
     ) async {
-        stepError = nil
         let draft = CompletionDraft(
             routineId: routine.id, stepId: step.id, cycle: cycle.stamp, note: note, removePhoto: removePhoto,
             completedAt: completion(routine, cycle, step)?.completedAt ?? Date())
-        let result = await runReturning { await self.dependencies.sync.completeStep(draft, photo: photo) }
-        noteStepError(result.error)
+        // The photo is saved on the phone by the sync. Until then the row
+        // shows that it has one.
+        var shown = draft
+        if photo != nil { shown.photoName = "saving" }
+        await tapStep(.complete(shown)) { await self.dependencies.sync.completeStep(draft, photo: photo) }
     }
 
     func undoStep(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
-        stepError = nil
-        let result = await runReturning {
+        await tapStep(.undo(routineId: routine.id, stepId: step.id, cycle: cycle.stamp)) {
             await self.dependencies.sync.undoStep(routineId: routine.id, stepId: step.id, cycle: cycle.stamp)
         }
+    }
+
+    /// A check-off, a mark or a delay: on the screen at once, then the sync.
+    private func tapStep(_ change: CompletionChange, _ work: @escaping () async -> SyncReport) async {
+        stepError = nil
+        let result = await tap({ state in CompletionChange.applied([change], to: state) }, work)
         noteStepError(result.error)
     }
 
@@ -439,6 +467,18 @@ final class AppModel {
         await saveRoutine(id: parent.id, draft)
     }
 
+    /// Moves a step dragged on the Alarms tab to sit before the step at
+    /// `destination` in its alarm's list. Each step keeps its own time
+    /// after the item above it.
+    func moveStep(in parent: Routine, from source: Int, to destination: Int) async {
+        let parent = routines.first { $0.id == parent.id } ?? parent
+        var steps = parent.steps
+        guard StepOrder.move(&steps, from: source, to: destination) else { return }
+        var draft = parent.draft
+        draft.steps = steps
+        await saveRoutine(id: parent.id, draft)
+    }
+
     /// Deletes one step. The step after it keeps its time.
     func deleteStep(_ step: RoutineStep, from parent: Routine) async {
         var draft = parent.draft
@@ -452,25 +492,38 @@ final class AppModel {
         return RoutineCycle.shown(routine, in: state ?? AlertsState(), now: now, window: window, calendar: .current)
     }
 
-    /// What the row under an alarm offers for one ring: Done and Skip for
+    /// What a row under an alarm offers for one ring: Done and Skip for
     /// a ring within the next 12 hours, or a delayed ring, that nothing has
     /// settled, or the mark on a ring and its Undo.
-    enum RingControl: Equatable {
+    enum RingControl: Hashable {
         case mark(RoutineCycle)
         case marked(RoutineCycle, RoutineOutcome)
     }
 
     static let markAhead: TimeInterval = 12 * 3600
 
-    func ringControl(_ routine: Routine, at now: Date) -> RingControl? {
-        guard routine.enabled, let state else { return nil }
+    /// The rows under an alarm. A ring marked Done or Skipped keeps its
+    /// mark and Undo until 12 hours after its ring, and the ring after it
+    /// offers Done, Skip, and Delay below that, however far off it is.
+    /// The mark alone stood in for both until 2026-12-14, when Neb skipped
+    /// a ring and had no buttons for the next one, 15 hours off.
+    func ringControls(_ routine: Routine, at now: Date) -> [RingControl] {
+        guard routine.enabled, let state else { return [] }
         let (current, next) = RoutineCycle.around(routine, now: now, calendar: .current)
-        // A mark shows with its Undo until 12 hours after its ring.
         for cycle in [next, current].compactMap({ $0 }) {
             if let outcome = cycle.outcome(in: state), cycle.at.addingTimeInterval(Self.markAhead) > now {
-                return .marked(cycle, outcome)
+                let after = cycle.at > now ? RoutineCycle.around(routine, now: cycle.at, calendar: .current).next : next
+                guard let after, after.at > cycle.at, after.outcome(in: state) == nil else {
+                    return [.marked(cycle, outcome)]
+                }
+                return [.marked(cycle, outcome), .mark(after)]
             }
         }
+        return ringControl(routine, at: now, state: state).map { [$0] } ?? []
+    }
+
+    /// The Done and Skip a ring offers when no ring near now is marked.
+    private func ringControl(_ routine: Routine, at now: Date, state: AlertsState) -> RingControl? {
         // Done and Skip are for a ring still to come, and for one that has
         // rung with steps left: Skip then silences the steps.
         if let underWay = AlarmList.underWay(routine, in: state, now: now, calendar: .current),
@@ -488,35 +541,27 @@ final class AppModel {
 
     /// Marks one ring of an alarm Done or Skipped. Its alarm goes at once, offline too.
     func mark(_ routine: Routine, cycle: RoutineCycle, _ status: RoutineOutcome.Status) async {
-        stepError = nil
         let draft = OutcomeDraft(routineId: routine.id, cycle: cycle.stamp, status: status, at: Date())
-        let result = await runReturning { await self.dependencies.sync.setOutcome(draft) }
-        noteStepError(result.error)
+        await tapStep(.outcome(draft)) { await self.dependencies.sync.setOutcome(draft) }
     }
 
     /// Moves one ring of an alarm, and its steps, later. The alarms move at once, offline too.
     func delay(_ routine: Routine, cycle: RoutineCycle, minutes: Int) async {
-        stepError = nil
         let delay = RoutineDelay(routineId: routine.id, cycle: cycle.stamp, minutes: minutes, at: Date())
-        let result = await runReturning { await self.dependencies.sync.setDelay(delay) }
-        noteStepError(result.error)
+        await tapStep(.delay(delay)) { await self.dependencies.sync.setDelay(delay) }
     }
 
     /// Puts the ring back at its planned time.
     func undelay(_ routine: Routine, cycle: RoutineCycle) async {
-        stepError = nil
-        let result = await runReturning {
+        await tapStep(.clearDelay(routineId: routine.id, cycle: cycle.stamp)) {
             await self.dependencies.sync.clearDelay(routineId: routine.id, cycle: cycle.stamp)
         }
-        noteStepError(result.error)
     }
 
     func unmark(_ routine: Routine, cycle: RoutineCycle) async {
-        stepError = nil
-        let result = await runReturning {
+        await tapStep(.clearOutcome(routineId: routine.id, cycle: cycle.stamp)) {
             await self.dependencies.sync.clearOutcome(routineId: routine.id, cycle: cycle.stamp)
         }
-        noteStepError(result.error)
     }
 
     // MARK: The list's order and open steps
@@ -640,6 +685,32 @@ final class AppModel {
 
     // MARK: Private
 
+    /// Taps on the screen that the sync has not answered yet. Each is laid
+    /// over every state shown, so a sync that read abera.tech before the tap
+    /// cannot take it off the screen. On 2026-12-13 Neb saw a lag between a
+    /// tap and the screen: Done, Skip, a check-off and a delay each showed
+    /// only after a sync with abera.tech, two requests or more.
+    private var taps: [(id: UUID, shown: (AlertsState) -> AlertsState)] = []
+
+    private func show(_ incoming: AlertsState) {
+        state = taps.reduce(incoming) { state, tap in tap.shown(state) }
+    }
+
+    /// Shows the tap at once, then runs the sync. A refusal takes it off
+    /// again with the state the sync answered.
+    @discardableResult
+    private func tap(_ shown: @escaping (AlertsState) -> AlertsState, _ work: @escaping () async -> SyncReport)
+        async -> SyncReport
+    {
+        let id = UUID()
+        taps.append((id, shown))
+        if let state { self.state = shown(state) }
+        let result = await runReturning(work)
+        taps.removeAll { $0.id == id }
+        if let latest = report?.state { show(latest) }
+        return result
+    }
+
     private func perform(_ action: @escaping @Sendable (AlertsClient) async throws(APIError) -> AlertsState) async {
         await run { await self.dependencies.sync.perform(action) }
     }
@@ -653,7 +724,7 @@ final class AppModel {
         busy = true
         let result = await work()
         report = result
-        if let state = result.state { self.state = state }
+        if let state = result.state { show(state) }
         if result.error == .unpaired, await dependencies.sync.pairing() == nil { paired = false }
         let waiting = await dependencies.sync.routineChanges().map(\.id)
         waitingRoutineChanges = waiting.count

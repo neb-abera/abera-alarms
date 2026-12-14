@@ -277,4 +277,24 @@ import Testing
         #expect(cycle(.skipped).doneText(now: at(8, 0)) == "Skipped")
         #expect(RoutineHistory(cycles: [cycle(.done)]).tally(now: at(8, 0)).isEmpty)
     }
+
+    /// The screen lays a tap over the state it shows before the phone or
+    /// abera.tech has it. A sync that answers first, without the tap, must
+    /// not take the mark away, and a state that holds it already is unchanged.
+    @Test func aTapLaidOverTheShownStateShowsAtOnceAndOnlyOnce() {
+        let done = CompletionChange.outcome(
+            OutcomeDraft(routineId: routineID, cycle: today, status: .done, at: at(6, 40)))
+        let check = CompletionChange.complete(
+            CompletionDraft(
+                routineId: routineID, stepId: medication.id, cycle: today, note: nil, removePhoto: false,
+                completedAt: at(6, 41)))
+        let delay = CompletionChange.delay(
+            RoutineDelay(routineId: routineID, cycle: tomorrow, minutes: 15, at: at(6, 42)))
+        let shown = CompletionChange.applied([done, check, delay], to: state())
+        #expect(shown.routineOutcomes.map(\.status) == [.done])
+        #expect(shown.routineCompletions.map(\.stepId) == [medication.id])
+        #expect(shown.routineDelays.map(\.minutes) == [15])
+        #expect(CompletionChange.applied([done, check, delay], to: shown) == shown)
+        #expect(CompletionChange.applied([], to: state()) == state())
+    }
 }

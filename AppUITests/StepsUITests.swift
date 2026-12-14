@@ -300,8 +300,10 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(step.label.contains(clock(8, 0)), step.label)
         XCTAssertTrue(waitForGone(weekend), "Weekend is no longer an alarm of its own")
 
-        step.press(forDuration: 1.2)
-        let separate = app.buttons["separate-step"]
+        let more = first(app, "more-step-Weekend-")
+        scrollTo(more, in: app)
+        more.tap()
+        let separate = app.buttons["menu-separate-step"]
         XCTAssertTrue(separate.waitForExistence(timeout: 5), app.debugDescription)
         separate.tap()
         // The editor asks for the alarm's own time, and opens on the time it rang as a step.
@@ -488,6 +490,61 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertLessThan(medicationFirst.frame.minY, beautyAfter.frame.minY)
     }
 
+    /// Neb asked on 2026-12-13 to drag a step by holding it. The step
+    /// keeps its own time after the item above it.
+    func testHoldingAStepDragsItToAnotherPlace() {
+        let app = launch("-demo-steps", tab: nil)
+        openSteps(app, "Morning")
+        let beauty = first(app, "step-Beauty care-")
+        XCTAssertTrue(beauty.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(beauty, in: app)
+        let medication = first(app, "step-Take medication-")
+        XCTAssertTrue(medication.exists)
+        XCTAssertLessThan(medication.frame.minY, beauty.frame.minY)
+
+        // Held until the row lifts, dragged slowly into the step above it,
+        // and held there before the drop, as a finger does. A quick drag
+        // with no hold left the order alone on iOS 26.5 and 27. Dropped
+        // above the first step, the row left the alarm's steps and iOS put
+        // it back (CI probe, 2026-12-14).
+        let from = beauty.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let to = medication.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        from.press(forDuration: 1.2, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.6)
+
+        let beautyFirst = first(app, "step-Beauty care-")
+        XCTAssertTrue(poll(10) { beautyFirst.label.contains(self.clock(6, 5)) }, beautyFirst.label)
+        let medicationAfter = first(app, "step-Take medication-")
+        XCTAssertTrue(medicationAfter.label.contains(clock(6, 10)), medicationAfter.label)
+        XCTAssertLessThan(beautyFirst.frame.minY, medicationAfter.frame.minY)
+    }
+
+    /// Neb saw a lag between a tap and the screen on 2026-12-13: each
+    /// showed only after a sync with abera.tech. The demo server here
+    /// answers after 8 s, and one tap's sync takes two answers or more,
+    /// so the screen changing within 8 s did not wait on it.
+    func testACheckOffAndDoneShowAtOnceOnASlowConnection() {
+        let app = launch("-demo-slow", "-demo-ring-soon", tab: nil)
+        let check = first(app, "check-Stretch-")
+        XCTAssertTrue(check.waitForExistence(timeout: 30), app.debugDescription)
+        scrollTo(check, in: app)
+        XCTAssertTrue(poll(20) { check.label == "Check off Stretch" }, check.label)
+        check.tap()
+        XCTAssertTrue(poll(8) { check.label == "Undo Stretch" }, "the check-off waited on the server: \(check.label)")
+
+        let done = app.buttons["ring-done-Gym"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
+        done.tap()
+        let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
+        XCTAssertTrue(
+            poll(8) { mark.exists && mark.label.contains("Done for") },
+            "Done waited on the server: \(app.debugDescription)")
+        // The answers arrive over the next 40 s or so and keep what the
+        // screen showed: the mark never leaves.
+        XCTAssertFalse(
+            poll(45) { !(mark.exists && mark.label.contains("Done for")) },
+            "a late answer took the mark off: \(app.debugDescription)")
+    }
+
     func testAStepsButtonsFitAtAccessibilityLargeText() {
         executionTimeAllowance = 300
         let app = launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL", tab: nil)
@@ -646,7 +703,8 @@ final class StepsUITests: AlarmsUITestCase {
 
         app.buttons["ring-undo-Gym"].tap()
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 0 days"), gymClock(app).label)
-        // Today's ring is open again: Done and Skip are back.
+        // Today's ring is open again: its mark goes, and Done and Skip are for it.
+        XCTAssertTrue(poll(5) { !mark.exists }, app.debugDescription)
         XCTAssertTrue(app.buttons["ring-done-Gym"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
@@ -656,10 +714,19 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(skip.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(skip, in: app)
         let today = first(app, "check-Stretch-").identifier
+        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let skippedTime = time.label
         skip.tap()
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
         XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"), app.debugDescription)
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 1 day"), gymClock(app).label)
+        // Tomorrow's ring offers Done, Skip, and Delay under the mark, a
+        // day off. Neb had only the mark and its Undo on 2026-12-14.
+        XCTAssertTrue(poll(5) { time.exists && time.label != skippedTime }, "\(skippedTime) \(time.label)")
+        XCTAssertTrue(app.buttons["ring-done-Gym"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["ring-skip-Gym"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["ring-delay-Gym"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["ring-undo-Gym"].exists, app.debugDescription)
         // The list moves to tomorrow's ring, whose steps start closed.
         let toggle = app.descendants(matching: .any)["steps-toggle-Gym"].firstMatch
         XCTAssertTrue(poll(10) { toggle.value as? String == "Closed" }, app.debugDescription)
