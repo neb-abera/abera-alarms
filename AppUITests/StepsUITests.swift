@@ -365,6 +365,43 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertFalse(weekend.exists, "a deleted step does not come back as an alarm")
     }
 
+    /// Making an alarm a step, from its editor, and separating it again
+    /// each make two changes. Until 2026-12-14 the second waited on the
+    /// first one's answer, and the step sheet waited on the save. Here
+    /// abera.tech holds every change for 10 minutes (`-demo-held`).
+    func testMakingAStepAndSeparatingItShowAtOnceWhileAberaTechHoldsThem() {
+        let app = launch("-demo-held", tab: nil)
+        let weekend = routine(app, "Weekend")
+        XCTAssertTrue(weekend.waitForExistence(timeout: 10))
+        weekend.tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
+        let makeStep = app.buttons["editor-make-step-of"]
+        reach(makeStep, in: app)
+        XCTAssertTrue(makeStep.waitForExistence(timeout: 5), app.debugDescription)
+        makeStep.tap()
+        let wake = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wake,'")).firstMatch
+        XCTAssertTrue(wake.waitForExistence(timeout: 5), app.debugDescription)
+        wake.tap()
+        let confirm = app.buttons["confirm-make-step"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the step sheet waited on abera.tech")
+        confirm.tap()
+        openSteps(app, "Wake")
+        let step = first(app, "step-Weekend-")
+        XCTAssertTrue(step.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(poll(10) { !weekend.exists }, "the alarm stayed until abera.tech answered")
+
+        let more = first(app, "more-step-Weekend-")
+        scrollTo(more, in: app)
+        more.tap()
+        let separate = app.buttons["menu-separate-step"]
+        XCTAssertTrue(separate.waitForExistence(timeout: 5), app.debugDescription)
+        separate.tap()
+        XCTAssertTrue(app.staticTexts["separating-note"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["save-routine"].tap()
+        XCTAssertTrue(weekend.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(poll(10) { !step.exists }, "the step stayed until abera.tech answered")
+    }
+
     func testTheStepMenuSeparatesAStepAfterAskingForItsTime() {
         let app = launch("-demo-steps", tab: nil)
         openSteps(app, "Morning")

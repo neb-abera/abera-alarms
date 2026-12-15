@@ -39,6 +39,8 @@ gates:
 	scripts/check-version.sh
 	scripts/check-concurrency.sh --self-test
 	scripts/check-concurrency.sh
+	scripts/check-responsive-edits.sh --self-test
+	scripts/check-responsive-edits.sh
 	scripts/check-required-contexts.sh --self-test
 	scripts/check-required-contexts.sh
 	scripts/ui-shards.sh --self-test

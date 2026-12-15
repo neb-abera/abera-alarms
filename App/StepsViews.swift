@@ -1098,6 +1098,7 @@ struct PhotoView: View {
                 }
             }
             .task {
+                // waits: a stored photo is read, and nothing is edited.
                 if let data = await model.photo(id), let read = UIImage(data: data) {
                     image = read
                 } else {

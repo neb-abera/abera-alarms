@@ -126,6 +126,10 @@ public actor FakeAlertsServer: HTTPTransport {
     public var offline = false
     /// How long each request takes, as on a slow or failing connection.
     public var latency: Duration = .zero
+    /// How long each request that changes something takes. A read still
+    /// takes `latency`. The UI tests hold every change this long, so what
+    /// the screen shows came from the tap.
+    public var changeLatency: Duration = .zero
     public private(set) var requests: [String] = []
     public private(set) var acknowledgements: [String] = []
     /// The X-Time-Zone of every request.
@@ -421,8 +425,11 @@ public actor FakeAlertsServer: HTTPTransport {
         key.split(separator: "|", maxSplits: 1).first ?? Substring(key)
     }
 
+    public func holdChanges(for duration: Duration) { changeLatency = duration }
+
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        if latency > .zero { try? await Task.sleep(for: latency) }
+        let wait = request.httpMethod == "GET" ? latency : max(latency, changeLatency)
+        if wait > .zero { try? await Task.sleep(for: wait) }
         guard !offline else { throw URLError(.notConnectedToInternet) }
         let path = request.url?.path ?? ""
         let method = request.httpMethod ?? "GET"

@@ -34,11 +34,6 @@ struct RulesView: View {
                 ForEach(TypeRule.problems(rules), id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }
-                if let error = model.rulesError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("rules-error")
-                }
             }
             .navigationTitle("Rules")
             .navigationBarTitleDisplayMode(.inline)
@@ -50,16 +45,16 @@ struct RulesView: View {
                     EditButton()
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    // Saved on the tap. A refusal says so on the Calendar tab.
                     Button("Save") {
-                        Task {
-                            if await model.saveRules(rules) { dismiss() }
-                        }
+                        let rules = rules
+                        Task { await model.saveRules(rules) }
+                        dismiss()
                     }
-                    .disabled(!TypeRule.problems(rules).isEmpty || model.busy || rules == model.rules)
+                    .disabled(!TypeRule.problems(rules).isEmpty || rules == model.rules)
                     .accessibilityIdentifier("save-rules")
                 }
             }
-            .onAppear { model.clearRulesError() }
         }
     }
 }
