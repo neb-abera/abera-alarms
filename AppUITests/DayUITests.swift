@@ -6,6 +6,14 @@ import XCTest
 /// gives Run a change for the next 3 days, an off day, and a change that ended.
 /// Neb asked for both on 2026-12-15.
 final class DayUITests: AlarmsUITestCase {
+    /// A swipe takes 6 to 9 s on the Xcode 27 runner, and a Day test
+    /// scrolls the list many times. The default 2 minutes ran out on
+    /// 2026-12-16 with every row found.
+    override func setUp() {
+        super.setUp()
+        executionTimeAllowance = 300
+    }
+
     // MARK: Helpers
 
     func any(_ app: XCUIApplication, _ id: String) -> XCUIElement {
