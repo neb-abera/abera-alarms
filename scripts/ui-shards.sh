@@ -31,13 +31,15 @@
 #
 # --timed-out prints the tests that ran out of time, for one more run.
 # xcodebuild retries a failed test and not a timed-out one: it restarts the
-# runner and goes on (CI, 2026-11-26 and 2026-11-30). It prints nothing and
-# exits 1 when a test failed twice, when more than MAX_RERUN tests timed
-# out, or when none did.
+# runner and goes on (CI, 2026-11-26 and 2026-11-30). A test that failed
+# once and lost its runner before the retry is printed too. It prints
+# nothing and exits 1 when a test failed twice, when more than MAX_RERUN
+# tests need a run, or when none does.
 #
 # Bash 3.2 and BWK awk run this on the Mac runners.
 
 set -euo pipefail
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
 TARGET=AberaAlarmsUITests
@@ -275,19 +277,29 @@ timed_out() ( # timed_out <log>
   started="$(log_tests 'started' "$1")"
   finished="$(log_tests 'passed|failed|skipped|exceeded' "$1")"
   hung="$(comm -23 <(printf '%s\n' "$started") <(printf '%s\n' "$finished") | grep -v '^$' || true)"
-  timed="$( { log_tests 'exceeded execution time allowance' "$1"; printf '%s\n' "$hung"; } | grep -v '^$' | sort -u)"
+  # grep finds no line when nothing timed out. Under set -e and pipefail
+  # that ended this function with exit 1 and no message, before the checks
+  # below ran (CI, 2026-12-15).
+  timed="$( { log_tests 'exceeded execution time allowance' "$1"; printf '%s\n' "$hung"; } | { grep -v '^$' || true; } | sort -u)"
   passed="$(log_passed "$1")"
-  failed="$(log_tests 'failed' "$1")"
-  failed_twice="$(comm -23 <(printf '%s\n' "$failed") <(printf '%s\n' "$passed") | grep -v '^$' || true)"
+  # A test that failed once and never ran its second iteration lost its
+  # retry: XCTest ended the runner with exit code 75 after the failure, and
+  # xcodebuild went on to the next test in a new runner. On 15 December
+  # 2026 (main after abera-alarms#103, Xcode 26.5 system) Springboard took
+  # 3 minutes to open the widget gallery. The Countdown widget test failed
+  # once that way, and no rerun ran.
+  failures="$(cat -- "$1" | sed -nE "s/^Test Case '-\[[A-Za-z0-9_]+\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' failed.*/\1\/\2/p" | sort | uniq -c)"
+  failed_twice="$(printf '%s\n' "$failures" | awk '$1 >= 2 { print $2 }' | comm -23 - <(printf '%s\n' "$passed") | grep -v '^$' || true)"
   if [ -n "$failed_twice" ]; then
     echo "no rerun: these tests failed and did not pass on their retry: $(printf '%s' "$failed_twice" | tr '\n' ' ')" >&2
     exit 1
   fi
-  again="$(comm -23 <(printf '%s\n' "$timed") <(printf '%s\n' "$passed") | grep -v '^$' || true)"
-  [ -n "$again" ] || { echo "no rerun: no test ran out of time" >&2; exit 1; }
+  lost_retry="$(printf '%s\n' "$failures" | awk '$1 == 1 { print $2 }')"
+  again="$( { printf '%s\n' "$timed"; printf '%s\n' "$lost_retry"; } | grep -v '^$' | sort -u | comm -23 - <(printf '%s\n' "$passed") | grep -v '^$' || true)"
+  [ -n "$again" ] || { echo "no rerun: no test ran out of time or lost its retry" >&2; exit 1; }
   count="$(printf '%s\n' "$again" | wc -l | tr -d ' ')"
   if [ "$count" -gt "$MAX_RERUN" ]; then
-    echo "no rerun: $count tests ran out of time, more than $MAX_RERUN" >&2
+    echo "no rerun: $count tests ran out of time or lost their retry, more than $MAX_RERUN" >&2
     exit 1
   fi
   printf '%s\n' "$again"
@@ -416,7 +428,17 @@ c skip $first_class" "$0" --check-root "$plant"
   expect 0 "$first" "a test that failed once and passed does not stop the rerun" timed_out "$log.retried"
   { grep -vF -- "${first##*/}]' passed" "$log"; line "$first" "started (Iteration 1 of 2)."; } > "$log.hung"
   expect 0 "$first" "a test that started and never finished is offered for one more run" timed_out "$log.hung"
+  { grep -vF -- "${second##*/}]' passed" "$log"; line "$second" "failed (234.770 seconds)."; } > "$log.lost"
+  # Through the script, as CI calls it: inside expect's || set -e is off,
+  # and a set -e exit cannot show.
+  expect 0 "$second" "a test that failed once and lost its retry with its runner is offered for one more run" bash "$SELF" --timed-out "$log.lost"
+  expect 1 "  - $second" "and the shard is not done without it" verify "$dir/healthy" "$(names | head -1)" "$log.lost"
+  line "$second" "passed (60.000 seconds)." > "$log.lost-rerun"
+  expect 0 "tests passed or were skipped" "the shard is done once that rerun passes" verify "$dir/healthy" "$(names | head -1)" "$log.lost" "$log.lost-rerun"
   expect 1 "no test ran out of time" "no rerun without a timeout" timed_out "$log"
+  # Every test finished here, so no test hung and none timed out.
+  { grep -vF -- "${second##*/}]' passed" "$log"; line "$second" "failed (40.000 seconds)."; line "$second" "started (Iteration 2 of 2)."; line "$second" "failed (41.000 seconds)."; } > "$log.failed-only"
+  expect 1 "failed and did not pass on their retry" "a test that failed twice is named when nothing timed out" bash "$SELF" --timed-out "$log.failed-only"
   { cat "$log"; tests "$dir/healthy" "$(names | head -1)" | head -4 | while IFS= read -r t; do line "$t" "$timeout"; done; } \
     | grep -vF -- "]' passed" > "$log.many"
   expect 1 "more than $MAX_RERUN" "no rerun when the simulator times out again and again" timed_out "$log.many"

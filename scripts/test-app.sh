@@ -143,7 +143,7 @@ if [ "$status" -ne 0 ] && again="$(scripts/ui-shards.sh --timed-out build/xcodeb
   rerun=()
   for t in $again; do
     rerun+=("-only-testing:AberaAlarmsUITests/$t")
-    echo "::warning title=UI test ran out of time::$t ran out of time and runs once more"
+    echo "::warning title=UI test runs once more::$t ran out of time or lost its retry, and runs once more"
   done
   rm -rf build/Rerun.xcresult
   xcodebuild test-without-building \
