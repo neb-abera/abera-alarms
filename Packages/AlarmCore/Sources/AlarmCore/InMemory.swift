@@ -297,7 +297,7 @@ public actor FakeAlertsServer: HTTPTransport {
                 state.routineRings[index].acknowledged = false
             }
         }
-        return respond(request, 200, (try? ServerDates.encoder().encode(state)) ?? Data())
+        return respond(request, 200, stateBody())
     }
 
     /// PUT or DELETE `routines/{id}/cycles/{cycle}/outcome`.
@@ -318,7 +318,7 @@ public actor FakeAlertsServer: HTTPTransport {
                 RoutineOutcome(
                     routineId: routineId, cycle: cycle, status: status, at: body.at ?? now(), note: body.note))
         }
-        return respond(request, 200, (try? ServerDates.encoder().encode(state)) ?? Data())
+        return respond(request, 200, stateBody())
     }
 
     /// PUT or DELETE `routines/{id}/steps/{stepId}/cycles/{cycle}/completion`.
@@ -357,7 +357,7 @@ public actor FakeAlertsServer: HTTPTransport {
             if let existing { completions[existing] = stored } else { completions.append(stored) }
         }
         publishCompletions()
-        return respond(request, 200, (try? ServerDates.encoder().encode(state)) ?? Data())
+        return respond(request, 200, stateBody())
     }
 
     /// Two weeks of cycles of the routines with steps, newest first.
@@ -559,7 +559,7 @@ public actor FakeAlertsServer: HTTPTransport {
                     updatedAt: now(), repeatMode: draft.repeatMode, every: draft.every, unit: draft.unit,
                     startsOn: draft.startsOn))
             sortRoutines()
-            return respond(request, 201, (try? ServerDates.encoder().encode(state)) ?? Data())
+            return respond(request, 201, stateBody())
         case ("PUT", _) where path.hasPrefix("/api/alerts/routines/"):
             guard let index = routineIndex(path) else { return respond(request, 404, Data()) }
             guard let draft = routineDraft(request, stored: state.routines[index]) else {
@@ -596,7 +596,7 @@ public actor FakeAlertsServer: HTTPTransport {
                     updatedAt: Date(), alarm: draft.alarm, onCalendar: true, repeats: draft.repeats,
                     repeatEvery: draft.repeatEvery))
             sortCountdowns()
-            return respond(request, 201, (try? ServerDates.encoder().encode(state)) ?? Data())
+            return respond(request, 201, stateBody())
         case ("PUT", _) where path.hasPrefix("/api/alerts/countdowns/"):
             guard let index = countdownIndex(path) else { return respond(request, 404, Data()) }
             let (draft, problem) = countdownDraft(request)
@@ -656,11 +656,33 @@ public actor FakeAlertsServer: HTTPTransport {
                     endsAt: event.startsAt.addingTimeInterval(Double(event.durationMinutes) * 60)))
             state.alerts.sort { $0.alertAt < $1.alertAt }
             state.calendarWrite = calendarWriteFailure
-            return respond(request, 201, (try? ServerDates.encoder().encode(state)) ?? Data())
+            return respond(request, 201, stateBody())
         default:
             return respond(request, 404, Data())
         }
-        return respond(request, 200, (try? ServerDates.encoder().encode(state)) ?? Data())
+        return respond(request, 200, stateBody())
+    }
+
+    /// The Pushover sound abera.tech keeps beside the phone's. The real
+    /// server sends it as `settings.sound`, next to `settings.phoneSound`.
+    public private(set) var pushoverSound = "pushover"
+    public func setPushoverSound(_ sound: String) { pushoverSound = sound }
+
+    /// The state as abera.tech sends it: the phone's sound and snooze and
+    /// the stop window inside `settings`, beside the Pushover sound. The
+    /// server never sends the phone's own `phone` copy (AlertsEndpoints.cs,
+    /// SettingsView).
+    private func stateBody() -> Data {
+        guard let data = try? ServerDates.encoder().encode(state),
+            var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return Data() }
+        object["phone"] = nil
+        object["stopAfterMinutes"] = nil
+        object["settings"] = [
+            "sound": pushoverSound, "stopAfterMinutes": state.stopAfterMinutes, "phoneSound": state.phone.sound,
+            "phoneSnoozeMinutes": state.phone.snoozeMinutes,
+        ]
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
     }
 
     private func respond(_ request: URLRequest, _ status: Int, _ data: Data) -> (Data, HTTPURLResponse) {

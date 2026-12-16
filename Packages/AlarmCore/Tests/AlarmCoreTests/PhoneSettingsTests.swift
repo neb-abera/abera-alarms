@@ -11,6 +11,28 @@ import Testing
         #expect(state.phone == PhoneSettings(sound: "chime", snoozeMinutes: 5))
     }
 
+    /// abera.tech sends its Pushover sound as `settings.sound` beside
+    /// `settings.phoneSound`. Build 335 read the Pushover one first, found
+    /// no bundled sound by that name, and played the iPhone default.
+    @Test func thePushoverSoundBesideItIsIgnored() throws {
+        let json =
+            #"{"configured":true,"settings":{"sound":"siren","phoneSound":"chime","phoneSnoozeMinutes":5,"stopAfterMinutes":180}}"#
+        let state = try ServerDates.decoder().decode(AlertsState.self, from: Data(json.utf8))
+        #expect(state.phone == PhoneSettings(sound: "chime", snoozeMinutes: 5))
+    }
+
+    @Test func theChosenSoundSurvivesTheServersAnswer() async {
+        let rig = Fixtures.rig([Fixtures.alert("a", inMinutes: 30)])
+        await rig.server.setPushoverSound("persistent")
+        let report = await rig.sync.perform { client throws(APIError) in
+            try await client.updatePhoneSettings(PhoneSettings(sound: "rise", snoozeMinutes: 4))
+        }
+        #expect(report.error == nil)
+        _ = await rig.sync.sync()
+        #expect(await rig.alarms.alarms.values.allSatisfy { $0.sound == "rise" })
+        #expect(await rig.server.state.phone == PhoneSettings(sound: "rise", snoozeMinutes: 4))
+    }
+
     @Test func aServerWithoutThemGivesTheDefaults() throws {
         let state = try ServerDates.decoder().decode(AlertsState.self, from: Data(#"{"configured":true}"#.utf8))
         #expect(state.phone == PhoneSettings(sound: "default", snoozeMinutes: 9))
