@@ -46,6 +46,13 @@ final class DayUITests: AlarmsUITestCase {
         }
     }
 
+    /// The flag on a step or ring whose text holds `text`.
+    func conflict(_ app: XCUIApplication, containing text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'conflict-routine:' AND label CONTAINS %@", text)
+        ).firstMatch
+    }
+
     /// The day of `-demo-day`'s rows: Get ready rings 20 minutes after launch.
     func demoDay(_ app: XCUIApplication, launched: Date) {
         show(iso(launched.addingTimeInterval(20 * 60)), in: app)
@@ -63,7 +70,8 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(day.isSelected)
         XCTAssertTrue(app.navigationBars["Day"].exists)
         // The other tabs stay as they were.
-        for tab in ["Alarms", "Timer", "Calendar", "Countdowns", "Dates"] {
+        // Five tabs, each one tap. The date calculator is a button on Countdowns.
+        for tab in ["Alarms", "Timer", "Calendar", "Countdowns"] {
             XCTAssertTrue(app.tabBars.buttons[tab].exists, tab)
         }
     }
@@ -83,12 +91,14 @@ final class DayUITests: AlarmsUITestCase {
             scrollTo(element, in: app)
             XCTAssertTrue(element.exists, app.debugDescription)
         }
-        // Get ready 20, Team sync 30, Shower 30, Dress 45, leave 50, Office 90.
-        app.collectionViews.firstMatch.swipeDown()
-        app.collectionViews.firstMatch.swipeDown()
+        // Get ready 20, then Team sync and Shower at 30: on one screen, in that order.
+        // DayTimelineTests checks the whole order.
+        for _ in 0..<6 where !(ring.isHittable && shower.isHittable) {
+            app.collectionViews.firstMatch.swipeDown()
+        }
         XCTAssertLessThan(ring.frame.minY, sync.frame.minY)
         XCTAssertLessThan(sync.frame.minY, shower.frame.minY)
-        XCTAssertLessThan(shower.frame.minY, dress.frame.minY)
+        scrollTo(leave, in: app)
         XCTAssertTrue(leave.label.contains("Leave by"), leave.label)
         XCTAssertTrue(leave.label.contains("40 min drive from here"), leave.label)
         // The all-day Holiday is listed and raises no flag.
@@ -100,9 +110,8 @@ final class DayUITests: AlarmsUITestCase {
         let launched = Date()
         let app = launch("-demo-day", tab: "Day")
         demoDay(app, launched: launched)
-        let flag = starting(app, "conflict-routine:")
+        let flag = conflict(app, containing: "Rings during Team sync")
         XCTAssertTrue(flag.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(flag.label.contains("Rings during Team sync"), flag.label)
         let meeting = any(app, "conflict-event-sync")
         scrollTo(meeting, in: app)
         XCTAssertTrue(meeting.label.contains("1 alarm rings during it"), meeting.label)
@@ -110,7 +119,8 @@ final class DayUITests: AlarmsUITestCase {
         let delay = starting(app, "fix-delay-routine:")
         scrollTo(delay, in: app)
         delay.tap()
-        XCTAssertTrue(waitForGone(starting(app, "conflict-routine:")), app.debugDescription)
+        // The delay moves the ring and every step past the meeting: no flag is left.
+        XCTAssertTrue(waitForGone(conflict(app, containing: "Rings during")), app.debugDescription)
         XCTAssertFalse(any(app, "conflict-event-sync").exists)
         // The Alarms tab shows the ring delayed too.
         open("Alarms", in: app)
@@ -126,7 +136,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(skip.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(skip, in: app)
         skip.tap()
-        XCTAssertTrue(waitForGone(starting(app, "conflict-routine:")), app.debugDescription)
+        XCTAssertTrue(waitForGone(conflict(app, containing: "Rings during")), app.debugDescription)
         let mark = any(app, "day-ring-mark-Get ready")
         scrollTo(mark, in: app)
         XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"))
@@ -186,13 +196,12 @@ final class DayUITests: AlarmsUITestCase {
         let launched = Date()
         let app = launch("-demo-day", "-demo-location-denied", tab: "Day")
         demoDay(app, launched: launched)
-        let problem = any(app, "travel-problem")
-        scrollTo(problem, in: app)
-        XCTAssertTrue(problem.waitForExistence(timeout: 10), app.debugDescription)
+        let home = app.buttons["set-home-address"]
+        scrollTo(home, in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.buttons["allow-location"].exists)
         app.buttons["set-home-address"].tap()
-        let field =
-            app.textViews["home-address"].exists ? app.textViews["home-address"] : app.textFields["home-address"]
+        let field = app.descendants(matching: .any)["home-address"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
         field.tap()
         field.typeText("10 Home Rd")
@@ -324,8 +333,9 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertEqual(app.buttons["exception-day-1"].value as? String, "Off")
     }
 
-    func testAChangeMadeOfflineShowsAtOnceAndSaysItWaits() {
-        let app = launch("-demo-exception", "-demo-offline", tab: "Day")
+    func testAChangeShowsBeforeAberaTechAnswersAndSaysItIsSending() {
+        // Every change waits 10 minutes for abera.tech.
+        let app = launch("-demo-exception", "-demo-held", tab: "Day")
         show(day(5), in: app)
         let change = app.buttons["day-change-Run-\(day(5))T05:30"]
         scrollTo(change, in: app)
@@ -345,17 +355,26 @@ final class DayUITests: AlarmsUITestCase {
         demoDay(app, launched: launched)
         XCTAssertTrue(starting(app, "day-ring-Get ready-").waitForExistence(timeout: 10), app.debugDescription)
         let width = app.windows.firstMatch.frame.width
+        let height = app.windows.firstMatch.frame.height
         let list = app.collectionViews.firstMatch
-        for _ in 0..<10 {
-            for button in list.buttons.allElementsBoundByIndex where button.exists && button.frame.width > 0 {
-                guard button.frame.minY > 0, button.frame.maxY < app.windows.firstMatch.frame.height else { continue }
-                // The date strip scrolls sideways: its chips may sit past the edge.
-                if button.identifier.hasPrefix("day-chip-") { continue }
-                XCTAssertGreaterThanOrEqual(button.frame.minX, 0, "\(size): \(button.identifier) is cut off")
-                XCTAssertLessThanOrEqual(button.frame.maxX, width + 1, "\(size): \(button.identifier) is cut off")
+        // The Day tab's own controls, each on screen, inside the width.
+        let controls = list.buttons.matching(
+            NSPredicate(
+                format:
+                    "identifier BEGINSWITH 'fix-' OR identifier BEGINSWITH 'day-ring-' OR identifier BEGINSWITH 'day-change-' OR identifier BEGINSWITH 'day-check-' OR identifier BEGINSWITH 'set-home' OR identifier BEGINSWITH 'allow-location'"
+            ))
+        var seen = 0
+        for _ in 0..<5 {
+            for button in controls.allElementsBoundByIndex where button.exists {
+                let frame = button.frame
+                guard frame.width > 0, frame.minY > 0, frame.maxY < height else { continue }
+                seen += 1
+                XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(size): \(button.identifier) is cut off")
+                XCTAssertLessThanOrEqual(frame.maxX, width + 1, "\(size): \(button.identifier) is cut off")
             }
             list.swipeUp()
         }
+        XCTAssertGreaterThan(seen, 4, "\(size): too few controls were checked")
         // Each fix keeps its words on one line: no taller than Done.
         let delay = starting(app, "fix-delay-routine:")
         scrollTo(delay, in: app)

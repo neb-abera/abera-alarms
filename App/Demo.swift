@@ -37,7 +37,7 @@
     /// AlarmKit, so a test that rang real alarms leaves none ringing for the
     /// tests after it.
     /// `-demo-day` adds Get ready 20 minutes after launch with Shower 10
-    /// minutes after it and Dress 15 after that, Team sync from 30 to 60
+    /// minutes after it and Dress 15 after that, Team sync from 30 to 40
     /// minutes after launch, so Shower rings in it, Office visit at 1 Main St
     /// from 90 to 150 minutes, 40 minutes away, so Dress ends 5 minutes too
     /// late to leave with 10 to spare, and an all-day Holiday.
@@ -62,6 +62,12 @@
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
             if arguments.contains("-demo-day") {
                 initial.routines.append(getReady(now: Date()))
+                // Office visit is the day's first event with a place.
+                initial.alerts = initial.alerts.map { alert in
+                    var alert = alert
+                    alert.location = nil
+                    return alert
+                }
                 initial.alerts += dayEvents(now: Date())
                 initial.alerts.sort { $0.startsAt < $1.startsAt }
             }
@@ -131,14 +137,14 @@
         /// Team sync over Shower, Office visit 40 minutes away, and an all-day Holiday.
         static func dayEvents(now: Date) -> [PlannedAlert] {
             // To the minute, as the routine's ring is: a ring at 20 minutes and a
-            // step 10 after land inside a meeting from 30 to 60.
+            // step 10 after land inside a meeting from 30 to 40.
             let minute = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
             func at(_ minutes: Double) -> Date { minute.addingTimeInterval(minutes * 60) }
             let midnight = Calendar.current.startOfDay(for: now)
             return [
                 PlannedAlert(
                     key: "sync", title: "Team sync", startsAt: at(30), alertAt: at(25), type: AlertType.none,
-                    endsAt: at(60)),
+                    endsAt: at(40)),
                 PlannedAlert(
                     key: "office", title: "Office visit", location: "1 Main St", startsAt: at(90), alertAt: at(80),
                     type: AlertType.none, endsAt: at(150)),

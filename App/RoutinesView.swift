@@ -578,6 +578,8 @@ struct RoutineEditor: View {
                         .accessibilityIdentifier("routine-label")
                     Stepper("Snooze: \(snoozeMinutes) min", value: $snoozeMinutes, in: 1...30)
                 }
+                ExceptionsSection(
+                    exceptions: $exceptions, schedule: draft.schedule, editing: $editingException)
                 StepsEditorSection(
                     steps: $steps, routineLabel: label,
                     existing: chainable, addExisting: absorb,
@@ -586,8 +588,6 @@ struct RoutineEditor: View {
                 if let stepRefusal {
                     Text(stepRefusal).foregroundStyle(.red)
                 }
-                ExceptionsSection(
-                    exceptions: $exceptions, schedule: draft.schedule, editing: $editingException)
                 ForEach(RoutineStep.problems(steps.map(\.step)), id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }

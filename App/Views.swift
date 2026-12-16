@@ -6,7 +6,7 @@ import os
 
 /// The app's tabs. The clocks on a tab tick only while it is the one selected.
 enum AppTab: Hashable {
-    case day, alarms, timer, calendar, countdowns, dates
+    case day, alarms, timer, calendar, countdowns
 }
 
 struct RootView: View {
@@ -36,9 +36,6 @@ struct RootView: View {
                     }
                     Tab("Countdowns", systemImage: "hourglass", value: AppTab.countdowns) {
                         CountdownsView(model: model, onScreen: tab == .countdowns)
-                    }
-                    Tab("Dates", systemImage: "calendar.badge.clock", value: AppTab.dates) {
-                        DateCalculatorView()
                     }
                 }
             } else {

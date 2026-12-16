@@ -17,6 +17,8 @@ struct DateCalculatorView: View {
     @State private var base = Self.today
     @State private var years = ""
     @State private var months = ""
+    /// Closes the calculator when it opens as a sheet from the Countdowns tab.
+    var close: (() -> Void)? = nil
     @State private var weeks = ""
     @State private var days = ""
 
@@ -36,6 +38,14 @@ struct DateCalculatorView: View {
                 }
             }
             .navigationTitle("Dates")
+            .toolbar {
+                if let close {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", action: close)
+                            .accessibilityIdentifier("close-date-calculator")
+                    }
+                }
+            }
         }
     }
 

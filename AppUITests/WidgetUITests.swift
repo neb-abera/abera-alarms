@@ -26,7 +26,7 @@ final class WidgetUITests: XCTestCase {
         // snapshot is written at its end.
         let calendar = app.tabBars.buttons["Calendar"]
         XCTAssertTrue(calendar.waitForExistence(timeout: 30), app.debugDescription)
-        // The app opens on the Alarms tab. The calendar rows are on Calendar.
+        // The app opens on the Day tab. The calendar rows are on Calendar.
         calendar.tap()
         XCTAssertTrue(
             poll(15) { app.descendants(matching: .any)["alarm-standup"].exists }, app.debugDescription)

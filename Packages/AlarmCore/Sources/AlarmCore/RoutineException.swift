@@ -253,3 +253,58 @@ extension Routine {
         schedule.exception(on: day, in: exceptions)
     }
 }
+
+/// Answers for a routine with exceptions, kept for the second they were
+/// worked out in. The Alarms and Day tabs tick every second, and each row
+/// asks again: with a change in place a tab switch took seconds in the
+/// simulator (2026-12-16). Keyed by everything the answer depends on.
+final class ExceptionCache: @unchecked Sendable {
+    struct Key: Hashable {
+        var routine: Routine
+        var second: Int
+        var zone: String
+        var kind: Int
+    }
+
+    private let lock = NSLock()
+    private var around: [Key: (RoutineCycle?, RoutineCycle?)] = [:]
+    private var fires: [Key: Date?] = [:]
+
+    static let shared = ExceptionCache()
+
+    static func key(_ routine: Routine, _ now: Date, _ calendar: Calendar, kind: Int) -> Key {
+        Key(
+            routine: routine, second: Int(now.timeIntervalSince1970.rounded(.down)), zone: calendar.timeZone.identifier,
+            kind: kind)
+    }
+
+    func around(_ key: Key, _ work: () -> (RoutineCycle?, RoutineCycle?)) -> (RoutineCycle?, RoutineCycle?) {
+        lock.lock()
+        if let hit = around[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        let value = work()
+        lock.lock()
+        if around.count > 500 { around.removeAll() }
+        around[key] = value
+        lock.unlock()
+        return value
+    }
+
+    func fire(_ key: Key, _ work: () -> Date?) -> Date? {
+        lock.lock()
+        if let hit = fires[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        let value = work()
+        lock.lock()
+        if fires.count > 500 { fires.removeAll() }
+        fires[key] = value
+        lock.unlock()
+        return value
+    }
+}

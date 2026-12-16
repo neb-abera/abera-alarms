@@ -11,11 +11,28 @@ struct DayView: View {
     @Bindable var model: AppModel
     var onScreen = true
     @State private var selected = CivilDate(Date(), in: .current)
-    @State private var editing: Routine?
-    @State private var changing: Changing?
-    @State private var delaying: RoutinesView.Delaying?
-    @State private var openedStep: RoutinesView.StepOpened?
-    @State private var travelSettings = false
+    /// The one sheet open, if any. One sheet modifier holds them all: the
+    /// leaving settings, opened by a row inside the list, did not open while
+    /// five sheet modifiers sat on the list (simulator, 2026-12-16).
+    @State private var sheet: DaySheet?
+
+    enum DaySheet: Identifiable {
+        case edit(Routine)
+        case change(Changing)
+        case delay(RoutinesView.Delaying)
+        case step(RoutinesView.StepOpened)
+        case travel
+
+        var id: String {
+            switch self {
+            case .edit(let routine): "edit-" + routine.id.uuidString
+            case .change(let changing): "change-" + changing.id
+            case .delay(let delaying): "delay-" + delaying.id
+            case .step(let opened): "step-" + opened.id
+            case .travel: "travel"
+            }
+        }
+    }
 
     /// The day the Day tab lists, and seven after it.
     static let shownDays = 8
@@ -50,11 +67,6 @@ struct DayView: View {
                         ForEach(plan.items) { item in
                             row(item, plan: plan)
                         }
-                        if let first = plan.firstPlace, model.travel.estimates[first.key] == nil,
-                            let problem = model.travel.problems[first.key]
-                        {
-                            TravelProblemRow(problem: problem, event: first) { travelSettings = true }
-                        }
                     }
                     Section {
                     } footer: {
@@ -68,7 +80,8 @@ struct DayView: View {
                         }
                     }
                 }
-                .task(id: plan.firstPlace?.key) {
+                // A new home address or travel mode asks Maps again.
+                .task(id: "\(plan.firstPlace?.key ?? "")|\(model.phone.homeAddress ?? "")|\(model.phone.travelMode)") {
                     if let first = plan.firstPlace { await model.travel.refresh(first, settings: model.phone) }
                 }
             }
@@ -95,32 +108,32 @@ struct DayView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        travelSettings = true
+                        sheet = .travel
                     } label: {
                         Label("Leaving settings", systemImage: "car")
                     }
                     .accessibilityIdentifier("travel-settings")
                 }
             }
-            .sheet(item: $editing) { routine in
-                RoutineEditor(model: model, routine: routine)
-            }
-            .sheet(item: $changing) { changing in
-                ExceptionSheet(
-                    editing: changing.editing, schedule: changing.routine.schedule, routineDays: changing.routine.days,
-                    save: { exception in Task { await model.saveException(changing.routine, exception) } },
-                    delete: { id in Task { await model.deleteException(changing.routine, id: id) } })
-            }
-            .sheet(item: $delaying) { delaying in
-                if let routine = model.routines.first(where: { $0.id == delaying.routineID }) {
-                    DelaySheet(model: model, routine: routine, cycle: delaying.cycle)
+            .sheet(item: $sheet) { sheet in
+                switch sheet {
+                case .edit(let routine):
+                    RoutineEditor(model: model, routine: routine)
+                case .change(let changing):
+                    ExceptionSheet(
+                        editing: changing.editing, schedule: changing.routine.schedule,
+                        routineDays: changing.routine.days,
+                        save: { exception in Task { await model.saveException(changing.routine, exception) } },
+                        delete: { id in Task { await model.deleteException(changing.routine, id: id) } })
+                case .delay(let delaying):
+                    if let routine = model.routines.first(where: { $0.id == delaying.routineID }) {
+                        DelaySheet(model: model, routine: routine, cycle: delaying.cycle)
+                    }
+                case .step(let opened):
+                    CompletionSheet(model: model, routine: opened.routine, cycle: opened.cycle, ring: opened.ring)
+                case .travel:
+                    TravelSettingsView(model: model)
                 }
-            }
-            .sheet(item: $openedStep) { opened in
-                CompletionSheet(model: model, routine: opened.routine, cycle: opened.cycle, ring: opened.ring)
-            }
-            .sheet(isPresented: $travelSettings) {
-                TravelSettingsView(model: model)
             }
             // A new day at midnight moves the strip with it.
             .onChange(of: today) { old, new in if selected < new { selected = new } }
@@ -133,19 +146,21 @@ struct DayView: View {
         case .ring(let routine, let cycle, let normal):
             DayRingRow(
                 model: model, routine: routine, cycle: cycle, normal: normal, item: item,
-                edit: { editing = routine },
+                edit: { sheet = .edit(routine) },
                 change: { hour, minute in
-                    changing = Changing(
-                        routine: routine, editing: editing(for: routine, cycle: cycle, hour: hour, minute: minute))
+                    sheet = .change(
+                        Changing(
+                            routine: routine, editing: editing(for: routine, cycle: cycle, hour: hour, minute: minute)))
                 },
-                delay: { delaying = RoutinesView.Delaying(routineID: routine.id, cycle: cycle) })
+                delay: { sheet = .delay(RoutinesView.Delaying(routineID: routine.id, cycle: cycle)) })
         case .step(let routine, let cycle, let ring):
             DayStepRow(
                 model: model, routine: routine, cycle: cycle, ring: ring, item: item, ticking: onScreen,
-                open: { openedStep = RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring) },
+                open: { sheet = .step(RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring)) },
                 change: {
-                    changing = Changing(
-                        routine: routine, editing: editing(for: routine, cycle: cycle, hour: nil, minute: nil))
+                    sheet = .change(
+                        Changing(
+                            routine: routine, editing: editing(for: routine, cycle: cycle, hour: nil, minute: nil)))
                 })
         case .resting(let routine, let cycle, let step):
             Label("\(step.label) rests today. \(routine.label) rings it on other days.", systemImage: "moon.zzz")
@@ -162,11 +177,17 @@ struct DayView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("day-off-\(routine.label)-\(day.iso)")
                 Spacer()
-                Button("Change") { changing = Changing(routine: routine, editing: .existing(exception)) }
+                Button("Change") { sheet = .change(Changing(routine: routine, editing: .existing(exception))) }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("day-off-change-\(routine.label)")
             }
         case .event(let event, let allDay):
+            // The trip to the day's first event with a place, when Maps cannot work it out, sits above that event.
+            if plan.firstPlace?.key == event.key, model.travel.estimates[event.key] == nil,
+                let problem = model.travel.problems[event.key]
+            {
+                TravelProblemRow(problem: problem, event: event) { sheet = .travel }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 if allDay {
                     Text("All day").font(.caption).foregroundStyle(.secondary)
@@ -180,6 +201,7 @@ struct DayView: View {
                         )
                         .font(.subheadline)
                         .foregroundStyle(.orange)
+                        .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("conflict-event-\(event.key)")
                     }
                 }
@@ -407,9 +429,10 @@ struct ConflictBox: View {
                     "Rings during \(event.title), \(DayText.time(event.startsAt)) to \(DayText.time(event.endsAt ?? event.startsAt))",
                     systemImage: "exclamationmark.triangle.fill"
                 )
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("conflict-\(id)")
                 let minutes = DayTimeline.delayToClear(
-                    at, meeting: event, delayedAlready: cycle.delay(in: routine) ?? 0)
+                    [cycle.at] + cycle.steps.map(\.at), meeting: event, delayedAlready: cycle.delay(in: routine) ?? 0)
                 ViewThatFits(in: .horizontal) {
                     HStack {
                         delayButton(minutes, event); skipButton
@@ -423,6 +446,7 @@ struct ConflictBox: View {
                     "Ends \(overrun) min too late to leave at \(DayText.time(leaveBy)) with \(model.phone.leaveBufferMinutes) min to spare",
                     systemImage: "clock.badge.exclamationmark"
                 )
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("conflict-\(id)")
                 let earlier = DayTimeline.earlier(routine, cycle, by: overrun, calendar: .current)
                 Button {
@@ -474,6 +498,7 @@ struct TravelProblemRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("No time to leave for \(event.title)", systemImage: "location.slash")
                 .font(.headline)
+                .accessibilityIdentifier("travel-problem")
             Text(problem.text).font(.subheadline).foregroundStyle(.secondary)
             HStack {
                 if problem == .noOrigin {
@@ -488,7 +513,6 @@ struct TravelProblemRow: View {
                     .accessibilityIdentifier("set-home-address")
             }
         }
-        .accessibilityIdentifier("travel-problem")
     }
 }
 

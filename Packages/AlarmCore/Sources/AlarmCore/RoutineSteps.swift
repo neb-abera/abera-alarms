@@ -234,7 +234,14 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
             let cycle = make(routine, at: ring, calendar: calendar)
             return ring <= now ? (cycle, nil) : (nil, cycle)
         }
-        if !routine.exceptions.isEmpty { return aroundWithExceptions(routine, now: now, calendar: calendar) }
+        if !routine.exceptions.isEmpty {
+            // Rings fall on whole minutes, so one answer holds for a whole second.
+            let key = ExceptionCache.key(routine, now, calendar, kind: 0)
+            let (current, next) = ExceptionCache.shared.around(key) {
+                aroundWithExceptions(routine, now: now, calendar: calendar)
+            }
+            return (current, next)
+        }
         let previous: Date?
         if schedule.fitsSystemRepeat {
             previous = RoutineRing.latestRing(schedule, atOrBefore: now, window: 8 * 86_400, calendar: calendar)

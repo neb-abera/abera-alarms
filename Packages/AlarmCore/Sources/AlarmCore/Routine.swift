@@ -106,7 +106,10 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// The next time it rings after `now`, in the phone's calendar, its
     /// exceptions applied.
     public func nextFire(after now: Date, calendar: Calendar = .current) -> Date? {
-        schedule.nextFire(after: now, exceptions: exceptions, calendar: calendar)
+        guard !exceptions.isEmpty else { return schedule.nextFire(after: now, calendar: calendar) }
+        return ExceptionCache.shared.fire(ExceptionCache.key(self, now, calendar, kind: 1)) {
+            schedule.nextFire(after: now, exceptions: exceptions, calendar: calendar)
+        }
     }
 
     /// "No repeat", "Every day", "Weekdays", "Weekends", or the short day names.

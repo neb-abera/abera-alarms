@@ -31,7 +31,9 @@ struct ExceptionsSection: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        // Borderless, so a tap on the delete button beside it is its own.
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.primary)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("exception-\(index)")
                         Button(role: .destructive) {

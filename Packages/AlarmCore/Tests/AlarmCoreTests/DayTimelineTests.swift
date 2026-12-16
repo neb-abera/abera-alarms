@@ -196,4 +196,14 @@ import Testing
         #expect(TravelEstimate(seconds: 65 * 60, origin: .here).text == "1 h 5 min")
         #expect(TravelEstimate(seconds: 40 * 60, origin: .here).text == "40 min")
     }
+
+    @Test func theDelayForAStepClearsTheWholeRingAndNeverPushesTheRingIntoTheMeeting() {
+        // Ring 07:20, Shower 07:30, Dress 07:45, meeting 07:30 to 07:40.
+        let meeting = event("Sync", at(16, 7, 30), at(16, 7, 40))
+        let times = [at(16, 7, 20), at(16, 7, 30), at(16, 7, 45)]
+        // 10 minutes clears Shower but puts the ring at 07:30. 20 clears all three.
+        #expect(DayTimeline.delayToClear(times, meeting: meeting) == 20)
+        #expect(DayTimeline.delayToClear([at(16, 7, 30)], meeting: meeting) == 10)
+        #expect(DayTimeline.delayToClear(times, meeting: meeting, delayedAlready: 5) == 25)
+    }
 }

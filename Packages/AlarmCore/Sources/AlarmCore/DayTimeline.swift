@@ -293,6 +293,25 @@ public enum DayTimeline {
         return min(max(1, delayedAlready + extra), RoutineDelay.minutes.upperBound)
     }
 
+    /// The fewest minutes that move every ring in `times` (a cycle's ring and
+    /// its steps that sound) out of `meeting`. A delay moves the whole cycle,
+    /// so clearing one step must not push the ring into the meeting. The
+    /// cycle's delay so far counts, and the total is held to what abera.tech takes.
+    public static func delayToClear(_ times: [Date], meeting: PlannedAlert, delayedAlready: Int = 0) -> Int {
+        let start = meeting.startsAt
+        let end = meeting.endsAt ?? meeting.startsAt
+        let candidates = Set(times.filter { $0 < end }.map { Int((end.timeIntervalSince($0) / 60).rounded(.up)) })
+            .filter { $0 > 0 }.sorted()
+        let extra =
+            candidates.first { minutes in
+                times.allSatisfy { time in
+                    let moved = time.addingTimeInterval(TimeInterval(minutes * 60))
+                    return !(moved >= start && moved < end)
+                }
+            } ?? candidates.last ?? 1
+        return min(max(1, delayedAlready + extra), RoutineDelay.minutes.upperBound)
+    }
+
     /// An exception for the cycle's date that moves the ring `overrunMinutes`
     /// earlier, to a whole 5 minutes, and never before the date's midnight.
     public static func earlier(_ routine: Routine, _ cycle: RoutineCycle, by overrunMinutes: Int, calendar: Calendar)

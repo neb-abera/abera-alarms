@@ -20,9 +20,27 @@ class AlarmsUITestCase: XCTestCase {
     }
 
     func open(_ tab: String, in app: XCUIApplication) {
+        // The date calculator opens from the Countdowns tab since 2026-12-16.
+        if tab == "Dates" {
+            open("Countdowns", in: app)
+            let calculator = app.buttons["date-calculator"]
+            XCTAssertTrue(calculator.waitForExistence(timeout: 10), app.debugDescription)
+            calculator.tap()
+            return
+        }
         let button = app.tabBars.buttons[tab]
-        XCTAssertTrue(button.waitForExistence(timeout: 15))
-        button.tap()
+        let more = app.tabBars.buttons["More"]
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(poll(15) { button.exists || more.exists })
+        if button.exists {
+            button.tap()
+            return
+        }
+        // Six tabs since the Day tab: iOS lists the last two under More.
+        more.tap()
+        let row = app.cells.staticTexts[tab].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        row.tap()
     }
 
     /// Opens a unit menu and picks an option, never the other unit menu's own button.
