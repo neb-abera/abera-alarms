@@ -609,6 +609,22 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(waitForGone(undo))
     }
 
+    /// Done leaves the alarm where it was, so Undo is where the tap was.
+    /// In build 335 Done moved Gym below the alarms that ring before its
+    /// next ring, out of view (2026-12-15).
+    func testDoneLeavesTheAlarmWhereItWasWithUndo() {
+        let app = launch("-demo-ring-soon", tab: nil)
+        let done = app.buttons["ring-done-Gym"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(done, in: app)
+        let before = done.frame
+        done.tap()
+        let undo = app.buttons["ring-undo-Gym"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(undo.isHittable, "Undo is out of view")
+        XCTAssertLessThan(abs(undo.frame.midY - before.midY), 80, "the alarm moved: \(before) to \(undo.frame)")
+    }
+
     func testAStepsButtonsFitAtAccessibilityLargeText() {
         executionTimeAllowance = 300
         let app = launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL", tab: nil)
@@ -748,7 +764,7 @@ final class StepsUITests: AlarmsUITestCase {
         let done = app.buttons["ring-done-Gym"]
         XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(done, in: app)
-        XCTAssertTrue(gymClock(app).label.contains("Rings in 0 days 00:0"), gymClock(app).label)
+        XCTAssertTrue(gymClock(app).label.contains("Rings in 00:0"), gymClock(app).label)
         done.tap()
 
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
@@ -766,7 +782,7 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertNotEqual(first(app, "check-Stretch-").identifier, today)
 
         app.buttons["ring-undo-Gym"].tap()
-        XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 0 days"), gymClock(app).label)
+        XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 00:"), gymClock(app).label)
         // Today's ring is open again: its mark goes, and Done and Skip are for it.
         XCTAssertTrue(poll(5) { !mark.exists }, app.debugDescription)
         XCTAssertTrue(app.buttons["ring-done-Gym"].waitForExistence(timeout: 5), app.debugDescription)
@@ -1419,7 +1435,7 @@ final class StepsUITests: AlarmsUITestCase {
         scrollTo(weekly, in: app)
         let toggle = app.descendants(matching: .any)["steps-toggle-Weekly review"].firstMatch
         XCTAssertEqual(toggle.value as? String, "Closed")
-        XCTAssertTrue(toggle.label.contains("Show 1 steps"), toggle.label)
+        XCTAssertTrue(toggle.label.contains("Show steps"), toggle.label)
         weekly.swipeRight()
         let show = app.buttons["Show Steps"]
         XCTAssertTrue(show.waitForExistence(timeout: 5), app.debugDescription)

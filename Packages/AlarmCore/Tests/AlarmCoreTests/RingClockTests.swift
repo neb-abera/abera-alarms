@@ -92,7 +92,7 @@ import Testing
     @Test func aRoutineThatIsOnCountsDown() {
         let text = RingClock.text(
             for: routine(18, 12, days: [1]), at: at("2026-10-05T12:00:00-04:00"), calendar: Self.newYork)
-        #expect(text == "Rings in 0 days 06:12:00")
+        #expect(text == "Rings in 06:12:00")
     }
 
     @Test func aRoutineThatIsOffHasNoClock() {
@@ -110,7 +110,7 @@ import Testing
     }
 
     @Test func anAlarmSetOnThePhoneCountsDownToItsAlert() {
-        #expect(RingClock.text(for: alert(), held: true, at: at("2026-10-05T12:00:00Z")) == "Rings in 0 days 01:02:03")
+        #expect(RingClock.text(for: alert(), held: true, at: at("2026-10-05T12:00:00Z")) == "Rings in 01:02:03")
     }
 
     @Test func anAlarmThatWillNotRingHereHasNoClock() {

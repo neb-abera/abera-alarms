@@ -53,9 +53,12 @@ struct DateCalculatorView: View {
                 ResultRow(title: "Years, months, days", value: span.calendarText, id: "calc-ymd")
                 ResultRow(title: "Weeks", value: span.weeksText, id: "calc-weeks")
                 ResultRow(title: "Weekdays, Monday to Friday", value: "\(span.weekdays)", id: "calc-weekdays")
-                ResultRow(title: "Hours", value: span.hours.formatted(), id: "calc-hours")
-                ResultRow(title: "Minutes", value: span.minutes.formatted(), id: "calc-minutes")
-                ResultRow(title: "Seconds", value: span.seconds.formatted(), id: "calc-seconds")
+                // Counted as the total is, before the start when the end is
+                // earlier. They read -336 hours beside "14 days before the
+                // start" (2026-12-15).
+                ResultRow(title: "Hours", value: abs(span.hours).formatted(), id: "calc-hours")
+                ResultRow(title: "Minutes", value: abs(span.minutes).formatted(), id: "calc-minutes")
+                ResultRow(title: "Seconds", value: abs(span.seconds).formatted(), id: "calc-seconds")
             } header: {
                 Text("Result")
             } footer: {

@@ -28,6 +28,19 @@ public enum RingDay {
         }
     }
 
+    /// "Sun 22 Nov", the one way the app writes a date. Build 335 wrote
+    /// four: "Tue 15 Dec", "Dec 15, 2026", "Saturday, December 19", and
+    /// "2026-12-16" (2026-12-15). A date in another year adds it.
+    public static func date(_ date: Date, now: Date = Date(), calendar: Calendar) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.calendar = calendar
+        format.timeZone = calendar.timeZone
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        format.dateFormat = sameYear ? "EEE d MMM" : "EEE d MMM yyyy"
+        return format.string(from: date)
+    }
+
     /// "today, Sun 22 Nov at 21:31".
     public static func time(_ date: Date, now: Date, calendar: Calendar) -> String {
         let time = calendar.dateComponents([.hour, .minute], from: date)

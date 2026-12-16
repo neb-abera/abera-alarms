@@ -732,7 +732,7 @@ enum StepText {
 
     /// "Thu 26 Nov, 6:00 AM".
     static func when(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        "\(RingDay.date(date, calendar: .current)) at \(date.formatted(date: .omitted, time: .shortened))"
     }
 
     /// The delays the menu offers. A UI test adds 2 minutes, to hear a
@@ -848,7 +848,8 @@ struct CompletionSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(done == nil ? "Done" : "Save") {
+                    // "Done" read as closing the sheet (2026-12-15).
+                    Button(done == nil ? "Check Off" : "Save") {
                         let note = note
                         let photo = photo
                         let removePhoto = removePhoto
@@ -1160,7 +1161,9 @@ struct StepsToggleRow: View {
                 Image(systemName: "chevron.right")
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .foregroundStyle(.secondary)
-                Text(open ? "Hide steps" : "Show \(routine.steps.count) steps")
+                // No count beside "0 of 5 done": a step that rests this
+                // time made "Show 6 steps" read as a mismatch (2026-12-15).
+                Text(open ? "Hide steps" : "Show steps")
                     .foregroundStyle(Color.accentColor)
                     .lineLimit(1)
                 Spacer()
@@ -1237,11 +1240,8 @@ struct MakeStepSheet: View {
             "\(child.label) rings at \(time), \(after) after \(parent.label), on \(parent.label)'s days: \(parent.repeatText). \(end)"
     }
 
-    /// "5 minutes", "2 hours", or "0 minutes".
-    static func words(_ minutes: Int) -> String {
-        let span = TimeSpan(minutes: minutes)
-        return "\(span.amount) \(span.unit.name(span.amount))"
-    }
+    /// "5 min", "2 h", or "21 h 30 min". It read "1290 minutes" (2026-12-15).
+    static func words(_ minutes: Int) -> String { RoutineDelay.words(minutes) }
 
     var body: some View {
         NavigationStack {

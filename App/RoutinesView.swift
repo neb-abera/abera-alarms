@@ -66,7 +66,9 @@ struct RoutinesView: View {
                             .disabled(selected.isEmpty)
                             .accessibilityIdentifier("delete-selected-routines")
                             Spacer()
-                            Button("Delete All", role: .destructive) {
+                            // Plain until its dialog, which is red. It looked
+                            // armed in red with nothing selected (2026-12-15).
+                            Button("Delete All") {
                                 confirmingDelete = Set(model.routines.map(\.id))
                             }
                             .buttonStyle(.borderless)
@@ -202,6 +204,9 @@ struct RoutinesView: View {
                 }
             }
             .navigationTitle("Alarms")
+            // A hard edge under the floating buttons, so the top alarm's
+            // lines do not show through them (2026-12-15).
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .safeAreaInset(edge: .bottom) {
                 if let deleted = model.deleted {
                     UndoDeleteBar(model: model, deleted: deleted)

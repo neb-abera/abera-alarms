@@ -136,6 +136,9 @@ struct AlarmsView: View {
                 }
             }
             .navigationTitle("Calendar")
+            // A hard edge under the bar, so a row scrolled up does not show
+            // through the buttons (2026-12-15).
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .sheet(item: $editingEvent) { EventEditor(model: model, alert: $0) }
             .refreshable { await model.sync() }
             .toolbar {
@@ -183,7 +186,7 @@ enum DayHeading {
     static func text(for day: Date, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(day) { return "Today" }
         if calendar.isDateInTomorrow(day) { return "Tomorrow" }
-        return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        return RingDay.date(day, calendar: calendar)
     }
 }
 
@@ -199,8 +202,12 @@ struct EventRow: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(alert.title).font(.headline)
+                // An event with its alert off says so. Build 335 listed
+                // "alert 05:50" for one (2026-12-15).
                 Text(
-                    "Starts \(alert.startsAt, format: .dateTime.hour().minute()), alert \(alert.alertAt, format: .dateTime.hour().minute())"
+                    alert.type == AlertType.none
+                        ? "Starts \(alert.startsAt.formatted(date: .omitted, time: .shortened)), no alert"
+                        : "Starts \(alert.startsAt.formatted(date: .omitted, time: .shortened)), alert \(alert.alertAt.formatted(date: .omitted, time: .shortened))"
                 )
                 .font(.subheadline)
                 if let location = alert.location, !location.isEmpty {
@@ -661,8 +668,11 @@ struct StatusSection: View {
         if let until = model.state?.mutedUntil, until > Date() {
             Section {
                 HStack {
+                    // Mute silences calendar alerts. The Alarms tab's alarms
+                    // still ring, and the banner says so (2026-12-15).
                     Label(
-                        "Muted until \(until, format: .dateTime.weekday().hour().minute())", systemImage: "bell.slash"
+                        "Calendar alerts muted until \(until, format: .dateTime.weekday().hour().minute()). Alarms on the Alarms tab still ring.",
+                        systemImage: "bell.slash"
                     )
                     .accessibilityIdentifier("muted")
                     Spacer()

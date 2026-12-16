@@ -73,14 +73,19 @@ final class AppModel {
     }
 
     var emptyMessage: String {
-        if showAll { return "No events in the next 48 hours. Tap + to add one." }
+        // The listed window is abera.tech's look-ahead setting, not always
+        // 48 hours, and the new event button is a calendar icon. Build 335
+        // counted 4 events "in 48 hours" where 2 were, and said "tap +"
+        // (2026-12-15).
+        let add = "The calendar button at the top right adds an event."
+        if showAll { return "No events listed. \(add)" }
         let now = Date()
         let others = (state?.alerts ?? []).filter { !$0.isAlarm && $0.isListed(at: now) }.count
         let hint =
-            "Show All events and set one to Ring until stopped with the icon beside it, add #critical to it in Google Calendar, or tap + for a new alarm."
+            "Show All events and pick Ring until stopped from the icon beside one, or add #critical to it in Google Calendar. \(add)"
         return others == 0
-            ? "No alarms in the next 48 hours."
-            : "No alarms in the next 48 hours. \(others) other event(s) are not alarms. \(hint)"
+            ? "No alarms listed. \(add)"
+            : "No alarms listed. \(others == 1 ? "1 listed event is" : "\(others) listed events are") not an alarm. \(hint)"
     }
 
     /// How many listed alerts go to Pushover alone.
@@ -180,6 +185,7 @@ final class AppModel {
 
     func sync() async {
         await run { await self.dependencies.sync.sync() }
+        heldOrder = nil
     }
 
     func pair(link: String) async {
@@ -590,6 +596,7 @@ final class AppModel {
 
     /// Marks one ring of an alarm Done or Skipped. Its alarm goes at once, offline too.
     func mark(_ routine: Routine, cycle: RoutineCycle, _ status: RoutineOutcome.Status) async {
+        holdOrder()
         let draft = OutcomeDraft(routineId: routine.id, cycle: cycle.stamp, status: status, at: Date())
         await tapStep(.outcome(draft)) { await self.dependencies.sync.setOutcome(draft) }
     }
@@ -608,6 +615,7 @@ final class AppModel {
     }
 
     func unmark(_ routine: Routine, cycle: RoutineCycle) async {
+        holdOrder()
         await tapStep(.clearOutcome(routineId: routine.id, cycle: cycle.stamp)) {
             await self.dependencies.sync.clearOutcome(routineId: routine.id, cycle: cycle.stamp)
         }
@@ -632,7 +640,24 @@ final class AppModel {
 
     /// The alarms in the order they next ring. Switched-off ones last.
     func orderedRoutines(at now: Date) -> [Routine] {
-        AlarmList.ordered(routines, in: state ?? AlertsState(), now: now, calendar: .current)
+        let ordered = AlarmList.ordered(routines, in: state ?? AlertsState(), now: now, calendar: .current)
+        guard let held = heldOrder else { return ordered }
+        let place = Dictionary(held.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        // Stable: an alarm not in the held order keeps its place after them.
+        return ordered.enumerated()
+            .sorted {
+                (place[$0.element.id] ?? held.count + $0.offset) < (place[$1.element.id] ?? held.count + $1.offset)
+            }
+            .map(\.element)
+    }
+
+    /// The list's order when Done, Skip, or Undo was tapped, kept until the
+    /// next sync. Done moved the alarm below the ones that ring before its
+    /// next ring, out of view with its Undo (build 335, 2026-12-15).
+    private(set) var heldOrder: [UUID]?
+
+    private func holdOrder() {
+        if heldOrder == nil { heldOrder = orderedRoutines(at: Date()).map(\.id) }
     }
 
     /// Whether an alarm shows its steps: his choice for this ring, else open
