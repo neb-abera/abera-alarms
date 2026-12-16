@@ -625,6 +625,29 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertLessThan(abs(undo.frame.midY - before.midY), 80, "the alarm moved: \(before) to \(undo.frame)")
     }
 
+    /// A delayed ring stays where it is when abera.tech answers. In build
+    /// 335 the list moved about 20 pt at the answer (2026-12-15).
+    func testTheListHoldsStillWhenADelayIsAnswered() {
+        executionTimeAllowance = 300
+        let app = launch("-demo-ring-soon", "-demo-slow", tab: nil)
+        let delay = app.buttons["ring-delay-Gym"]
+        XCTAssertTrue(delay.waitForExistence(timeout: 30), app.debugDescription)
+        scrollTo(delay, in: app)
+        delay.tap()
+        let fifteen = app.buttons["delay-15"]
+        XCTAssertTrue(fifteen.waitForExistence(timeout: 5), app.debugDescription)
+        fifteen.tap()
+        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        XCTAssertTrue(waitFor(time, labelContaining: "Delayed", timeout: 5), time.label)
+        let gym = routine(app, "Gym")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let before = (gym.frame, time.frame)
+        // The slow demo answers after 8 s.
+        RunLoop.current.run(until: Date().addingTimeInterval(12))
+        XCTAssertEqual(gym.frame.minY, before.0.minY, accuracy: 2, "Gym moved at the answer")
+        XCTAssertEqual(time.frame.minY, before.1.minY, accuracy: 2, "the ring moved at the answer")
+    }
+
     func testAStepsButtonsFitAtAccessibilityLargeText() {
         executionTimeAllowance = 300
         let app = launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL", tab: nil)
