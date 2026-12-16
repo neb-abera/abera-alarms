@@ -583,28 +583,28 @@ final class StepsUITests: AlarmsUITestCase {
     }
 
     /// A swipe deletes an alarm in one tap, and Undo brings it back with
-    /// its steps. In build 335 the swipe took Wake and its step with no
+    /// its steps. In build 335 the swipe took an alarm and its step with no
     /// way back (2026-12-15).
     func testUndoBringsBackADeletedAlarmWithItsSteps() {
         let app = launch(tab: nil)
-        let wake = routine(app, "Wake")
-        XCTAssertTrue(wake.waitForExistence(timeout: 10), app.debugDescription)
-        openSteps(app, "Wake")
+        let morning = routine(app, "Morning")
+        XCTAssertTrue(morning.waitForExistence(timeout: 10), app.debugDescription)
+        openSteps(app, "Morning")
         XCTAssertTrue(first(app, "step-Take medication-").waitForExistence(timeout: 10), app.debugDescription)
         let delete = app.buttons["Delete"].firstMatch
         for _ in 0..<2 {
-            guard wake.exists, !delete.exists else { break }
-            wake.swipeLeft()
-            _ = poll(3) { delete.exists || !wake.exists }
+            guard morning.exists, !delete.exists else { break }
+            morning.swipeLeft()
+            _ = poll(3) { delete.exists || !morning.exists }
         }
         if delete.exists { delete.tap() }
-        XCTAssertTrue(waitForGone(wake), "Wake stayed")
+        XCTAssertTrue(waitForGone(morning), "Morning stayed")
         let undo = app.buttons["undo-delete"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["deleted-text"].label.contains("Deleted Wake"))
+        XCTAssertTrue(app.staticTexts["deleted-text"].label.contains("Deleted Morning"))
         undo.tap()
-        XCTAssertTrue(wake.waitForExistence(timeout: 10), "Undo did not bring Wake back")
-        openSteps(app, "Wake")
+        XCTAssertTrue(morning.waitForExistence(timeout: 10), "Undo did not bring Morning back")
+        openSteps(app, "Morning")
         XCTAssertTrue(first(app, "step-Take medication-").waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(waitForGone(undo))
     }
