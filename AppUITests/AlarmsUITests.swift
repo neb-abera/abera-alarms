@@ -1378,7 +1378,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
         // The alert is an hour after launch.
-        XCTAssertTrue(waitFor(standup, labelContaining: "Rings in 0 days 0"), standup.label)
+        XCTAssertTrue(waitFor(standup, labelContaining: "Rings in 00:"), standup.label)
         let first = standup.label
         XCTAssertTrue(waitForChange(standup, from: first), "the clock did not tick: \(first)")
         let brief = row(app, "brief")

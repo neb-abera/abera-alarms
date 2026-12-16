@@ -11,10 +11,13 @@ final class StepsUITests: AlarmsUITestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
     }
 
-    /// The Alarms tab scrolled until `element` shows.
+    /// The Alarms tab scrolled until `element` shows above the tab bar. A
+    /// row behind the floating tab bar counts as hittable, and a long press
+    /// there opened the Calendar tab (CI on Xcode 26.5, 2026-12-16).
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        let bar = app.tabBars.firstMatch
         for _ in 0..<6 {
-            guard !element.isHittable else { break }
+            guard !element.isHittable || (bar.exists && element.frame.maxY > bar.frame.minY - 8) else { break }
             app.collectionViews.firstMatch.swipeUp()
         }
     }
@@ -857,7 +860,7 @@ final class StepsUITests: AlarmsUITestCase {
 
         let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 30 min"), time.label)
-        XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 0 days 00:3"), gymClock(app).label)
+        XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 00:3"), gymClock(app).label)
         // The step moves with it and is still this ring's.
         XCTAssertTrue(poll(5) { first(app, "step-Stretch-").label != before }, before)
         XCTAssertEqual(first(app, "step-Stretch-").identifier, stamp)
@@ -867,7 +870,7 @@ final class StepsUITests: AlarmsUITestCase {
         let back = app.buttons["delay-clear"]
         XCTAssertTrue(back.waitForExistence(timeout: 5), app.debugDescription)
         back.tap()
-        XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 0 days 00:0"), gymClock(app).label)
+        XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 00:0"), gymClock(app).label)
         XCTAssertTrue(poll(5) { !time.label.contains("Delayed") }, time.label)
         XCTAssertTrue(poll(5) { first(app, "step-Stretch-").label == before }, first(app, "step-Stretch-").label)
     }
@@ -1072,7 +1075,7 @@ final class StepsUITests: AlarmsUITestCase {
         let water = routine(app, "Water")
         XCTAssertTrue(water.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(water.label.contains("Water, Every minute"), water.label)
-        XCTAssertTrue(waitFor(water, labelContaining: "Rings in 0 days 00:0"), water.label)
+        XCTAssertTrue(waitFor(water, labelContaining: "Rings in 00:0"), water.label)
         if alarmsRefusedUnasked(app, asked: asked) { throw XCTSkip("The simulator refused alarms without asking") }
 
         let ios = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
