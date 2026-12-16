@@ -30,12 +30,16 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// When abera.tech last saved it. A ring-once routine rings at the
     /// first hour:minute after it. Nil from an older server.
     public var updatedAt: Date?
+    /// When the alarm was made, as near as the phone knows: the earlier of
+    /// the first sync that listed it and its first `updatedAt`. Kept on the
+    /// phone, never sent by abera.tech, and never moved by a later save.
+    public var madeAt: Date?
     /// This routine's rings moved later, minutes by ring stamp. Read from
     /// the state's delays, never sent with the routine.
     public var delays: [String: Int] = [:]
 
     enum CodingKeys: String, CodingKey {
-        case id, label, hour, minute, days, enabled, snoozeMinutes, steps, updatedAt, every, unit, startsOn
+        case id, label, hour, minute, days, enabled, snoozeMinutes, steps, updatedAt, every, unit, startsOn, madeAt
         case repeatMode = "repeat"
     }
 
@@ -70,6 +74,7 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
         snoozeMinutes = try container.decodeIfPresent(Int.self, forKey: .snoozeMinutes) ?? 9
         steps = try container.decodeIfPresent([RoutineStep].self, forKey: .steps) ?? []
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+        madeAt = try container.decodeIfPresent(Date.self, forKey: .madeAt)
         // An older server sends none of the four. A value this build does
         // not know reads as the default, so a newer server never breaks the list.
         repeatMode = (try? container.decodeIfPresent(RoutineRepeat.self, forKey: .repeatMode)) ?? .weekdays

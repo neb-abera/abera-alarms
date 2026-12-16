@@ -211,9 +211,10 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
     /// after its last save, or after `now` when the save time is not known.
     /// A routine on weekdays every week looks back 8 days for its last ring.
     /// Any other repeat finds its last ring however long ago, a month or a
-    /// year. Neither takes a ring at or before its last save, as abera.tech
-    /// plans none (RoutineRings.cs). Build 335 showed a new alarm as rung
-    /// today at a time before it was made (2026-12-15).
+    /// year, and never one at or before its last save. Neither takes a ring
+    /// at or before the alarm was made: build 335 showed a new alarm as rung
+    /// today at a time before it was made (2026-12-15). A later save keeps
+    /// today's ring and its steps to go.
     public static func around(_ routine: Routine, now: Date, calendar: Calendar) -> (
         current: RoutineCycle?, next: RoutineCycle?
     ) {
@@ -224,12 +225,17 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
             let cycle = make(routine, at: ring, calendar: calendar)
             return ring <= now ? (cycle, nil) : (nil, cycle)
         }
-        let last =
-            schedule.fitsSystemRepeat
-            ? RoutineRing.latestRing(schedule, atOrBefore: now, window: 8 * 86_400, calendar: calendar)
-            : schedule.lastFire(atOrBefore: now, calendar: calendar)
+        let last: Date?
+        if schedule.fitsSystemRepeat {
+            last = RoutineRing.latestRing(schedule, atOrBefore: now, window: 8 * 86_400, calendar: calendar)
+        } else {
+            last = schedule.lastFire(atOrBefore: now, calendar: calendar).flatMap { ring -> Date? in
+                if let saved = routine.updatedAt, ring <= saved { return nil }
+                return ring
+            }
+        }
         let previous = last.flatMap { ring -> Date? in
-            if let saved = routine.updatedAt, ring <= saved { return nil }
+            if let made = routine.madeAt, ring <= made { return nil }
             return ring
         }
         let next = schedule.nextFire(after: now, calendar: calendar)
