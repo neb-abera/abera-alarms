@@ -121,8 +121,13 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(leave.label.contains("40 min drive from here"), leave.label)
         // The all-day Holiday is listed and raises no flag. It sits at the
         // top of the day, so its row is built only once the list is back there.
+        // Swipe toward the top only: scrollTo goes down first, and 8 wasted
+        // swipes cost over a minute on the Xcode 27 runner.
         let holiday = any(app, "day-event-holiday")
-        XCTAssertTrue(revealRow(holiday, in: app), app.debugDescription)
+        for _ in 0..<8 where !(holiday.exists && holiday.isHittable) {
+            app.collectionViews.firstMatch.swipeDown()
+        }
+        XCTAssertTrue(holiday.exists, app.debugDescription)
         XCTAssertFalse(any(app, "conflict-event-holiday").exists)
     }
 
