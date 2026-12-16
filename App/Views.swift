@@ -95,6 +95,11 @@ struct AlarmsView: View {
     @State private var confirmingUnpair = false
     @State private var addingEvent = false
     @State private var editingRules = false
+    /// The event open in Edit Event. The tab holds the sheet. Held by the
+    /// row, it closed the Rings picker and the unit menus as they opened on
+    /// an alarm whose row redraws its countdown every second (build 335,
+    /// 2026-12-15).
+    @State private var editingEvent: PlannedAlert?
     var onScreen = true
 
     var body: some View {
@@ -121,7 +126,7 @@ struct AlarmsView: View {
                 ForEach(model.days, id: \.day) { group in
                     Section(DayHeading.text(for: group.day)) {
                         ForEach(group.alerts) { alert in
-                            EventRow(model: model, alert: alert, ticking: onScreen)
+                            EventRow(model: model, alert: alert, ticking: onScreen) { editingEvent = $0 }
                         }
                     }
                 }
@@ -131,6 +136,7 @@ struct AlarmsView: View {
                 }
             }
             .navigationTitle("Calendar")
+            .sheet(item: $editingEvent) { EventEditor(model: model, alert: $0) }
             .refreshable { await model.sync() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -185,7 +191,8 @@ struct EventRow: View {
     @Bindable var model: AppModel
     let alert: PlannedAlert
     var ticking = true
-    @State private var editing = false
+    /// Opens Edit Event for this event. The tab holds the sheet.
+    var edit: (PlannedAlert) -> Void = { _ in }
     @State private var confirmingDelete = false
 
     var body: some View {
@@ -216,14 +223,11 @@ struct EventRow: View {
             .accessibilityHint(alert.isPending ? "" : "Opens the event to edit or delete it")
             .contentShape(Rectangle())
             // A new event can be changed once abera.tech has given it its key.
-            .onTapGesture { if !alert.isPending { editing = true } }
+            .onTapGesture { if !alert.isPending { edit(alert) } }
             Spacer()
             if !alert.isPending {
                 TypeMenu(model: model, alert: alert)
             }
-        }
-        .sheet(isPresented: $editing) {
-            EventEditor(model: model, alert: alert)
         }
         .confirmationDialog(
             "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
@@ -357,32 +361,61 @@ struct SpanField: View {
     @Binding var span: TimeSpan
     let id: String
 
+    /// The title, the number, and the unit on one line, then the title
+    /// above the number and unit, then each on its own line. The unit's
+    /// word never breaks: build 335 showed "min-utes" at Accessibility XXXL
+    /// and clipped "Delay by" at the top of its row (2026-12-15).
     var body: some View {
-        LabeledContent(title) {
+        ViewThatFits(in: .horizontal) {
             HStack {
-                // Zero shows as an empty field with a grey 0, so a typed
-                // number replaces it rather than landing beside it.
-                TextField(
-                    title,
-                    text: Binding(
-                        get: { span.amount == 0 ? "" : String(span.amount) },
-                        set: { span.amount = TimeSpan.amount(typed: $0) }),
-                    prompt: Text("0")
-                )
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 80)
-                .accessibilityIdentifier("\(id)-amount")
-                Picker(title, selection: $span.unit) {
-                    ForEach(TimeSpan.Unit.allCases, id: \.self) { unit in
-                        Text(unit.name(span.amount)).tag(unit)
-                    }
+                Text(title).lineLimit(1).fixedSize()
+                Spacer()
+                amount
+                unit
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                HStack {
+                    amount
+                    unit
+                    Spacer(minLength: 0)
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("\(id)-unit")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                amount
+                unit
             }
         }
+    }
+
+    private var amount: some View {
+        // Zero shows as an empty field with a grey 0, so a typed number
+        // replaces it rather than landing beside it.
+        TextField(
+            title,
+            text: Binding(
+                get: { span.amount == 0 ? "" : String(span.amount) },
+                set: { span.amount = TimeSpan.amount(typed: $0) }),
+            prompt: Text("0")
+        )
+        .keyboardType(.numberPad)
+        .multilineTextAlignment(.trailing)
+        .frame(minWidth: 44, maxWidth: 80)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityIdentifier("\(id)-amount")
+    }
+
+    private var unit: some View {
+        Picker(title, selection: $span.unit) {
+            ForEach(TimeSpan.Unit.allCases, id: \.self) { unit in
+                Text(unit.name(span.amount)).tag(unit)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .fixedSize()
+        .accessibilityIdentifier("\(id)-unit")
     }
 }
 
@@ -1085,40 +1118,30 @@ struct TimerPanel: View {
             if model.timerEndsAt != nil {
                 RunningTimer(model: model, ticking: ticking, row: "countdown-row", cancel: "countdown-cancel")
             } else {
-                HStack(spacing: 12) {
-                    TextField(
-                        "Length",
-                        text: Binding(
-                            get: { length.amount == 0 ? "" : String(length.amount) },
-                            set: { length.amount = TimeSpan.amount(typed: $0) }),
-                        prompt: Text("0")
-                    )
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 72)
-                    .focused(typing)
-                    .accessibilityIdentifier("countdown-amount")
-                    Picker("Unit", selection: $length.unit) {
-                        ForEach(TimerLength.Unit.allCases, id: \.self) { unit in
-                            Text(unit.name(length.amount)).tag(unit)
+                // One line, then Start timer below the length, then each on
+                // its own line. At Accessibility XXXL build 335 set
+                // "minutes" one letter to a line and read "S…" for Start
+                // timer (2026-12-15).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        amountField
+                        unitPicker
+                        Spacer()
+                        startButton
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
+                            amountField
+                            unitPicker
+                            Spacer(minLength: 0)
                         }
+                        startButton
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .accessibilityIdentifier("countdown-unit")
-                    Spacer()
-                    Button {
-                        typing.wrappedValue = false
-                        Task { _ = await model.startTimer(length, label: "") }
-                    } label: {
-                        Text("Start timer")
-                            .font(.headline)
-                            .frame(minHeight: 32)
+                    VStack(alignment: .leading, spacing: 8) {
+                        amountField
+                        unitPicker
+                        startButton
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!length.problems.isEmpty)
-                    .accessibilityIdentifier("countdown-start")
                 }
             }
             ForEach(length.problems, id: \.self) { problem in
@@ -1132,5 +1155,49 @@ struct TimerPanel: View {
             }
         }
         .padding(.horizontal)
+    }
+
+    private var amountField: some View {
+        TextField(
+            "Length",
+            text: Binding(
+                get: { length.amount == 0 ? "" : String(length.amount) },
+                set: { length.amount = TimeSpan.amount(typed: $0) }),
+            prompt: Text("0")
+        )
+        .keyboardType(.numberPad)
+        .multilineTextAlignment(.trailing)
+        .textFieldStyle(.roundedBorder)
+        .frame(width: 72)
+        .focused(typing)
+        .accessibilityIdentifier("countdown-amount")
+    }
+
+    private var unitPicker: some View {
+        Picker("Unit", selection: $length.unit) {
+            ForEach(TimerLength.Unit.allCases, id: \.self) { unit in
+                Text(unit.name(length.amount)).tag(unit)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .fixedSize()
+        .accessibilityIdentifier("countdown-unit")
+    }
+
+    private var startButton: some View {
+        Button {
+            typing.wrappedValue = false
+            Task { _ = await model.startTimer(length, label: "") }
+        } label: {
+            Text("Start timer")
+                .font(.headline)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!length.problems.isEmpty)
+        .accessibilityIdentifier("countdown-start")
     }
 }

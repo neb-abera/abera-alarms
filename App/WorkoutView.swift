@@ -13,128 +13,32 @@ struct WorkoutView: View {
     var onScreen = true
     @AppStorage(IntentLog.key) private var lockScreenLog = ""
     @FocusState private var typingLength: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var workout: Workout { timer.workout }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                VStack(spacing: 12) {
-                    TimerPanel(model: model, ticking: onScreen, typing: $typingLength)
-                    Divider().padding(.horizontal)
-                    Text("Set \(workout.set)")
-                        .font(.title2.weight(.semibold))
-                        .accessibilityIdentifier("workout-set")
-                    // Four ticks a second while it runs on screen, so the
-                    // seconds turn over on time. Otherwise it waits a day.
-                    TimelineView(.periodic(from: .now, by: onScreen && workout.running ? 0.25 : 86_400)) { context in
-                        VStack(spacing: 4) {
-                            Text(Workout.clock(workout.elapsed(at: context.date)))
-                                .font(.system(size: 80, weight: .light).monospacedDigit())
-                                .accessibilityIdentifier("workout-clock")
-                            if !workout.sets.isEmpty {
-                                Text("Total \(Workout.clock(workout.total(at: context.date)))")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityIdentifier("workout-total")
-                            }
-                        }
+            Group {
+                // At the accessibility sizes the panel fills the screen and
+                // more, and the list below it was a sliver a few points tall
+                // (build 335, 2026-12-15). There the panel is the list's first
+                // row, so one scroll reaches everything.
+                if textSize.isAccessibilitySize {
+                    List {
+                        Section { panel }
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                        sections
                     }
-                    HStack(spacing: 16) {
-                        Button {
-                            timer.startOrPause()
-                        } label: {
-                            Text(workout.running ? "Pause" : workout.started ? "Resume" : "Start")
-                                .font(.title3.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 52)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(workout.running ? .orange : .green)
-                        .accessibilityIdentifier("workout-start")
-                        Button {
-                            timer.nextSet()
-                        } label: {
-                            Text("Next set")
-                                .font(.title3.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 52)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!workout.started)
-                        .accessibilityIdentifier("workout-next-set")
-                    }
-                    .padding(.horizontal)
-                    Button(role: .destructive) {
-                        timer.stop()
-                    } label: {
-                        Text("Stop")
-                            .font(.title3.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(!workout.started)
-                    .padding(.horizontal)
-                    .accessibilityIdentifier("workout-stop")
-                    if let last = lockScreenLog.split(separator: "\n").first {
-                        Text("Last Lock Screen press: \(last)")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("lock-screen-last")
-                    }
-                    if let problem = timer.problem {
-                        Text(problem)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                            .accessibilityIdentifier("workout-problem")
-                    }
-                    Divider().padding(.horizontal)
-                    RestPanel(onScreen: onScreen)
-                }
-                .padding(.vertical)
-                List {
-                    // First, so the newest set shows without a scroll in
-                    // the room the panel above leaves the list.
-                    if !workout.sets.isEmpty {
-                        Section("Sets done") {
-                            ForEach(Array(workout.sets.enumerated()).reversed(), id: \.offset) { index, time in
-                                LabeledContent("Set \(index + 1)", value: Workout.clock(time))
-                                    .monospacedDigit()
-                                    .accessibilityIdentifier("workout-done-\(index + 1)")
-                            }
-                        }
-                    }
-                    Section {
-                        Picker("Say the time every", selection: $timer.interval) {
-                            ForEach(Workout.intervals, id: \.self) { seconds in
-                                Text(Workout.intervalText(seconds)).tag(seconds)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .accessibilityIdentifier("workout-interval")
-                    } footer: {
-                        Text(
-                            workout.interval == 0
-                                ? "The timer is silent."
-                                : "A voice says the time on the clock, over music and with the phone locked. Next set says the set's number. Stop ends the set and the voice."
-                        )
-                    }
-                    Section {
-                        if lockScreenLog.isEmpty {
-                            Text("No Lock Screen button has reached the app yet.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text(lockScreenLog)
-                                .monospacedDigit()
-                                .accessibilityIdentifier("lock-screen-log-entries")
-                        }
-                    } header: {
-                        Text("Lock Screen buttons")
-                    } footer: {
-                        Text("Each press of a Lock Screen button that reaches the app, newest first.")
+                    .scrollContentBackground(.hidden)
+                } else {
+                    VStack(spacing: 0) {
+                        panel
+                        List { sections }
+                            .scrollContentBackground(.hidden)
                     }
                 }
-                .scrollContentBackground(.hidden)
             }
             // Pinned to the top. With the keyboard up the tab is shorter
             // than its content, and a centered stack put the timer's
@@ -143,29 +47,169 @@ struct WorkoutView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Timer")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // The two reset buttons leave the title 30 pt, and it read
-                // "Ti...". The tab bar names the page. The title stays for
-                // VoiceOver and the bar shows nothing in its place.
-                ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
-                }
-                // Two buttons, one tap each, no confirmation (Neb, 2026-11-04).
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Reset Everything") { Task { await timer.resetEverything() } }
-                        .accessibilityIdentifier("workout-reset-everything")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Reset Session") { timer.resetSession() }
-                        .disabled(!workout.started && workout.sets.isEmpty)
-                        .accessibilityIdentifier("workout-reset-session")
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { typingLength = false }
-                        .accessibilityIdentifier("countdown-keyboard-done")
+            .toolbar { toolbar }
+        }
+    }
+
+    private var panel: some View {
+        VStack(spacing: 12) {
+            TimerPanel(model: model, ticking: onScreen, typing: $typingLength)
+            Divider().padding(.horizontal)
+            Text("Set \(workout.set)")
+                .font(.title2.weight(.semibold))
+                .accessibilityIdentifier("workout-set")
+            // Four ticks a second while it runs on screen, so the
+            // seconds turn over on time. Otherwise it waits a day.
+            TimelineView(.periodic(from: .now, by: onScreen && workout.running ? 0.25 : 86_400)) { context in
+                VStack(spacing: 4) {
+                    Text(Workout.clock(workout.elapsed(at: context.date)))
+                        .font(.system(size: 80, weight: .light).monospacedDigit())
+                        .accessibilityIdentifier("workout-clock")
+                    if !workout.sets.isEmpty {
+                        Text("Total \(Workout.clock(workout.total(at: context.date)))")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("workout-total")
+                    }
                 }
             }
+            // Side by side when both words fit, else one above the
+            // other. At Accessibility XXXL "Next set" read "Nex…"
+            // (2026-12-15).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    startButton(whole: true)
+                    nextSetButton(whole: true)
+                }
+                VStack(spacing: 12) {
+                    startButton(whole: false)
+                    nextSetButton(whole: false)
+                }
+            }
+            .padding(.horizontal)
+            Button(role: .destructive) {
+                timer.stop()
+            } label: {
+                Text("Stop")
+                    .font(.title3.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!workout.started)
+            .padding(.horizontal)
+            .accessibilityIdentifier("workout-stop")
+            if let last = lockScreenLog.split(separator: "\n").first {
+                Text("Last Lock Screen press: \(last)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("lock-screen-last")
+            }
+            if let problem = timer.problem {
+                Text(problem)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                    .accessibilityIdentifier("workout-problem")
+            }
+            Divider().padding(.horizontal)
+            RestPanel(onScreen: onScreen)
+        }
+        .padding(.vertical)
+    }
+
+    private func startButton(whole: Bool) -> some View {
+        Button {
+            timer.startOrPause()
+        } label: {
+            Text(workout.running ? "Pause" : workout.started ? "Resume" : "Start")
+                .font(.title3.weight(.semibold))
+                .wholeWords(whole)
+                .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(.bordered)
+        .tint(workout.running ? .orange : .green)
+        .accessibilityIdentifier("workout-start")
+    }
+
+    private func nextSetButton(whole: Bool) -> some View {
+        Button {
+            timer.nextSet()
+        } label: {
+            Text("Next set")
+                .font(.title3.weight(.semibold))
+                .wholeWords(whole)
+                .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!workout.started)
+        .accessibilityIdentifier("workout-next-set")
+    }
+
+    @ViewBuilder private var sections: some View {
+        // First, so the newest set shows without a scroll in
+        // the room the panel above leaves the list.
+        if !workout.sets.isEmpty {
+            Section("Sets done") {
+                ForEach(Array(workout.sets.enumerated()).reversed(), id: \.offset) { index, time in
+                    LabeledContent("Set \(index + 1)", value: Workout.clock(time))
+                        .monospacedDigit()
+                        .accessibilityIdentifier("workout-done-\(index + 1)")
+                }
+            }
+        }
+        Section {
+            Picker("Say the time every", selection: $timer.interval) {
+                ForEach(Workout.intervals, id: \.self) { seconds in
+                    Text(Workout.intervalText(seconds)).tag(seconds)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("workout-interval")
+        } footer: {
+            Text(
+                workout.interval == 0
+                    ? "The timer is silent."
+                    : "A voice says the time on the clock, over music and with the phone locked. Next set says the set's number. Stop ends the set and the voice."
+            )
+        }
+        Section {
+            if lockScreenLog.isEmpty {
+                Text("No Lock Screen button has reached the app yet.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(lockScreenLog)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("lock-screen-log-entries")
+            }
+        } header: {
+            Text("Lock Screen buttons")
+        } footer: {
+            Text("Each press of a Lock Screen button that reaches the app, newest first.")
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        // The two reset buttons leave the title 30 pt, and it read
+        // "Ti...". The tab bar names the page. The title stays for
+        // VoiceOver and the bar shows nothing in its place.
+        ToolbarItem(placement: .principal) {
+            Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+        }
+        // Two buttons, one tap each, no confirmation (Neb, 2026-11-04).
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Reset Everything") { Task { await timer.resetEverything() } }
+                .accessibilityIdentifier("workout-reset-everything")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Reset Session") { timer.resetSession() }
+                .disabled(!workout.started && workout.sets.isEmpty)
+                .accessibilityIdentifier("workout-reset-session")
+        }
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button("Done") { typingLength = false }
+                .accessibilityIdentifier("countdown-keyboard-done")
         }
     }
 }

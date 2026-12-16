@@ -130,20 +130,38 @@ struct DateField: View {
             set: { text = CivilDate($0, in: Self.utc).iso })
     }
 
+    /// On one line, or the title, the field, and the calendar each on its
+    /// own line. At Accessibility XXXL the title and the field were
+    /// squeezed to nothing beside the calendar (2026-12-15).
     var body: some View {
-        HStack {
-            Text(title)
-            TextField("YYYY-MM-DD", text: $text)
-                .keyboardType(.numbersAndPunctuation)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .multilineTextAlignment(.trailing)
-                .accessibilityIdentifier(id)
-            DatePicker(title, selection: picked, displayedComponents: .date)
-                .labelsHidden()
-                .environment(\.timeZone, Self.utc)
-                .accessibilityIdentifier("\(id)-picker")
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(title).lineLimit(1).fixedSize()
+                field.fixedSize()
+                picker.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                field
+                picker
+            }
         }
+    }
+
+    private var field: some View {
+        TextField("YYYY-MM-DD", text: $text)
+            .keyboardType(.numbersAndPunctuation)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .multilineTextAlignment(.trailing)
+            .accessibilityIdentifier(id)
+    }
+
+    private var picker: some View {
+        DatePicker(title, selection: picked, displayedComponents: .date)
+            .labelsHidden()
+            .environment(\.timeZone, Self.utc)
+            .accessibilityIdentifier("\(id)-picker")
     }
 }
 
@@ -154,14 +172,24 @@ struct NumberField: View {
     let id: String
 
     var body: some View {
-        HStack {
-            Text(title)
-            TextField("0", text: $text)
-                .keyboardType(.numbersAndPunctuation)
-                .autocorrectionDisabled()
-                .multilineTextAlignment(.trailing)
-                .accessibilityIdentifier(id)
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(title).lineLimit(1).fixedSize()
+                field.frame(minWidth: 80)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                field
+            }
         }
+    }
+
+    private var field: some View {
+        TextField("0", text: $text)
+            .keyboardType(.numbersAndPunctuation)
+            .autocorrectionDisabled()
+            .multilineTextAlignment(.trailing)
+            .accessibilityIdentifier(id)
     }
 }
 

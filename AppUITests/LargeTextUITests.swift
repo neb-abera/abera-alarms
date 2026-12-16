@@ -72,7 +72,8 @@ final class LargeTextUITests: AlarmsUITestCase {
     private func scroll(to element: XCUIElement, in app: XCUIApplication, up: Bool = true) {
         for _ in 0..<10 {
             if element.exists && element.isHittable { return }
-            let view = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
+            let view =
+                app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
             if up { view.swipeUp(velocity: .slow) } else { view.swipeDown(velocity: .slow) }
         }
     }
@@ -94,7 +95,8 @@ final class LargeTextUITests: AlarmsUITestCase {
         // list under the panel was a sliver a few points tall.
         let interval = app.buttons["workout-interval"].firstMatch
         scroll(to: interval, in: app)
-        XCTAssertTrue(interval.exists && interval.isHittable, "Say the time every is out of reach\n\(app.debugDescription)")
+        XCTAssertTrue(
+            interval.exists && interval.isHittable, "Say the time every is out of reach\n\(app.debugDescription)")
     }
 
     func testTheDatesTabFitsAtTheLargestText() {
@@ -151,7 +153,8 @@ final class LargeTextUITests: AlarmsUITestCase {
                 showsWhole(button, text, .body, size: category, in: app)
                 if category == .large {
                     XCTAssertLessThan(
-                        button.frame.height, font(.body, .large).lineHeight * 1.6, "\(text) wrapped at the default size")
+                        button.frame.height, font(.body, .large).lineHeight * 1.6, "\(text) wrapped at the default size"
+                    )
                 }
             }
             app.terminate()

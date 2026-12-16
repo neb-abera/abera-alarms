@@ -28,10 +28,17 @@ struct StepsEditorSection: View {
                     EveryDaysField(step: $step, id: "step-every-\(index(of: step))")
                     // Each in view and one tap: delete (Neb, 2026-12-02), and
                     // move a place up or down (Neb, 2026-12-03). Side by side,
-                    // or one per line when the text is large.
+                    // then the moves on one line and Delete below, then one
+                    // per line. A word never breaks: build 335 wrapped them at
+                    // the default size and showed "M / ove / Up" at
+                    // Accessibility XXXL (2026-12-15).
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 16) { stepButtons(step) }
-                        VStack(alignment: .leading, spacing: 8) { stepButtons(step) }
+                        HStack(spacing: 16) { stepButtons(step, whole: true) }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 16) { moveButtons(step, whole: true) }
+                            deleteButton(step, whole: true)
+                        }
+                        VStack(alignment: .leading, spacing: 8) { stepButtons(step, whole: false) }
                     }
                     .buttonStyle(.borderless)
                 }
@@ -80,20 +87,34 @@ struct StepsEditorSection: View {
         }
     }
 
+    /// The three buttons. `whole` keeps each on one line at its own width,
+    /// so a layout that cannot hold them gives way to the next one.
     @ViewBuilder
-    private func stepButtons(_ step: EditableStep) -> some View {
+    private func stepButtons(_ step: EditableStep, whole: Bool) -> some View {
+        moveButtons(step, whole: whole)
+        deleteButton(step, whole: whole)
+    }
+
+    @ViewBuilder
+    private func moveButtons(_ step: EditableStep, whole: Bool) -> some View {
         let at = index(of: step)
         Button("Move Up", systemImage: "arrow.up") { move(step, .up) }
+            .wholeWords(whole)
             .disabled(!StepOrder.canMove(at: at, .up, count: steps.count))
             .accessibilityIdentifier("move-step-up-\(at)")
         Button("Move Down", systemImage: "arrow.down") { move(step, .down) }
+            .wholeWords(whole)
             .disabled(!StepOrder.canMove(at: at, .down, count: steps.count))
             .accessibilityIdentifier("move-step-down-\(at)")
+    }
+
+    private func deleteButton(_ step: EditableStep, whole: Bool) -> some View {
         Button("Delete Step", systemImage: "trash", role: .destructive) {
             let id = step.id
             steps.removeAll { $0.id == id }
         }
-        .accessibilityIdentifier("delete-step-\(at)")
+        .wholeWords(whole)
+        .accessibilityIdentifier("delete-step-\(index(of: step))")
     }
 
     private func move(_ step: EditableStep, _ direction: StepOrder.Direction) {
@@ -198,23 +219,32 @@ struct RingControlRow: View {
             // (2026-11-21), where the text is larger than the simulator's.
             // Delay takes its own line when three buttons do not fit. At
             // Neb's text size Delay ran past the screen's edge (2026-11-23).
+            // The time shows whole: beside the buttons only when it fits on
+            // one line there, else above them on as many lines as it takes.
+            // At Accessibility XXXL it read "Wed, Dec 16…" and Skip ran past
+            // the edge (2026-12-15), so the last layout stacks every button.
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    time(cycle)
+                    time(cycle, whole: true)
                     Spacer()
                     markButtons(cycle)
                     delayButton(cycle)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    time(cycle)
+                    time(cycle, whole: false)
                     HStack {
                         markButtons(cycle)
                         delayButton(cycle)
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    time(cycle)
+                    time(cycle, whole: false)
                     HStack { markButtons(cycle) }
+                    delayButton(cycle)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    time(cycle, whole: false)
+                    markButtons(cycle)
                     delayButton(cycle)
                 }
             }
@@ -246,17 +276,19 @@ struct RingControlRow: View {
 }
 
 extension RingControlRow {
-    fileprivate func time(_ cycle: RoutineCycle) -> some View {
+    /// `whole` holds each line at its full width on one line. Otherwise the
+    /// words wrap and every one shows.
+    fileprivate func time(_ cycle: RoutineCycle, whole: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(StepText.when(cycle.at))
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .wholeWords(whole)
             if let minutes = cycle.delay(in: routine) {
                 Text("Delayed \(RoutineDelay.words(minutes))")
                     .font(.caption)
                     .foregroundStyle(.blue)
-                    .lineLimit(1)
+                    .wholeWords(whole)
             }
         }
         .accessibilityElement(children: .combine)
@@ -1281,5 +1313,19 @@ struct MakeStepSheet: View {
         }
         .accessibilityAddTraits(mode == value ? .isSelected : [])
         .accessibilityIdentifier(id)
+    }
+}
+
+extension View {
+    /// `whole` keeps a control on one line at its own width, for a layout
+    /// in a `ViewThatFits` that gives way when it does not fit. Otherwise
+    /// its words wrap onto as many lines as they need, each word whole.
+    @ViewBuilder
+    func wholeWords(_ whole: Bool) -> some View {
+        if whole {
+            self.lineLimit(1).fixedSize()
+        } else {
+            self.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
