@@ -184,8 +184,8 @@ final class LargeTextUITests: AlarmsUITestCase {
             XCTAssertLessThanOrEqual(day.maxX, next.minX + 0.5, "two days overlap")
         }
         XCTAssertLessThanOrEqual(frames.last?.maxX ?? 0, screen, "Sunday runs off the screen")
-        // No letter's ink spills past its circle into the gap beside it. In
-        // build 335 the letters were drawn past 36 pt circles.
+        // No letter is cut by its circle: no letter ink in the outer point of
+        // each side. In build 335 the letters were cut at 36 pt circles.
         // Drawn into 8-bit RGBA first: the simulator's screenshot can be 16
         // bits a channel, which a byte read takes for noise.
         guard let shot = XCUIScreen.main.screenshot().image.cgImage else { return XCTFail("no screenshot") }
@@ -201,18 +201,21 @@ final class LargeTextUITests: AlarmsUITestCase {
         let scale = CGFloat(width) / screen
         let perRow = width * 4
         let perPixel = 4
-        for (index, (day, next)) in zip(frames, frames.dropFirst()).enumerated() {
+        for (index, day) in frames.enumerated() {
             var ink = 0
-            let left = Int((day.maxX + 0.5) * scale)
-            let right = Int((next.minX - 0.5) * scale)
-            guard right > left else { continue }
+            let edges = [
+                Int(day.minX * scale)..<Int((day.minX + 1.5) * scale),
+                Int((day.maxX - 1.5) * scale)..<Int(day.maxX * scale),
+            ]
             for y in Int(day.minY * scale)..<Int(day.maxY * scale) {
-                for x in left..<right {
-                    let at = y * perRow + x * perPixel
-                    if Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < 240 { ink += 1 }
+                for columns in edges {
+                    for x in columns where x >= 0 && x < width && y >= 0 && y < height {
+                        let at = y * perRow + x * perPixel
+                        if Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < 240 { ink += 1 }
+                    }
                 }
             }
-            XCTAssertLessThan(ink, 4, "day \(index + 1)'s letter spills past its circle (\(ink) dark pixels)")
+            XCTAssertLessThan(ink, 4, "day \(index + 1)'s letter is cut by its circle (\(ink) dark pixels at its edge)")
         }
     }
 
