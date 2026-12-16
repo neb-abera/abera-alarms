@@ -27,7 +27,7 @@ final class LockScreenUITests: AlarmsUITestCase {
         executionTimeAllowance = 300
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-demo-lock-screen", "-reset-lock-screen"]
-        app.launch()
+        start(app, in: self)
         app.launchArguments = ["-demo", "-demo-lock-screen"]
         open("Timer", in: app)
         let set = app.descendants(matching: .any)["workout-set"].firstMatch
