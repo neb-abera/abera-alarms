@@ -586,7 +586,7 @@ final class StepsUITests: AlarmsUITestCase {
     /// its steps. In build 335 the swipe took an alarm and its step with no
     /// way back (2026-12-15).
     func testUndoBringsBackADeletedAlarmWithItsSteps() {
-        let app = launch(tab: nil)
+        let app = launch("-demo-steps", tab: nil)
         let morning = routine(app, "Morning")
         XCTAssertTrue(morning.waitForExistence(timeout: 10), app.debugDescription)
         openSteps(app, "Morning")
