@@ -36,7 +36,7 @@
     /// `-demo-clear-alarms` stops and cancels every alarm the app holds in
     /// AlarmKit, so a test that rang real alarms leaves none ringing for the
     /// tests after it.
-    /// `-demo-day` adds Get ready 20 minutes after launch with Shower 10
+    /// `-demo-day` makes Get ready, 20 minutes after launch, the only routine, with Shower 10
     /// minutes after it and Dress 15 after that, Team sync from 30 to 40
     /// minutes after launch, so Shower rings in it, Office visit at 1 Main St
     /// from 90 to 150 minutes, 40 minutes away, so Dress ends 5 minutes too
@@ -61,7 +61,10 @@
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
             if arguments.contains("-demo-day") {
-                initial.routines.append(getReady(now: Date()))
+                // Get ready is the day's only routine, so its rows sit at the
+                // top of the list whatever the hour. Wake at 05:30 came first
+                // after 05:30 and pushed them below the fold.
+                initial.routines = [getReady(now: Date())]
                 // Office visit is the day's first event with a place.
                 initial.alerts = initial.alerts.map { alert in
                     var alert = alert
