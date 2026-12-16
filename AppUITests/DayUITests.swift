@@ -119,8 +119,10 @@ final class DayUITests: AlarmsUITestCase {
         scrollTo(leave, in: app)
         XCTAssertTrue(leave.label.contains("Leave by"), leave.label)
         XCTAssertTrue(leave.label.contains("40 min drive from here"), leave.label)
-        // The all-day Holiday is listed and raises no flag.
-        XCTAssertTrue(any(app, "day-event-holiday").exists)
+        // The all-day Holiday is listed and raises no flag. It sits at the
+        // top of the day, so its row is built only once the list is back there.
+        let holiday = any(app, "day-event-holiday")
+        XCTAssertTrue(revealRow(holiday, in: app), app.debugDescription)
         XCTAssertFalse(any(app, "conflict-event-holiday").exists)
     }
 
