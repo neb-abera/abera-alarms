@@ -64,7 +64,7 @@ final class DayUITests: AlarmsUITestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-reset-steps-open"]
-        app.launch()
+        start(app, in: self)
         let day = app.tabBars.buttons["Day"]
         XCTAssertTrue(day.waitForExistence(timeout: 15))
         XCTAssertTrue(day.isSelected)

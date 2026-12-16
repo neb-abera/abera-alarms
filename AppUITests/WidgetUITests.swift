@@ -21,7 +21,7 @@ final class WidgetUITests: XCTestCase {
     private func launchDemo() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
-        app.launch()
+        start(app, in: self)
         // The Calendar tab is up once the demo's first sync is done, and the
         // snapshot is written at its end.
         let calendar = app.tabBars.buttons["Calendar"]
