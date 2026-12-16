@@ -54,6 +54,7 @@ targets:
           - UIInterfaceOrientationPortrait
         NSAlarmKitUsageDescription: Rings the alarms you set on abera.tech/alerts, with or without a connection.
         NSCameraUsageDescription: Takes a photo when you check off a step, to show later what you did.
+        NSLocationWhenInUseUsageDescription: Works out when to leave for the first event of the day. The location goes to Apple's Maps only.
         UIBackgroundModes:
           # audio: the workout timer speaks with the phone locked.
           - audio
