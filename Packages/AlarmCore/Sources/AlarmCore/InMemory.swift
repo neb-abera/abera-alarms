@@ -360,6 +360,11 @@ public actor FakeAlertsServer: HTTPTransport {
         return respond(request, 200, stateBody())
     }
 
+    /// When each routine made through this server was made. abera.tech
+    /// keeps CreatedAt and lists no history before it. A routine the test
+    /// or the demo set up has none and lists two weeks.
+    private var createdAt: [UUID: Date] = [:]
+
     /// Two weeks of cycles of the routines with steps, newest first.
     func history() -> RoutineHistory {
         let at = now()
@@ -369,7 +374,7 @@ public actor FakeAlertsServer: HTTPTransport {
             uniquingKeysWith: { first, _ in first })
         var cycles: [RoutineHistory.Cycle] = []
         for routine in state.routines where !routine.steps.isEmpty {
-            var ring = routine.schedule.nextFire(after: from, calendar: calendar)
+            var ring = routine.schedule.nextFire(after: max(from, createdAt[routine.id] ?? from), calendar: calendar)
             while let time = ring, time <= at {
                 let cycle = RoutineCycle.make(routine, at: time, calendar: calendar)
                 cycles.append(
@@ -552,9 +557,11 @@ public actor FakeAlertsServer: HTTPTransport {
             guard state.routines.count < RoutineDraft.maxRoutines else {
                 return respond(request, 409, Data(#"{"detail":"At most 50 routine alarms."}"#.utf8))
             }
+            let id = UUID()
+            createdAt[id] = now()
             state.routines.append(
                 Routine(
-                    id: UUID(), label: draft.sentLabel, hour: draft.hour, minute: draft.minute, days: draft.days,
+                    id: id, label: draft.sentLabel, hour: draft.hour, minute: draft.minute, days: draft.days,
                     enabled: draft.enabled, snoozeMinutes: draft.snoozeMinutes, steps: draft.steps.map(\.sent),
                     updatedAt: now(), repeatMode: draft.repeatMode, every: draft.every, unit: draft.unit,
                     startsOn: draft.startsOn))

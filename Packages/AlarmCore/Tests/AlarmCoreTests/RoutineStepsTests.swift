@@ -450,6 +450,36 @@ import Testing
         #expect(tally.map(\.of) == [13, 14])
     }
 
+    /// An alarm made at 10:00 for 06:00 every day has not rung today.
+    /// abera.tech plans no ring at or before a routine's last save
+    /// (RoutineRings.cs). Build 335 showed a new alarm as rung today, at a
+    /// time before it was made (2026-12-15).
+    @Test func aWeekdayAlarmSavedAfterTodaysTimeHasNotRungToday() throws {
+        var made = wake
+        made.updatedAt = at(10, 0)
+        let around = RoutineCycle.around(made, now: at(10, 5), calendar: calendar)
+        #expect(around.current == nil)
+        #expect(around.next?.at == at(6, 0, day: 20))
+        var older = wake
+        older.updatedAt = at(5, 0)
+        #expect(RoutineCycle.around(older, now: at(10, 5), calendar: calendar).current?.at == at(6, 0))
+    }
+
+    /// History lists no cycle from before the alarm existed, as abera.tech
+    /// does (RoutineCompletions.cs reads the routine's CreatedAt). The demo
+    /// listed 13 days of misses for an alarm made that minute (2026-12-15).
+    @Test func historyListsNothingFromBeforeTheAlarmWasMade() async throws {
+        let rig = rig([], now: at(10, 0))
+        await rig.server.setCalendar(calendar)
+        let draft = RoutineDraft(
+            label: "Stretch", hour: 6, minute: 0, days: [1, 2, 3, 4, 5, 6, 7], steps: [medication])
+        let report = await rig.sync.perform { client throws(APIError) in try await client.createRoutine(draft) }
+        #expect(report.error == nil)
+        rig.clock.advance(minutes: 44.5 * 60)  // to 06:30 on the 21st
+        let history = try await rig.sync.history().get()
+        #expect(history.cycles.map(\.cycle) == ["2026-11-21T06:00", "2026-11-20T06:00"])
+    }
+
     @Test func historyAndPhotosNeedAPairing() async {
         let server = FakeAlertsServer(state: state([]), token: Fixtures.token)
         let sync = AlarmSync(
