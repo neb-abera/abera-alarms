@@ -143,6 +143,10 @@ struct CountdownEditor: View {
     @State private var repeats: CountdownRepeat
     @State private var every: Int
     @State private var deleting: Countdown?
+    /// True while a save waits on abera.tech with the sheet open.
+    @State private var saving = false
+    /// True once a save from this sheet was refused, so its line shows here.
+    @State private var refused = false
 
     init(model: AppModel, countdown: Countdown?) {
         self.model = model
@@ -208,6 +212,11 @@ struct CountdownEditor: View {
                 ForEach(draft.problems, id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }
+                if refused, let error = model.countdownError {
+                    Text(error)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("countdown-sheet-error")
+                }
                 if let countdown {
                     Section {
                         Button("Delete Countdown", role: .destructive) { deleting = countdown }
@@ -223,12 +232,25 @@ struct CountdownEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     // On the list at once. A refusal takes it off and says so.
+                    // With no connection known, the sheet stays open until
+                    // abera.tech answers, so a refusal keeps what was typed.
+                    // Build 335 closed it, then refused, and the countdown
+                    // was lost (2026-12-15).
                     Button("Save") {
                         let (id, draft) = (countdown?.id, draft)
-                        Task { await model.saveCountdown(id: id, draft) }
-                        dismiss()
+                        guard model.report?.error == .offline else {
+                            Task { await model.saveCountdown(id: id, draft) }
+                            dismiss()
+                            return
+                        }
+                        saving = true
+                        Task {
+                            await model.saveCountdown(id: id, draft)
+                            saving = false
+                            if model.countdownError == nil { dismiss() } else { refused = true }
+                        }
                     }
-                    .disabled(!draft.problems.isEmpty)
+                    .disabled(!draft.problems.isEmpty || saving)
                     .accessibilityIdentifier("save-countdown")
                 }
             }

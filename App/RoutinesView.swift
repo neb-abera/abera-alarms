@@ -202,6 +202,11 @@ struct RoutinesView: View {
                 }
             }
             .navigationTitle("Alarms")
+            .safeAreaInset(edge: .bottom) {
+                if let deleted = model.deleted {
+                    UndoDeleteBar(model: model, deleted: deleted)
+                }
+            }
             .refreshable { await model.sync() }
             .toolbar {
                 // Scrolled, the title squeezed between the buttons read "Al..."
@@ -809,6 +814,13 @@ struct DayButtons: View {
     @Binding var days: Set<Int>
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
     private static let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    /// The circle grows with the text up to 44 pt, the most seven circles
+    /// can take in a row on an iPhone. The letter stops growing at
+    /// Accessibility M, where it still fits the circle. At Accessibility
+    /// XXXL the letters ran past 36 pt circles (2026-12-15). VoiceOver
+    /// reads each day's full name.
+    @ScaledMetric(relativeTo: .headline) private var scaledSide: CGFloat = 36
+    private var side: CGFloat { min(scaledSide, 44) }
 
     var body: some View {
         HStack {
@@ -819,7 +831,8 @@ struct DayButtons: View {
                 } label: {
                     Text(Self.letters[day - 1])
                         .font(.headline)
-                        .frame(width: 36, height: 36)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .frame(width: side, height: side)
                         .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: Circle())
                         .foregroundStyle(on ? Color.white : Color.primary)
                 }
@@ -829,6 +842,39 @@ struct DayButtons: View {
                 .accessibilityIdentifier("day-\(day)")
                 if day < 7 { Spacer(minLength: 0) }
             }
+        }
+    }
+}
+
+/// "Deleted Wake" and Undo, above the tab bar for 10 seconds after a
+/// delete. Undo makes the alarm again with its steps.
+struct UndoDeleteBar: View {
+    @Bindable var model: AppModel
+    let deleted: AppModel.Deleted
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(deleted.text)
+                .foregroundStyle(.white)
+                .accessibilityIdentifier("deleted-text")
+            Spacer(minLength: 0)
+            Button {
+                Task { await model.undoDelete() }
+            } label: {
+                Text("Undo").fontWeight(.semibold).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(.borderless)
+            .tint(.yellow)
+            .accessibilityIdentifier("undo-delete")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.black.opacity(0.85), in: Capsule())
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+        .task(id: deleted.at) {
+            try? await Task.sleep(for: .seconds(AppModel.undoSeconds))
+            model.forgetDeleted(deleted)
         }
     }
 }

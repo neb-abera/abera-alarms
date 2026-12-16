@@ -353,13 +353,43 @@ final class AppModel {
     }
 
     func deleteRoutine(_ routine: Routine) async {
+        deleted = Deleted(routines: [routine], at: Date())
         await changeRoutines([.delete(id: routine.id)])
     }
 
     /// Deletes every alarm picked, all off the list on the tap. Each one
     /// works offline like a single delete.
     func deleteRoutines(_ ids: Set<UUID>) async {
-        await changeRoutines(routines.filter { ids.contains($0.id) }.map { .delete(id: $0.id) }, stopOnRefusal: false)
+        let gone = routines.filter { ids.contains($0.id) }
+        deleted = Deleted(routines: gone, at: Date())
+        await changeRoutines(gone.map { .delete(id: $0.id) }, stopOnRefusal: false)
+    }
+
+    /// The alarms the last delete took, with their steps, for Undo. A
+    /// delete is one tap with no dialog (Neb's rule). In build 335 a swipe
+    /// took an alarm and its step with no way back (2026-12-15).
+    struct Deleted: Equatable {
+        var routines: [Routine]
+        var at: Date
+        var text: String {
+            routines.count == 1 ? "Deleted \(routines[0].label)" : "Deleted \(routines.count) alarms"
+        }
+    }
+    private(set) var deleted: Deleted?
+
+    /// How long Undo stays offered.
+    static let undoSeconds = 10
+
+    func forgetDeleted(_ shown: Deleted) {
+        if deleted == shown { deleted = nil }
+    }
+
+    /// Makes the deleted alarms again, each with its steps, its times, and
+    /// its repeat. Works offline like any alarm change.
+    func undoDelete() async {
+        guard let back = deleted else { return }
+        deleted = nil
+        await changeRoutines(back.routines.map { .create(local: UUID(), draft: $0.draft) }, stopOnRefusal: false)
     }
 
     /// The changes one tap makes, all on the list at once, then sent in
