@@ -184,6 +184,27 @@ final class LargeTextUITests: AlarmsUITestCase {
             XCTAssertLessThanOrEqual(day.maxX, next.minX + 0.5, "two days overlap")
         }
         XCTAssertLessThanOrEqual(frames.last?.maxX ?? 0, screen, "Sunday runs off the screen")
+        // No letter's ink spills past its circle into the gap beside it. In
+        // build 335 the letters were drawn past 36 pt circles.
+        guard let image = XCUIScreen.main.screenshot().image.cgImage, let data = image.dataProvider?.data,
+            let bytes = CFDataGetBytePtr(data)
+        else { return XCTFail("no screenshot") }
+        let scale = CGFloat(image.width) / screen
+        let perRow = image.bytesPerRow
+        let perPixel = image.bitsPerPixel / 8
+        for (index, (day, next)) in zip(frames, frames.dropFirst()).enumerated() {
+            var ink = 0
+            let left = Int((day.maxX + 0.5) * scale)
+            let right = Int((next.minX - 0.5) * scale)
+            guard right > left else { continue }
+            for y in Int(day.minY * scale)..<Int(day.maxY * scale) {
+                for x in left..<right {
+                    let at = y * perRow + x * perPixel
+                    if Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < 240 { ink += 1 }
+                }
+            }
+            XCTAssertLessThan(ink, 4, "day \(index + 1)'s letter spills past its circle (\(ink) dark pixels)")
+        }
     }
 
     /// The ring's date shows whole, Done, Skip, and Delay sit inside the
