@@ -48,7 +48,7 @@ final class DayUITests: AlarmsUITestCase {
 
     /// Waits for a row of the day, scrolling to it: the list builds only
     /// the rows near the screen, so a row below the fold does not exist yet.
-    func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+    func revealRow(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         if element.waitForExistence(timeout: 3) && element.isHittable { return true }
         scrollTo(element, in: app)
         return element.exists
@@ -94,7 +94,7 @@ final class DayUITests: AlarmsUITestCase {
         let sync = any(app, "day-event-sync")
         let leave = any(app, "leave-by")
         let office = any(app, "day-event-office")
-        XCTAssertTrue(reveal(ring, in: app), app.debugDescription)
+        XCTAssertTrue(revealRow(ring, in: app), app.debugDescription)
         for element in [shower, sync, dress, leave, office] {
             scrollTo(element, in: app)
             XCTAssertTrue(element.exists, app.debugDescription)
@@ -121,7 +121,7 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Day")
         demoDay(app, launched: launched)
         let flag = conflict(app, containing: "Rings during Team sync")
-        XCTAssertTrue(reveal(flag, in: app), app.debugDescription)
+        XCTAssertTrue(revealRow(flag, in: app), app.debugDescription)
         let meeting = any(app, "conflict-event-sync")
         scrollTo(meeting, in: app)
         XCTAssertTrue(meeting.label.contains("1 alarm rings during it"), meeting.label)
@@ -143,7 +143,7 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Day")
         demoDay(app, launched: launched)
         let skip = starting(app, "fix-skip-routine:")
-        XCTAssertTrue(reveal(skip, in: app), app.debugDescription)
+        XCTAssertTrue(revealRow(skip, in: app), app.debugDescription)
         skip.tap()
         XCTAssertTrue(waitForGone(conflict(app, containing: "Rings during")), app.debugDescription)
         let mark = any(app, "day-ring-mark-Get ready")
@@ -156,7 +156,7 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Day")
         demoDay(app, launched: launched)
         let late = starting(app, "conflict-routine:")
-        XCTAssertTrue(reveal(late, in: app), app.debugDescription)
+        XCTAssertTrue(revealRow(late, in: app), app.debugDescription)
         let earlier = starting(app, "fix-earlier-")
         scrollTo(earlier, in: app)
         XCTAssertTrue(earlier.exists, app.debugDescription)
@@ -174,14 +174,14 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Day")
         demoDay(app, launched: launched)
         let check = starting(app, "day-check-Shower-")
-        XCTAssertTrue(reveal(check, in: app), app.debugDescription)
+        XCTAssertTrue(revealRow(check, in: app), app.debugDescription)
         check.tap()
         XCTAssertTrue(waitFor(check, labelContaining: "Undo Shower"))
         let done = app.buttons["day-ring-done-Get ready"]
         scrollTo(done, in: app)
         done.tap()
         let mark = any(app, "day-ring-mark-Get ready")
-        XCTAssertTrue(reveal(mark, in: app), app.debugDescription)
+        XCTAssertTrue(revealRow(mark, in: app), app.debugDescription)
         XCTAssertTrue(waitFor(mark, labelContaining: "Done"), app.debugDescription)
         open("Alarms", in: app)
         XCTAssertTrue(waitFor(any(app, "ring-mark-Get ready"), labelContaining: "Done"), app.debugDescription)
@@ -364,7 +364,7 @@ final class DayUITests: AlarmsUITestCase {
         let launched = Date()
         let app = launch("-demo-day", "-UIPreferredContentSizeCategoryName", size, tab: "Day")
         demoDay(app, launched: launched)
-        XCTAssertTrue(reveal(starting(app, "day-ring-Get ready-"), in: app), app.debugDescription)
+        XCTAssertTrue(revealRow(starting(app, "day-ring-Get ready-"), in: app), app.debugDescription)
         let width = app.windows.firstMatch.frame.width
         let height = app.windows.firstMatch.frame.height
         let list = app.collectionViews.firstMatch
