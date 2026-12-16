@@ -98,22 +98,29 @@ struct StepsEditorSection: View {
     @ViewBuilder
     private func moveButtons(_ step: EditableStep, whole: Bool) -> some View {
         let at = index(of: step)
-        Button("Move Up", systemImage: "arrow.up") { move(step, .up) }
-            .wholeWords(whole)
-            .disabled(!StepOrder.canMove(at: at, .up, count: steps.count))
-            .accessibilityIdentifier("move-step-up-\(at)")
-        Button("Move Down", systemImage: "arrow.down") { move(step, .down) }
-            .wholeWords(whole)
-            .disabled(!StepOrder.canMove(at: at, .down, count: steps.count))
-            .accessibilityIdentifier("move-step-down-\(at)")
+        Button {
+            move(step, .up)
+        } label: {
+            StepButtonLabel(text: "Move Up", symbol: "arrow.up", whole: whole)
+        }
+        .disabled(!StepOrder.canMove(at: at, .up, count: steps.count))
+        .accessibilityIdentifier("move-step-up-\(at)")
+        Button {
+            move(step, .down)
+        } label: {
+            StepButtonLabel(text: "Move Down", symbol: "arrow.down", whole: whole)
+        }
+        .disabled(!StepOrder.canMove(at: at, .down, count: steps.count))
+        .accessibilityIdentifier("move-step-down-\(at)")
     }
 
     private func deleteButton(_ step: EditableStep, whole: Bool) -> some View {
-        Button("Delete Step", systemImage: "trash", role: .destructive) {
+        Button(role: .destructive) {
             let id = step.id
             steps.removeAll { $0.id == id }
+        } label: {
+            StepButtonLabel(text: "Delete Step", symbol: "trash", whole: whole)
         }
-        .wholeWords(whole)
         .accessibilityIdentifier("delete-step-\(index(of: step))")
     }
 
@@ -1327,5 +1334,22 @@ extension View {
         } else {
             self.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// A step button's icon and words. A Label in a stacked layout drew the
+/// icon alone, 40 pt wide (2026-12-15), so the words are a Text of their own.
+private struct StepButtonLabel: View {
+    let text: String
+    let symbol: String
+    let whole: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol)
+            Text(text).wholeWords(whole)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
     }
 }

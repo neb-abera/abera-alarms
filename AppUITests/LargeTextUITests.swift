@@ -186,12 +186,21 @@ final class LargeTextUITests: AlarmsUITestCase {
         XCTAssertLessThanOrEqual(frames.last?.maxX ?? 0, screen, "Sunday runs off the screen")
         // No letter's ink spills past its circle into the gap beside it. In
         // build 335 the letters were drawn past 36 pt circles.
-        guard let image = XCUIScreen.main.screenshot().image.cgImage, let data = image.dataProvider?.data,
-            let bytes = CFDataGetBytePtr(data)
-        else { return XCTFail("no screenshot") }
-        let scale = CGFloat(image.width) / screen
-        let perRow = image.bytesPerRow
-        let perPixel = image.bitsPerPixel / 8
+        // Drawn into 8-bit RGBA first: the simulator's screenshot can be 16
+        // bits a channel, which a byte read takes for noise.
+        guard let shot = XCUIScreen.main.screenshot().image.cgImage else { return XCTFail("no screenshot") }
+        let (width, height) = (shot.width, shot.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard
+            let context = CGContext(
+                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return XCTFail("no context") }
+        context.draw(shot, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let bytes = pixels
+        let scale = CGFloat(width) / screen
+        let perRow = width * 4
+        let perPixel = 4
         for (index, (day, next)) in zip(frames, frames.dropFirst()).enumerated() {
             var ink = 0
             let left = Int((day.maxX + 0.5) * scale)
