@@ -1220,10 +1220,10 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(countdown(app, "Arrived").exists)
     }
 
-    /// With no connection the editor stays open on Save and says why, and
-    /// what was typed stays. Build 335 closed it, then refused the save, and
+    /// With no connection the editor closes on Save, then opens again with
+    /// what was typed and why. Build 335 closed it, refused the save, and
     /// the countdown was gone (2026-12-15).
-    func testACountdownChangeOfflineKeepsTheEditorOpenWithWhy() {
+    func testARefusedCountdownOpensAgainWithWhatWasTyped() {
         let app = launch("-demo-offline", tab: "Countdowns")
         app.buttons["add-countdown"].tap()
         let save = app.buttons["save-countdown"]
@@ -1235,8 +1235,8 @@ final class AlarmsUITests: AlarmsUITestCase {
         let error = app.descendants(matching: .any)["countdown-sheet-error"].firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(error.label.contains("Dentist was not saved. No connection"), error.label)
-        XCTAssertTrue(save.exists, "the editor closed")
-        XCTAssertEqual(label.value as? String, "Dentist")
+        XCTAssertTrue(save.exists, "the editor did not open again")
+        XCTAssertEqual(app.textFields["countdown-label"].value as? String, "Dentist")
         XCTAssertFalse(countdown(app, "Dentist").exists)
     }
 

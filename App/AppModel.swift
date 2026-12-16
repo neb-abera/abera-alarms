@@ -708,7 +708,23 @@ final class AppModel {
                 try await client.createCountdown(draft)
             }
         }
+        if let reason = countdownError {
+            refusedCountdown = RefusedCountdown(countdownId: id, draft: draft, reason: reason)
+        }
     }
+
+    /// A countdown save abera.tech refused, with what was typed, for the
+    /// editor to open again. Build 335 closed the editor, refused the save,
+    /// and the typed countdown was gone (2026-12-15).
+    struct RefusedCountdown: Identifiable, Equatable {
+        let id = UUID()
+        var countdownId: UUID?
+        var draft: CountdownDraft
+        var reason: String
+    }
+    private(set) var refusedCountdown: RefusedCountdown?
+
+    func takeRefusedCountdown() { refusedCountdown = nil }
 
     /// The countdown goes from the list on the tap.
     func deleteCountdown(_ countdown: Countdown) async {
