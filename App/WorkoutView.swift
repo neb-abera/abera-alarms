@@ -48,6 +48,7 @@ struct WorkoutView: View {
             .navigationTitle("Timer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
+            .background { AudioProbe() }
         }
     }
 
@@ -382,14 +383,27 @@ final class WorkoutModel {
 /// the phone locked and the silent switch on. iOS keeps an app running in
 /// the background only while it plays audio, so silence plays between the
 /// times. Music is lowered while the voice speaks, and a podcast pauses.
+///
+/// Nothing here touches audio until the voice first starts. Built at launch,
+/// the engine opened the audio hardware, and when the audio server answered
+/// late AudioToolbox aborted the whole app (two crashes on 2026-12-15,
+/// `_ReportRPCTimeout` under `AURemoteIO::Initialize`). An abort there
+/// cannot be caught, so the only fix is not to start it at launch.
 @MainActor
 final class WorkoutVoice: NSObject, AVSpeechSynthesizerDelegate {
-    private let synthesizer = AVSpeechSynthesizer()
-    private let engine = AVAudioEngine()
+    private lazy var synthesizer: AVSpeechSynthesizer = {
+        let synthesizer = AVSpeechSynthesizer()
+        synthesizer.delegate = self
+        return synthesizer
+    }()
+    private lazy var engine: AVAudioEngine = makeEngine()
     private let silence = AVAudioPlayerNode()
     private let quiet: AVAudioPCMBuffer?
-    private let voice = WorkoutVoice.bestVoice()
+    private lazy var voice = WorkoutVoice.bestVoice()
     private var on = false
+    /// Audio engines built in this run. A UI test reads it in demo mode: 0
+    /// after launch.
+    static private(set) var enginesBuilt = 0
     private var ducking = Ducking()
     /// The next attempt to bring music up, or the backstop.
     private var restoring: Task<Void, Never>?
@@ -402,21 +416,28 @@ final class WorkoutVoice: NSObject, AVSpeechSynthesizerDelegate {
             samples[0].update(repeating: 0, count: Int(quiet.frameLength))
         }
         super.init()
-        synthesizer.delegate = self
-        engine.attach(silence)
-        engine.connect(silence, to: engine.mainMixerNode, format: format)
-        // Both arrive on any thread. The main queue hands them to this actor.
-        let center = NotificationCenter.default
-        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) {
-            [weak self] notification in
+        // Arrives on any thread. The main queue hands it to this actor.
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] notification in
             let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             guard raw.flatMap(AVAudioSession.InterruptionType.init) == .ended else { return }
             MainActor.assumeIsolated { self?.resume() }
         }
-        center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) {
-            [weak self] _ in
+    }
+
+    /// The engine that plays the silence, built on the voice's first start.
+    private func makeEngine() -> AVAudioEngine {
+        Self.enginesBuilt += 1
+        let engine = AVAudioEngine()
+        engine.attach(silence)
+        engine.connect(silence, to: engine.mainMixerNode, format: quiet?.format)
+        NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
             MainActor.assumeIsolated { self?.restart() }
         }
+        return engine
     }
 
     /// Starts the silence that keeps the app running. Music keeps playing.
@@ -529,5 +550,20 @@ final class WorkoutVoice: NSObject, AVSpeechSynthesizerDelegate {
             $0.language == language && !$0.voiceTraits.contains(.isNoveltyVoice)
         }
         return voices.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: language)
+    }
+}
+
+/// In a demo run, how many audio engines the app has built, for a UI test.
+/// None should be built at launch.
+private struct AudioProbe: View {
+    var body: some View {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-demo") {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityIdentifier("audio-engines-\(WorkoutVoice.enginesBuilt)")
+            }
+        #endif
     }
 }

@@ -1306,6 +1306,18 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(app.buttons["workout-start"], labelContaining: "Start"))
     }
 
+    /// The app builds no audio engine at launch. Built in WorkoutVoice.init,
+    /// it opened the audio hardware at launch, and a late answer from the
+    /// audio server aborted the app (two crashes on 2026-12-15).
+    func testTheAppBuildsNoAudioEngineAtLaunch() {
+        let app = launch(tab: "Timer")
+        let probe = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'audio-engines-'")
+        ).firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(probe.identifier, "audio-engines-0")
+    }
+
     func testResetEverythingSaysTheTimeEveryThirtySecondsAgain() {
         let app = launch(tab: "Timer")
         let interval = app.buttons["workout-interval"].firstMatch
