@@ -6,13 +6,15 @@ import os
 
 /// The app's tabs. The clocks on a tab tick only while it is the one selected.
 enum AppTab: Hashable {
-    case alarms, timer, calendar, countdowns, dates
+    case day, alarms, timer, calendar, countdowns, dates
 }
 
 struct RootView: View {
     @Bindable var model: AppModel
     @Bindable var timer: WorkoutModel
-    @State private var tab = AppTab.alarms
+    // The Day tab opens first: rings, steps, and events on one timeline.
+    // Neb asked for it as the default on 2026-12-15.
+    @State private var tab = AppTab.day
 
     var body: some View {
         Group {
@@ -20,6 +22,9 @@ struct RootView: View {
                 ProgressView()
             } else if model.paired {
                 TabView(selection: $tab) {
+                    Tab("Day", systemImage: "calendar.day.timeline.left", value: AppTab.day) {
+                        DayView(model: model, onScreen: tab == .day)
+                    }
                     Tab("Alarms", systemImage: "alarm", value: AppTab.alarms) {
                         RoutinesView(model: model, onScreen: tab == .alarms)
                     }
@@ -185,6 +190,8 @@ struct EventRow: View {
     @Bindable var model: AppModel
     let alert: PlannedAlert
     var ticking = true
+    /// "alarm" on the Calendar tab, "day-event" on the Day tab.
+    var idPrefix = "alarm"
     @State private var editing = false
     @State private var confirmingDelete = false
 
@@ -212,14 +219,14 @@ struct EventRow: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("alarm-\(alert.key)")
+            .accessibilityIdentifier("\(idPrefix)-\(alert.key)")
             .accessibilityHint(alert.isPending ? "" : "Opens the event to edit or delete it")
             .contentShape(Rectangle())
             // A new event can be changed once abera.tech has given it its key.
             .onTapGesture { if !alert.isPending { editing = true } }
             Spacer()
             if !alert.isPending {
-                TypeMenu(model: model, alert: alert)
+                TypeMenu(model: model, alert: alert, idPrefix: idPrefix == "alarm" ? "type" : "\(idPrefix)-type")
             }
         }
         .sheet(isPresented: $editing) {
@@ -278,6 +285,7 @@ struct EventRow: View {
 struct TypeMenu: View {
     @Bindable var model: AppModel
     let alert: PlannedAlert
+    var idPrefix = "type"
 
     var body: some View {
         Menu {
@@ -309,7 +317,7 @@ struct TypeMenu: View {
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Type of \(alert.title): \(TypeMenu.name(alert.type))")
-        .accessibilityIdentifier("type-\(alert.key)")
+        .accessibilityIdentifier("\(idPrefix)-\(alert.key)")
     }
 
     static func name(_ type: String) -> String {

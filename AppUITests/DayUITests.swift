@@ -1,0 +1,396 @@
+import XCTest
+
+/// The Day tab and routine exceptions, each reached through a control on
+/// the screen. `-demo-day` puts Get ready 20 minutes after launch, Shower
+/// inside Team sync, and Dress ending too late for Office visit. `-demo-exception`
+/// gives Run a change for the next 3 days, an off day, and a change that ended.
+/// Neb asked for both on 2026-12-15.
+final class DayUITests: AlarmsUITestCase {
+    // MARK: Helpers
+
+    func any(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    func starting(_ app: XCUIApplication, _ prefix: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
+    }
+
+    func iso(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+
+    func day(_ offset: Int, from date: Date = Date()) -> String {
+        iso(Calendar.current.date(byAdding: .day, value: offset, to: date)!)
+    }
+
+    /// Taps the chip of the date `date` falls on, so a test near midnight
+    /// still finds its rows.
+    func show(_ isoDay: String, in app: XCUIApplication) {
+        let chip = app.buttons["day-chip-\(isoDay)"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        chip.tap()
+    }
+
+    /// Scrolls the day's list until the element can be tapped.
+    func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<8 {
+            if element.exists && element.isHittable { return }
+            list.swipeUp()
+        }
+        for _ in 0..<8 {
+            if element.exists && element.isHittable { return }
+            list.swipeDown()
+        }
+    }
+
+    /// The day of `-demo-day`'s rows: Get ready rings 20 minutes after launch.
+    func demoDay(_ app: XCUIApplication, launched: Date) {
+        show(iso(launched.addingTimeInterval(20 * 60)), in: app)
+    }
+
+    // MARK: The Day tab
+
+    func testTheAppOpensOnTheDayTab() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-reset-steps-open"]
+        app.launch()
+        let day = app.tabBars.buttons["Day"]
+        XCTAssertTrue(day.waitForExistence(timeout: 15))
+        XCTAssertTrue(day.isSelected)
+        XCTAssertTrue(app.navigationBars["Day"].exists)
+        // The other tabs stay as they were.
+        for tab in ["Alarms", "Timer", "Calendar", "Countdowns", "Dates"] {
+            XCTAssertTrue(app.tabBars.buttons[tab].exists, tab)
+        }
+    }
+
+    func testRingsStepsEventsAndTheTimeToLeaveShowInTimeOrder() {
+        let launched = Date()
+        let app = launch("-demo-day", tab: "Day")
+        demoDay(app, launched: launched)
+        let ring = starting(app, "day-ring-Get ready-")
+        let shower = starting(app, "day-step-Shower-")
+        let dress = starting(app, "day-step-Dress-")
+        let sync = any(app, "day-event-sync")
+        let leave = any(app, "leave-by")
+        let office = any(app, "day-event-office")
+        XCTAssertTrue(ring.waitForExistence(timeout: 10), app.debugDescription)
+        for element in [shower, sync, dress, leave, office] {
+            scrollTo(element, in: app)
+            XCTAssertTrue(element.exists, app.debugDescription)
+        }
+        // Get ready 20, Team sync 30, Shower 30, Dress 45, leave 50, Office 90.
+        app.collectionViews.firstMatch.swipeDown()
+        app.collectionViews.firstMatch.swipeDown()
+        XCTAssertLessThan(ring.frame.minY, sync.frame.minY)
+        XCTAssertLessThan(sync.frame.minY, shower.frame.minY)
+        XCTAssertLessThan(shower.frame.minY, dress.frame.minY)
+        XCTAssertTrue(leave.label.contains("Leave by"), leave.label)
+        XCTAssertTrue(leave.label.contains("40 min drive from here"), leave.label)
+        // The all-day Holiday is listed and raises no flag.
+        XCTAssertTrue(any(app, "day-event-holiday").exists)
+        XCTAssertFalse(any(app, "conflict-event-holiday").exists)
+    }
+
+    func testAStepInAMeetingIsFlaggedOnBothRowsAndOneTapDelaysItPastTheMeeting() {
+        let launched = Date()
+        let app = launch("-demo-day", tab: "Day")
+        demoDay(app, launched: launched)
+        let flag = starting(app, "conflict-routine:")
+        XCTAssertTrue(flag.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(flag.label.contains("Rings during Team sync"), flag.label)
+        let meeting = any(app, "conflict-event-sync")
+        scrollTo(meeting, in: app)
+        XCTAssertTrue(meeting.label.contains("1 alarm rings during it"), meeting.label)
+
+        let delay = starting(app, "fix-delay-routine:")
+        scrollTo(delay, in: app)
+        delay.tap()
+        XCTAssertTrue(waitForGone(starting(app, "conflict-routine:")), app.debugDescription)
+        XCTAssertFalse(any(app, "conflict-event-sync").exists)
+        // The Alarms tab shows the ring delayed too.
+        open("Alarms", in: app)
+        let time = any(app, "ring-time-Get ready")
+        XCTAssertTrue(waitFor(time, labelContaining: "Delayed"), app.debugDescription)
+    }
+
+    func testSkipThisRingClearsTheFlag() {
+        let launched = Date()
+        let app = launch("-demo-day", tab: "Day")
+        demoDay(app, launched: launched)
+        let skip = starting(app, "fix-skip-routine:")
+        XCTAssertTrue(skip.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(skip, in: app)
+        skip.tap()
+        XCTAssertTrue(waitForGone(starting(app, "conflict-routine:")), app.debugDescription)
+        let mark = any(app, "day-ring-mark-Get ready")
+        scrollTo(mark, in: app)
+        XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"))
+    }
+
+    func testARoutineThatEndsTooLateToLeaveIsMovedEarlierInOneTap() {
+        let launched = Date()
+        let app = launch("-demo-day", tab: "Day")
+        demoDay(app, launched: launched)
+        let late = starting(app, "conflict-routine:")
+        XCTAssertTrue(late.waitForExistence(timeout: 10))
+        let earlier = starting(app, "fix-earlier-")
+        scrollTo(earlier, in: app)
+        XCTAssertTrue(earlier.exists, app.debugDescription)
+        // Dress ends at 45, leave at 50 less 10 to spare: 5 minutes over.
+        XCTAssertTrue(earlier.label.contains("This Day"), earlier.label)
+        earlier.tap()
+        let changed = starting(app, "day-exception-Get ready-")
+        scrollTo(changed, in: app)
+        XCTAssertTrue(changed.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(starting(app, "fix-earlier-").exists)
+    }
+
+    func testDoneAndACheckOffOnTheDayTabShowOnTheAlarmsTab() {
+        let launched = Date()
+        let app = launch("-demo-day", tab: "Day")
+        demoDay(app, launched: launched)
+        let check = starting(app, "day-check-Shower-")
+        XCTAssertTrue(check.waitForExistence(timeout: 10))
+        scrollTo(check, in: app)
+        check.tap()
+        XCTAssertTrue(waitFor(check, labelContaining: "Undo Shower"))
+        let done = app.buttons["day-ring-done-Get ready"]
+        scrollTo(done, in: app)
+        done.tap()
+        let mark = any(app, "day-ring-mark-Get ready")
+        XCTAssertTrue(waitFor(mark, labelContaining: "Done"), app.debugDescription)
+        open("Alarms", in: app)
+        XCTAssertTrue(waitFor(any(app, "ring-mark-Get ready"), labelContaining: "Done"), app.debugDescription)
+    }
+
+    func testTheEventTypeMenuWorksFromTheDayTabAndTheCalendarTabShowsIt() {
+        let app = launch(tab: "Day")
+        let menu = app.buttons["day-event-type-lunch"]
+        scrollTo(menu, in: app)
+        XCTAssertTrue(menu.exists, app.debugDescription)
+        menu.tap()
+        let off = app.buttons["Off"]
+        XCTAssertTrue(off.waitForExistence(timeout: 5))
+        off.tap()
+        XCTAssertTrue(waitFor(app.buttons["day-event-type-lunch"], labelContaining: "Off"))
+        open("Calendar", in: app)
+        XCTAssertTrue(waitFor(app.buttons["type-lunch"], labelContaining: "Off"))
+    }
+
+    func testWithLocationOffTheDayAsksForAHomeAddressAndThenUsesIt() {
+        let launched = Date()
+        let app = launch("-demo-day", "-demo-location-denied", tab: "Day")
+        demoDay(app, launched: launched)
+        let problem = any(app, "travel-problem")
+        scrollTo(problem, in: app)
+        XCTAssertTrue(problem.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["allow-location"].exists)
+        app.buttons["set-home-address"].tap()
+        let field =
+            app.textViews["home-address"].exists ? app.textViews["home-address"] : app.textFields["home-address"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+        field.tap()
+        field.typeText("10 Home Rd")
+        app.buttons["save-travel"].tap()
+        let leave = any(app, "leave-by")
+        scrollTo(leave, in: app)
+        XCTAssertTrue(waitFor(leave, labelContaining: "from home", timeout: 10), app.debugDescription)
+    }
+
+    func testTheDateStripAndTheArrowsMoveBetweenDays() {
+        let app = launch(tab: "Day")
+        XCTAssertTrue(app.buttons["day-chip-\(day(0))"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["day-previous"].isEnabled)
+        app.buttons["day-next"].tap()
+        XCTAssertTrue(poll(5) { app.buttons["day-chip-\(self.day(1))"].isSelected })
+        app.buttons["day-chip-\(day(7))"].tap()
+        XCTAssertFalse(app.buttons["day-next"].isEnabled)
+        app.buttons["day-previous"].tap()
+        XCTAssertTrue(poll(5) { app.buttons["day-chip-\(self.day(6))"].isSelected })
+    }
+
+    func testADayPastTheEventsHorizonSaysItsEventsAreNotLoaded() {
+        let app = launch(tab: "Day")
+        show(day(7), in: app)
+        let note = any(app, "events-horizon")
+        scrollTo(note, in: app)
+        XCTAssertTrue(note.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(note.label.contains("not loaded yet"), note.label)
+        show(day(0), in: app)
+        XCTAssertTrue(waitForGone(any(app, "events-horizon")))
+    }
+
+    // MARK: Exceptions
+
+    func testAChangeMovesTheRingOnItsDaysTurnsItOffAndAnEndedOneNoLongerApplies() {
+        let app = launch("-demo-exception", tab: "Day")
+        // Tomorrow: 04:45, changed, Stretch moves with it.
+        show(day(1), in: app)
+        let tomorrow = any(app, "day-ring-Run-\(day(1))T05:30")
+        scrollTo(tomorrow, in: app)
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(tomorrow.label.contains("04:45"), tomorrow.label)
+        XCTAssertTrue(any(app, "day-exception-Run-\(day(1))T05:30").exists)
+        let stretch = any(app, "day-step-Stretch-\(day(1))T05:30")
+        XCTAssertTrue(stretch.label.contains("04:55"), stretch.label)
+        // The day after the range: off.
+        show(day(4), in: app)
+        XCTAssertTrue(any(app, "day-off-Run-\(day(4))").waitForExistence(timeout: 5), app.debugDescription)
+        // Back to 05:30 after it, and today, whose change ended yesterday.
+        show(day(5), in: app)
+        let after = any(app, "day-ring-Run-\(day(5))T05:30")
+        XCTAssertTrue(after.waitForExistence(timeout: 5))
+        XCTAssertTrue(after.label.contains("05:30"), after.label)
+        XCTAssertFalse(any(app, "day-exception-Run-\(day(5))T05:30").exists)
+    }
+
+    func testChangeForThisDayIsOneTapFromTheDayAndFillsInTheDate() {
+        let app = launch("-demo-exception", tab: "Day")
+        show(day(5), in: app)
+        let change = app.buttons["day-change-Run-\(day(5))T05:30"]
+        scrollTo(change, in: app)
+        XCTAssertTrue(change.exists, app.debugDescription)
+        change.tap()
+        let preview = any(app, "exception-preview")
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(preview.label.contains("1 day"), preview.label)
+        app.segmentedControls["exception-kind"].buttons["Off"].tap()
+        app.buttons["save-exception"].tap()
+        XCTAssertTrue(any(app, "day-off-Run-\(day(5))").waitForExistence(timeout: 5), app.debugDescription)
+        // The editor on the Alarms tab lists it too.
+        open("Alarms", in: app)
+        routine(app, "Run").tap()
+        let listed = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'exception-' AND label CONTAINS 'Off'")
+        )
+        reach(listed.element(boundBy: 1), in: app)
+        XCTAssertGreaterThanOrEqual(listed.count, 2, app.debugDescription)
+    }
+
+    func testAnExceptionAddedInTheEditorMovesTheRingAndDeletingItBringsTheTimeBack() {
+        let app = launch("-demo-exception", tab: "Alarms")
+        routine(app, "Run").tap()
+        let add = app.buttons["add-exception"]
+        reach(add, in: app)
+        add.tap()
+        // A new change starts on today, an hour early: 04:30.
+        let preview = any(app, "exception-preview")
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(preview.label.contains("Rings at 04:30"), preview.label)
+        app.buttons["save-exception"].tap()
+        app.buttons["save-routine"].tap()
+        open("Day", in: app)
+        show(day(0), in: app)
+        let today = any(app, "day-ring-Run-\(day(0))T05:30")
+        scrollTo(today, in: app)
+        XCTAssertTrue(waitFor(today, labelContaining: "04:30"), app.debugDescription)
+
+        open("Alarms", in: app)
+        routine(app, "Run").tap()
+        let delete = app.buttons["delete-exception-1"]
+        reach(delete, in: app)
+        delete.tap()
+        app.buttons["save-routine"].tap()
+        open("Day", in: app)
+        XCTAssertTrue(waitFor(any(app, "day-ring-Run-\(day(0))T05:30"), labelContaining: "05:30"), app.debugDescription)
+    }
+
+    func testAnExceptionCanAddADayTheAlarmSkips() {
+        let app = launch("-demo-exception", tab: "Day")
+        // Commute rings Monday to Friday at 07:00. Its change adds the next Saturday at 08:00.
+        let saturday = Calendar.current.nextDate(
+            after: Date(), matching: DateComponents(weekday: 7), matchingPolicy: .nextTime)!
+        let date = iso(saturday)
+        show(date, in: app)
+        let added = any(app, "day-ring-Commute-\(date)T07:00")
+        scrollTo(added, in: app)
+        XCTAssertTrue(added.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(added.label.contains("08:00"), added.label)
+        // The editor names it by its weekday, and the sheet offers the weekdays.
+        open("Alarms", in: app)
+        routine(app, "Commute").tap()
+        let row = any(app, "exception-0")
+        reach(row, in: app)
+        XCTAssertTrue(row.label.contains("Rings at 08:00"), row.label)
+        row.tap()
+        let saturdayButton = app.buttons["exception-day-6"]
+        XCTAssertTrue(saturdayButton.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(saturdayButton.value as? String, "On")
+        XCTAssertEqual(app.buttons["exception-day-1"].value as? String, "Off")
+    }
+
+    func testAChangeMadeOfflineShowsAtOnceAndSaysItWaits() {
+        let app = launch("-demo-exception", "-demo-offline", tab: "Day")
+        show(day(5), in: app)
+        let change = app.buttons["day-change-Run-\(day(5))T05:30"]
+        scrollTo(change, in: app)
+        change.tap()
+        app.segmentedControls["exception-kind"].buttons["Off"].tap()
+        app.buttons["save-exception"].tap()
+        XCTAssertTrue(any(app, "day-off-Run-\(day(5))").waitForExistence(timeout: 5), app.debugDescription)
+        open("Alarms", in: app)
+        XCTAssertTrue(any(app, "routine-sync-Run").waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    // MARK: Large text
+
+    func dayFits(at size: String) {
+        let launched = Date()
+        let app = launch("-demo-day", "-UIPreferredContentSizeCategoryName", size, tab: "Day")
+        demoDay(app, launched: launched)
+        XCTAssertTrue(starting(app, "day-ring-Get ready-").waitForExistence(timeout: 10), app.debugDescription)
+        let width = app.windows.firstMatch.frame.width
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<10 {
+            for button in list.buttons.allElementsBoundByIndex where button.exists && button.frame.width > 0 {
+                guard button.frame.minY > 0, button.frame.maxY < app.windows.firstMatch.frame.height else { continue }
+                // The date strip scrolls sideways: its chips may sit past the edge.
+                if button.identifier.hasPrefix("day-chip-") { continue }
+                XCTAssertGreaterThanOrEqual(button.frame.minX, 0, "\(size): \(button.identifier) is cut off")
+                XCTAssertLessThanOrEqual(button.frame.maxX, width + 1, "\(size): \(button.identifier) is cut off")
+            }
+            list.swipeUp()
+        }
+        // Each fix keeps its words on one line: no taller than Done.
+        let delay = starting(app, "fix-delay-routine:")
+        scrollTo(delay, in: app)
+        let skip = starting(app, "fix-skip-routine:")
+        XCTAssertEqual(delay.frame.height, skip.frame.height, accuracy: 2, "\(size): a fix wrapped")
+    }
+
+    func testTheDayFitsAtXXXLText() {
+        dayFits(at: "UICTContentSizeCategoryXXXL")
+    }
+
+    func testTheDayFitsAtAccessibilityLargeText() {
+        dayFits(at: "UICTContentSizeCategoryAccessibilityL")
+    }
+
+    func testTheExceptionSheetFitsAtAccessibilityLargeText() {
+        let app = launch(
+            "-demo-exception", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
+            tab: "Day")
+        show(day(5), in: app)
+        let change = app.buttons["day-change-Run-\(day(5))T05:30"]
+        scrollTo(change, in: app)
+        XCTAssertTrue(change.exists, app.debugDescription)
+        let width = app.windows.firstMatch.frame.width
+        XCTAssertLessThanOrEqual(change.frame.maxX, width + 1)
+        change.tap()
+        let save = app.buttons["save-exception"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        for id in ["exception-kind", "exception-limited"] {
+            let element = any(app, id)
+            reach(element, in: app)
+            XCTAssertTrue(element.exists, "\(id)\n\(app.debugDescription)")
+            XCTAssertLessThanOrEqual(element.frame.maxX, width + 1, id)
+            XCTAssertGreaterThanOrEqual(element.frame.minX, 0, id)
+        }
+        XCTAssertLessThanOrEqual(save.frame.maxX, width + 1)
+    }
+}

@@ -189,6 +189,8 @@ struct RingControlRow: View {
     /// list had gained its "could not be set" section above the row
     /// (CI, 2026-11-30 and 2026-12-02).
     var delay: (RoutineCycle) -> Void = { _ in }
+    /// "ring" on the Alarms tab, "day-ring" on the Day tab, so a test names the row it means.
+    var idPrefix = "ring"
 
     var body: some View {
         switch control {
@@ -230,7 +232,7 @@ struct RingControlRow: View {
                 .foregroundStyle(outcome.status == .done ? Color.green : Color.orange)
                 // One element. iOS 26.5 read the icon apart, as "Selected" (CI, 2026-11-21).
                 .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("ring-mark-\(routine.label)")
+                .accessibilityIdentifier("\(idPrefix)-mark-\(routine.label)")
                 Spacer()
                 Button {
                     Task { await model.unmark(routine, cycle: cycle) }
@@ -238,7 +240,7 @@ struct RingControlRow: View {
                     Text("Undo").lineLimit(1).fixedSize()
                 }
                 .buttonStyle(.borderless)
-                .accessibilityIdentifier("ring-undo-\(routine.label)")
+                .accessibilityIdentifier("\(idPrefix)-undo-\(routine.label)")
             }
             .padding(.leading, 20)
         }
@@ -260,7 +262,7 @@ extension RingControlRow {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("ring-time-\(routine.label)")
+        .accessibilityIdentifier("\(idPrefix)-time-\(routine.label)")
     }
 
     @ViewBuilder
@@ -278,7 +280,7 @@ extension RingControlRow {
         }
         .buttonStyle(.bordered)
         .tint(.green)
-        .accessibilityIdentifier("ring-done-\(routine.label)")
+        .accessibilityIdentifier("\(idPrefix)-done-\(routine.label)")
         Button {
             Task { await model.mark(routine, cycle: cycle, .skipped) }
         } label: {
@@ -290,7 +292,7 @@ extension RingControlRow {
         }
         .buttonStyle(.bordered)
         .tint(.orange)
-        .accessibilityIdentifier("ring-skip-\(routine.label)")
+        .accessibilityIdentifier("\(idPrefix)-skip-\(routine.label)")
     }
 
     fileprivate func delayButton(_ cycle: RoutineCycle) -> some View {
@@ -305,7 +307,7 @@ extension RingControlRow {
         }
         .buttonStyle(.bordered)
         .tint(.blue)
-        .accessibilityIdentifier("ring-delay-\(routine.label)")
+        .accessibilityIdentifier("\(idPrefix)-delay-\(routine.label)")
     }
 
 }

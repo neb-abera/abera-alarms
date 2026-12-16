@@ -1,0 +1,575 @@
+import AlarmCore
+import SwiftUI
+import UIKit
+
+/// The first tab: a day's routine rings, their steps, and its calendar
+/// events on one timeline, with what clashes and when to leave. Neb asked
+/// for it on 2026-12-15: wake up in time for the morning routine and the
+/// trip to the first event, no alarm in a meeting, and a way to change a
+/// day. The Alarms and Calendar tabs stay as they are.
+struct DayView: View {
+    @Bindable var model: AppModel
+    var onScreen = true
+    @State private var selected = CivilDate(Date(), in: .current)
+    @State private var editing: Routine?
+    @State private var changing: Changing?
+    @State private var delaying: RoutinesView.Delaying?
+    @State private var openedStep: RoutinesView.StepOpened?
+    @State private var travelSettings = false
+
+    /// The day the Day tab lists, and seven after it.
+    static let shownDays = 8
+
+    /// An exception sheet open for one alarm.
+    struct Changing: Identifiable {
+        var routine: Routine
+        var editing: ExceptionSheet.Editing
+        var id: String { routine.id.uuidString + editing.id }
+    }
+
+    private var today: CivilDate { CivilDate(Date(), in: .current) }
+    private var days: [CivilDate] { (0..<Self.shownDays).compactMap { today.adding(days: $0) } }
+
+    var body: some View {
+        NavigationStack {
+            TimelineView(.everyMinute) { context in
+                let plan = model.dayPlan(selected, now: context.date)
+                List {
+                    ReadinessSection(model: model)
+                    EditErrorSection(model: model)
+                    StatusSection(model: model)
+                    Section {
+                        DayStrip(days: days, selected: $selected)
+                    }
+                    Section(DayStrip.heading(selected, today: today)) {
+                        if plan.items.isEmpty {
+                            Text("Nothing rings and no event is listed.")
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("day-empty")
+                        }
+                        ForEach(plan.items) { item in
+                            row(item, plan: plan)
+                        }
+                        if let first = plan.firstPlace, model.travel.estimates[first.key] == nil,
+                            let problem = model.travel.problems[first.key]
+                        {
+                            TravelProblemRow(problem: problem, event: first) { travelSettings = true }
+                        }
+                    }
+                    Section {
+                    } footer: {
+                        if let horizon = model.state?.horizon,
+                            DayTimeline.bounds(of: selected, calendar: .current).end > horizon
+                        {
+                            Text(
+                                "Events after \(horizon.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())) are not loaded yet. Look-ahead on abera.tech/alerts sets how far abera.tech reads the calendar."
+                            )
+                            .accessibilityIdentifier("events-horizon")
+                        }
+                    }
+                }
+                .task(id: plan.firstPlace?.key) {
+                    if let first = plan.firstPlace { await model.travel.refresh(first, settings: model.phone) }
+                }
+            }
+            .navigationTitle("Day")
+            .refreshable { await model.sync() }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        if let before = selected.adding(days: -1), before >= today { selected = before }
+                    } label: {
+                        Label("Previous day", systemImage: "chevron.left")
+                    }
+                    .disabled(selected <= today)
+                    .accessibilityIdentifier("day-previous")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        if let after = selected.adding(days: 1), after <= days.last ?? today { selected = after }
+                    } label: {
+                        Label("Next day", systemImage: "chevron.right")
+                    }
+                    .disabled(selected >= days.last ?? today)
+                    .accessibilityIdentifier("day-next")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        travelSettings = true
+                    } label: {
+                        Label("Leaving settings", systemImage: "car")
+                    }
+                    .accessibilityIdentifier("travel-settings")
+                }
+            }
+            .sheet(item: $editing) { routine in
+                RoutineEditor(model: model, routine: routine)
+            }
+            .sheet(item: $changing) { changing in
+                ExceptionSheet(
+                    editing: changing.editing, schedule: changing.routine.schedule, routineDays: changing.routine.days,
+                    save: { exception in Task { await model.saveException(changing.routine, exception) } },
+                    delete: { id in Task { await model.deleteException(changing.routine, id: id) } })
+            }
+            .sheet(item: $delaying) { delaying in
+                if let routine = model.routines.first(where: { $0.id == delaying.routineID }) {
+                    DelaySheet(model: model, routine: routine, cycle: delaying.cycle)
+                }
+            }
+            .sheet(item: $openedStep) { opened in
+                CompletionSheet(model: model, routine: opened.routine, cycle: opened.cycle, ring: opened.ring)
+            }
+            .sheet(isPresented: $travelSettings) {
+                TravelSettingsView(model: model)
+            }
+            // A new day at midnight moves the strip with it.
+            .onChange(of: today) { old, new in if selected < new { selected = new } }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ item: DayItem, plan: DayPlan) -> some View {
+        switch item.kind {
+        case .ring(let routine, let cycle, let normal):
+            DayRingRow(
+                model: model, routine: routine, cycle: cycle, normal: normal, item: item,
+                edit: { editing = routine },
+                change: { hour, minute in
+                    changing = Changing(
+                        routine: routine, editing: editing(for: routine, cycle: cycle, hour: hour, minute: minute))
+                },
+                delay: { delaying = RoutinesView.Delaying(routineID: routine.id, cycle: cycle) })
+        case .step(let routine, let cycle, let ring):
+            DayStepRow(
+                model: model, routine: routine, cycle: cycle, ring: ring, item: item, ticking: onScreen,
+                open: { openedStep = RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring) },
+                change: {
+                    changing = Changing(
+                        routine: routine, editing: editing(for: routine, cycle: cycle, hour: nil, minute: nil))
+                })
+        case .resting(let routine, let cycle, let step):
+            Label("\(step.label) rests today. \(routine.label) rings it on other days.", systemImage: "moon.zzz")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 20)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("day-resting-\(step.label)-\(cycle.stamp)")
+        case .off(let routine, let exception, let day):
+            HStack {
+                Label("\(routine.label) is off today", systemImage: "alarm.waves.left.and.right")
+                    .symbolVariant(.slash)
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("day-off-\(routine.label)-\(day.iso)")
+                Spacer()
+                Button("Change") { changing = Changing(routine: routine, editing: .existing(exception)) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("day-off-change-\(routine.label)")
+            }
+        case .event(let event, let allDay):
+            VStack(alignment: .leading, spacing: 6) {
+                if allDay {
+                    Text("All day").font(.caption).foregroundStyle(.secondary)
+                }
+                EventRow(model: model, alert: event, ticking: onScreen, idPrefix: "day-event")
+                ForEach(item.conflicts, id: \.self) { conflict in
+                    if case .ringsInside(let count) = conflict {
+                        Label(
+                            count == 1 ? "1 alarm rings during it" : "\(count) alarms ring during it",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                        .accessibilityIdentifier("conflict-event-\(event.key)")
+                    }
+                }
+            }
+        case .leaveBy(let leave):
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Leave by \(DayText.time(leave.at))").font(.headline)
+                    Text(
+                        "For \(leave.event.title) at \(DayText.time(leave.event.startsAt)): \(leave.travel.text) \(DayText.mode(model.phone.travelMode)) from \(leave.travel.origin == .here ? "here" : "home")"
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "figure.walk.departure").foregroundStyle(.blue)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("leave-by")
+        }
+    }
+
+    /// The exception a "Change for This Day…" opens: the one already on
+    /// that date, or a new one for that date alone.
+    private func editing(for routine: Routine, cycle: RoutineCycle, hour: Int?, minute: Int?) -> ExceptionSheet.Editing
+    {
+        let day = CivilDate(iso: String(cycle.stamp.prefix(10))) ?? CivilDate(cycle.at, in: .current)
+        if let existing = routine.exception(on: day), existing.from == existing.to, hour == nil {
+            return .existing(existing)
+        }
+        return .new(from: day, hour: hour, minute: minute)
+    }
+}
+
+/// The eight days the Day tab lists, as chips.
+struct DayStrip: View {
+    let days: [CivilDate]
+    @Binding var selected: CivilDate
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(days, id: \.self) { day in
+                        let on = day == selected
+                        Button {
+                            selected = day
+                        } label: {
+                            Text(Self.chip(day, today: days.first ?? day))
+                                .font(.subheadline.weight(on ? .semibold : .regular))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: Capsule())
+                                .foregroundStyle(on ? Color.white : Color.primary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("day-chip-\(day.iso)")
+                        .id(day)
+                    }
+                }
+            }
+            .onChange(of: selected) { _, day in withAnimation { reader.scrollTo(day, anchor: .center) } }
+        }
+    }
+
+    /// "Today", "Tomorrow", then "Fri 18".
+    static func chip(_ day: CivilDate, today: CivilDate) -> String {
+        if day == today { return "Today" }
+        if day == today.adding(days: 1) { return "Tomorrow" }
+        return "\(day.weekdayName) \(day.day)"
+    }
+
+    /// "Today, Wed 16 Dec".
+    static func heading(_ day: CivilDate, today: CivilDate) -> String {
+        let text = RoutineException.dayText(day)
+        if day == today { return "Today, \(text)" }
+        if day == today.adding(days: 1) { return "Tomorrow, \(text)" }
+        return text
+    }
+}
+
+enum DayText {
+    static func time(_ date: Date) -> String { date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()) }
+
+    static func mode(_ mode: String) -> String {
+        switch mode {
+        case "walking": "walk"
+        case "transit": "by transit"
+        default: "drive"
+        }
+    }
+}
+
+/// A routine's own ring on the day: its time, a change for the day, Done,
+/// Skip, and Delay, and what clashes with one tap to fix it.
+struct DayRingRow: View {
+    @Bindable var model: AppModel
+    let routine: Routine
+    let cycle: RoutineCycle
+    let normal: Date?
+    let item: DayItem
+    let edit: () -> Void
+    let change: (Int?, Int?) -> Void
+    let delay: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(DayText.time(cycle.at))
+                        .font(.system(size: 34, weight: .light).monospacedDigit())
+                    Text(routine.label).font(.headline)
+                    if let normal {
+                        Text("Changed for this day. Normally \(DayText.time(normal)).")
+                            .font(.caption)
+                            .foregroundStyle(.blue)
+                            .accessibilityIdentifier("day-exception-\(routine.label)-\(cycle.stamp)")
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("day-ring-\(routine.label)-\(cycle.stamp)")
+                .contentShape(Rectangle())
+                .onTapGesture { edit() }
+                Spacer()
+            }
+            if let control = control {
+                RingControlRow(
+                    model: model, routine: routine, control: control, delay: { _ in delay() }, idPrefix: "day-ring")
+            }
+            ForEach(item.conflicts, id: \.self) { conflict in
+                ConflictBox(
+                    model: model, routine: routine, cycle: cycle, at: cycle.at, conflict: conflict, id: item.id,
+                    change: change)
+            }
+            Button {
+                change(nil, nil)
+            } label: {
+                Label("Change for This Day…", systemImage: "calendar.badge.clock")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("day-change-\(routine.label)-\(cycle.stamp)")
+        }
+    }
+
+    private var control: AppModel.RingControl? {
+        guard routine.enabled, let state = model.state else { return nil }
+        if let outcome = cycle.outcome(in: state) { return .marked(cycle, outcome) }
+        return .mark(cycle)
+    }
+}
+
+/// One step on the day, checked off with the same circle as on the Alarms
+/// tab, and what clashes with it.
+struct DayStepRow: View {
+    @Bindable var model: AppModel
+    let routine: Routine
+    let cycle: RoutineCycle
+    let ring: RoutineCycle.StepRing
+    let item: DayItem
+    var ticking = true
+    let open: () -> Void
+    let change: () -> Void
+
+    var body: some View {
+        let done = model.completion(routine, ring)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top) {
+                Button {
+                    Task {
+                        if done == nil {
+                            await model.completeStep(routine, cycle: cycle, step: ring.step)
+                        } else {
+                            await model.undoStep(routine, cycle: cycle, step: ring.step)
+                        }
+                    }
+                } label: {
+                    Image(systemName: done == nil ? "circle" : "checkmark.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(done == nil ? Color.secondary : Color.green)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(done == nil ? "Check off \(ring.step.label)" : "Undo \(ring.step.label)")
+                .accessibilityIdentifier("day-check-\(ring.step.label)-\(cycle.stamp)")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ring.step.label).strikethrough(done != nil)
+                    Text("\(DayText.time(ring.at)), step of \(routine.label)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("day-step-\(ring.step.label)-\(cycle.stamp)")
+                .contentShape(Rectangle())
+                .onTapGesture { open() }
+                Spacer()
+            }
+            ForEach(item.conflicts, id: \.self) { conflict in
+                ConflictBox(
+                    model: model, routine: routine, cycle: cycle, at: ring.at, conflict: conflict, id: item.id,
+                    change: { _, _ in change() })
+            }
+        }
+        .padding(.leading, 20)
+    }
+}
+
+/// What clashes with a ring or a step, and the fixes, each one tap.
+struct ConflictBox: View {
+    @Bindable var model: AppModel
+    let routine: Routine
+    let cycle: RoutineCycle
+    /// The ring or step that clashes.
+    let at: Date
+    let conflict: DayConflict
+    let id: String
+    let change: (Int?, Int?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch conflict {
+            case .ringsDuring(let event):
+                Label(
+                    "Rings during \(event.title), \(DayText.time(event.startsAt)) to \(DayText.time(event.endsAt ?? event.startsAt))",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .accessibilityIdentifier("conflict-\(id)")
+                let minutes = DayTimeline.delayToClear(
+                    at, meeting: event, delayedAlready: cycle.delay(in: routine) ?? 0)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        delayButton(minutes, event); skipButton
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        delayButton(minutes, event); skipButton
+                    }
+                }
+            case .lateForLeave(let leaveBy, let overrun):
+                Label(
+                    "Ends \(overrun) min too late to leave at \(DayText.time(leaveBy)) with \(model.phone.leaveBufferMinutes) min to spare",
+                    systemImage: "clock.badge.exclamationmark"
+                )
+                .accessibilityIdentifier("conflict-\(id)")
+                let earlier = DayTimeline.earlier(routine, cycle, by: overrun, calendar: .current)
+                Button {
+                    Task { await model.saveException(routine, earlier) }
+                } label: {
+                    Text("Ring at \(earlier.timeText) This Day").fontWeight(.semibold).lineLimit(1).fixedSize()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("fix-earlier-\(id)")
+            case .ringsInside:
+                EmptyView()
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.orange)
+    }
+
+    private func delayButton(_ minutes: Int, _ event: PlannedAlert) -> some View {
+        Button {
+            Task { await model.delay(routine, cycle: cycle, minutes: minutes) }
+        } label: {
+            Text("Delay Past \(DayText.time(event.endsAt ?? event.startsAt))").fontWeight(.semibold).lineLimit(1)
+                .fixedSize()
+        }
+        .buttonStyle(.bordered)
+        .tint(.blue)
+        .accessibilityIdentifier("fix-delay-\(id)")
+    }
+
+    private var skipButton: some View {
+        Button {
+            Task { await model.mark(routine, cycle: cycle, .skipped) }
+        } label: {
+            Text("Skip This Ring").fontWeight(.semibold).lineLimit(1).fixedSize()
+        }
+        .buttonStyle(.bordered)
+        .tint(.orange)
+        .accessibilityIdentifier("fix-skip-\(id)")
+    }
+}
+
+/// Why the time to leave is missing, with the fix.
+struct TravelProblemRow: View {
+    let problem: TravelProblem
+    let event: PlannedAlert
+    let settings: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("No time to leave for \(event.title)", systemImage: "location.slash")
+                .font(.headline)
+            Text(problem.text).font(.subheadline).foregroundStyle(.secondary)
+            HStack {
+                if problem == .noOrigin {
+                    Button("Allow Location") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("allow-location")
+                }
+                Button("Set Home Address") { settings() }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("set-home-address")
+            }
+        }
+        .accessibilityIdentifier("travel-problem")
+    }
+}
+
+/// The buffer before leaving, the travel mode, and the home address. Saved
+/// on abera.tech beside the sound and snooze.
+struct TravelSettingsView: View {
+    @Bindable var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var buffer: TimeSpan
+    @State private var mode: String
+    @State private var home: String
+
+    init(model: AppModel) {
+        self.model = model
+        _buffer = State(initialValue: TimeSpan(model.phone.leaveBufferMinutes, .minutes))
+        _mode = State(initialValue: model.phone.travelMode)
+        _home = State(initialValue: model.phone.homeAddress ?? "")
+    }
+
+    private var problem: String? {
+        buffer.minutes > PhoneSettings.maxLeaveBufferMinutes || buffer.minutes < 0
+            ? "At most \(PhoneSettings.maxLeaveBufferMinutes / 60) hours." : nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SpanField(title: "Before leaving", span: $buffer, id: "leave-buffer")
+                } header: {
+                    Text("Done before leaving by")
+                } footer: {
+                    Text(
+                        "The Day tab flags a morning routine whose last step ends later than this before the time to leave."
+                    )
+                }
+                Section("Travel by") {
+                    Picker("Travel by", selection: $mode) {
+                        ForEach(PhoneSettings.travelModes, id: \.value) { choice in
+                            Text(choice.label).tag(choice.value)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("travel-mode")
+                }
+                Section {
+                    TextField("Street, city", text: $home, axis: .vertical)
+                        .textContentType(.fullStreetAddress)
+                        .accessibilityIdentifier("home-address")
+                } header: {
+                    Text("Home address")
+                } footer: {
+                    Text(
+                        "Used when the app may not read where the phone is. Maps works out the trip. The phone's location goes to Apple's Maps only."
+                    )
+                }
+                if let problem {
+                    Text(problem).foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("Leaving")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        var settings = model.phone
+                        settings.leaveBufferMinutes = buffer.minutes
+                        settings.travelMode = mode
+                        let trimmed = home.trimmingCharacters(in: .whitespacesAndNewlines)
+                        settings.homeAddress = trimmed.isEmpty ? nil : trimmed
+                        model.travel.forget()
+                        Task { await model.savePhoneSettings(settings) }
+                        dismiss()
+                    }
+                    .disabled(problem != nil)
+                    .accessibilityIdentifier("save-travel")
+                }
+            }
+        }
+    }
+}

@@ -7,14 +7,15 @@ import XCTest
 @MainActor
 class AlarmsUITestCase: XCTestCase {
     /// Starts the app in -demo mode. A paired start opens the Calendar tab
-    /// unless `tab` names another one, or nil to stay on Alarms.
+    /// unless `tab` names another one, or nil for Alarms. The app itself
+    /// opens on Day since 2026-12-15.
     func launch(_ arguments: String..., tab: String? = "Calendar") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         // Each test starts from the default open and closed steps.
         app.launchArguments = ["-demo", "-reset-steps-open"] + arguments
         app.launch()
-        if let tab, !arguments.contains("-demo-unpaired") { open(tab, in: app) }
+        if !arguments.contains("-demo-unpaired") { open(tab ?? "Alarms", in: app) }
         return app
     }
 

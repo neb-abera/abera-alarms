@@ -548,7 +548,7 @@ import Testing
             water.draft
                 == RoutineDraft(
                     label: "Water", hour: 21, minute: 0, repeatMode: .interval, every: 97, unit: .minutes,
-                    startsOn: "2026-11-25"))
+                    startsOn: "2026-11-25", exceptions: []))
         #expect(water.schedule == interval(21, 0, every: 97, .minutes, from: "2026-11-25"))
         // Weekdays every week carries no start date, whatever was stored.
         let wake = Routine(

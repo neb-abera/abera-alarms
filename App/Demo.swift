@@ -36,6 +36,16 @@
     /// `-demo-clear-alarms` stops and cancels every alarm the app holds in
     /// AlarmKit, so a test that rang real alarms leaves none ringing for the
     /// tests after it.
+    /// `-demo-day` adds Get ready 20 minutes after launch with Shower 10
+    /// minutes after it and Dress 15 after that, Team sync from 30 to 60
+    /// minutes after launch, so Shower rings in it, Office visit at 1 Main St
+    /// from 90 to 150 minutes, 40 minutes away, so Dress ends 5 minutes too
+    /// late to leave with 10 to spare, and an all-day Holiday.
+    /// `-demo-exception` adds Run every day at 05:30 with Stretch 10 minutes
+    /// after, at 04:45 for the next 3 days from tomorrow, off the day after,
+    /// and a change that ended yesterday, which no longer applies.
+    /// `-demo-location-denied` makes Maps refuse the phone's location, so the
+    /// Day tab asks for a home address. `-demo-home` sets one too.
     enum Demo {
         static let token = "aat_" + String(repeating: "D", count: 43)
         static let link = "aberaalarms://pair#token=\(token)"
@@ -50,6 +60,17 @@
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
+            if arguments.contains("-demo-day") {
+                initial.routines.append(getReady(now: Date()))
+                initial.alerts += dayEvents(now: Date())
+                initial.alerts.sort { $0.startsAt < $1.startsAt }
+            }
+            if arguments.contains("-demo-exception") {
+                initial.routines.append(run(now: Date()))
+                initial.routines.append(commute(now: Date()))
+            }
+            if arguments.contains("-demo-home") { initial.phone.homeAddress = "10 Home Rd" }
+            initial.horizon = Date().addingTimeInterval(48 * 3600)
             let server = FakeAlertsServer(
                 state: initial, token: token,
                 offline: arguments.contains("-demo-offline"),
@@ -85,7 +106,89 @@
                     documents: MemoryDocuments()),
                 permissions: DemoPermissions(),
                 allowedServers: [Pairing.production],
-                device: DemoDevice(arguments))
+                device: DemoDevice(arguments),
+                travel: DemoTravel(locationDenied: arguments.contains("-demo-location-denied")))
+        }
+
+        static let getReadyID = UUID(uuidString: "00000000-0000-4000-8000-000000000071")!
+
+        /// Get ready 20 minutes after launch, Shower 10 minutes after, Dress 15 after that.
+        static func getReady(now: Date) -> Routine {
+            let ring = Calendar.current.dateComponents([.hour, .minute], from: now.addingTimeInterval(20 * 60))
+            return Routine(
+                id: getReadyID, label: "Get ready", hour: ring.hour ?? 7, minute: ring.minute ?? 0,
+                days: [1, 2, 3, 4, 5, 6, 7],
+                steps: [
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000072")!, label: "Shower",
+                        offsetMinutes: 10),
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000073")!, label: "Dress", offsetMinutes: 15
+                    ),
+                ], updatedAt: now.addingTimeInterval(-86_400))
+        }
+
+        /// Team sync over Shower, Office visit 40 minutes away, and an all-day Holiday.
+        static func dayEvents(now: Date) -> [PlannedAlert] {
+            // To the minute, as the routine's ring is: a ring at 20 minutes and a
+            // step 10 after land inside a meeting from 30 to 60.
+            let minute = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
+            func at(_ minutes: Double) -> Date { minute.addingTimeInterval(minutes * 60) }
+            let midnight = Calendar.current.startOfDay(for: now)
+            return [
+                PlannedAlert(
+                    key: "sync", title: "Team sync", startsAt: at(30), alertAt: at(25), type: AlertType.none,
+                    endsAt: at(60)),
+                PlannedAlert(
+                    key: "office", title: "Office visit", location: "1 Main St", startsAt: at(90), alertAt: at(80),
+                    type: AlertType.none, endsAt: at(150)),
+                PlannedAlert(
+                    key: "holiday", title: "Holiday", startsAt: midnight, alertAt: midnight, type: AlertType.none,
+                    endsAt: midnight.addingTimeInterval(86_400), allDay: true),
+            ]
+        }
+
+        /// Commute at 07:00 Monday to Friday, with the next Saturday added at 08:00.
+        static func commute(now: Date) -> Routine {
+            let saturday =
+                Calendar.current.nextDate(after: now, matching: DateComponents(weekday: 7), matchingPolicy: .nextTime)
+                ?? now
+            let day = CivilDate(saturday, in: .current).iso
+            return Routine(
+                id: UUID(uuidString: "00000000-0000-4000-8000-000000000091")!, label: "Commute", hour: 7, minute: 0,
+                days: [1, 2, 3, 4, 5], updatedAt: now.addingTimeInterval(-86_400),
+                exceptions: [
+                    RoutineException(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000092")!, from: day, to: day, hour: 8,
+                        minute: 0, days: [6])
+                ])
+        }
+
+        static let runID = UUID(uuidString: "00000000-0000-4000-8000-000000000081")!
+
+        /// Run at 05:30 every day, at 04:45 from tomorrow for 3 days, off the day after, and a change that ended.
+        static func run(now: Date) -> Routine {
+            let today = CivilDate(now, in: .current)
+            func day(_ offset: Int) -> String { today.adding(days: offset)?.iso ?? today.iso }
+            return Routine(
+                id: runID, label: "Run", hour: 5, minute: 30, days: [1, 2, 3, 4, 5, 6, 7],
+                steps: [
+                    RoutineStep(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000082")!, label: "Stretch",
+                        offsetMinutes: 10)
+                ],
+                updatedAt: now.addingTimeInterval(-86_400),
+                exceptions: [
+                    RoutineException(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000083")!, from: day(-3), to: day(-1),
+                        hour: 4,
+                        minute: 0),
+                    RoutineException(
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000084")!, from: day(1), to: day(3),
+                        hour: 4,
+                        minute: 45),
+                    .off(id: UUID(uuidString: "00000000-0000-4000-8000-000000000085")!, from: day(4), to: day(4)),
+                ])
         }
 
         static let morningID = UUID(uuidString: "00000000-0000-4000-8000-000000000003")!
@@ -340,6 +443,17 @@
         func cancel(_ id: UUID) async throws { try await real.cancel(id) }
         func ringingIDs() async throws -> Set<UUID> { try await real.ringingIDs() }
         func stop(_ id: UUID) async throws { try await real.stop(id) }
+    }
+
+    /// Maps in the demo: 40 minutes from here, or from home when location is off.
+    struct DemoTravel: TravelEstimating {
+        let locationDenied: Bool
+
+        func estimate(to address: String, departing: Date, mode: String, home: String?) async -> TravelResult {
+            if !locationDenied { return .estimate(TravelEstimate(seconds: 40 * 60, origin: .here)) }
+            guard let home, !home.isEmpty else { return .problem(.noOrigin) }
+            return .estimate(TravelEstimate(seconds: 40 * 60, origin: .home))
+        }
     }
 
     struct DemoPermissions: AlarmPermissions {
