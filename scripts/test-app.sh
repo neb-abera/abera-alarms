@@ -70,6 +70,10 @@ xcrun simctl list devices | grep "$device"
 xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" -b
 echo "timing: simulator ready at ${SECONDS} s"
+# The Photos picker still said Loading 113 s after it opened in the first
+# test to use it, on both tries, and the shard failed (Xcode 27 steps, main,
+# 2026-12-16). Photos opens here so the library loads while the app builds.
+xcrun simctl launch "$device" com.apple.mobileslideshow >/dev/null 2>&1 || true
 
 mkdir -p build
 rm -rf build/AberaAlarms.xcresult build/WarmUp.xcresult
@@ -86,6 +90,7 @@ xcodebuild build-for-testing \
   "${signing[@]}" \
   > build/build-for-testing.log 2>&1 || { tail -80 build/build-for-testing.log >&2; exit 1; }
 echo "timing: built at ${SECONDS} s"
+xcrun simctl terminate "$device" com.apple.mobileslideshow >/dev/null 2>&1 || true
 
 # The first launch under XCUITest on a fresh simulator can take minutes or
 # fail (test0WarmUp in AppUITests says when). It runs alone and its result
@@ -187,15 +192,19 @@ fi
 xcrun xccov view --report --only-targets build/AberaAlarms.xcresult 2>/dev/null || true
 # The simulator booted inside this run, so its log is no older than the run.
 window="$((SECONDS / 60 + 2))m"
+# Each read gets 90 s at most. On 2026-12-16 the Xcode 27 screens shard
+# finished its tests at 62.5 minutes, and the reads ran past the step's
+# limit.
+read_log() {
+  perl -e 'alarm shift; exec @ARGV' 90 \
+    xcrun simctl spawn "$device" log show --last "$window" --style compact --predicate "$1" \
+    2>/dev/null | tail -"$2" || true
+}
 # Which process ran each Lock Screen button (App/Shared/WorkoutActivity.swift,
 # IntentLog), and what iOS said about the intents around it.
 echo "Lock Screen intents, from the simulator's log:"
-xcrun simctl spawn "$device" log show --last "$window" --style compact \
-  --predicate 'subsystem == "tech.abera.alarms" OR eventMessage CONTAINS[c] "NextSetIntent" OR eventMessage CONTAINS[c] "LiveActivityIntent"' \
-  2>/dev/null | tail -150 || true
+read_log 'subsystem == "tech.abera.alarms" OR eventMessage CONTAINS[c] "NextSetIntent" OR eventMessage CONTAINS[c] "LiveActivityIntent"' 150
 # Why iOS refused a timer, when it did (SystemDevice.log, category timer).
 echo "Timer refusals, from the simulator's log:"
-xcrun simctl spawn "$device" log show --last "$window" --style compact \
-  --predicate 'subsystem == "tech.abera.alarms" AND category == "timer"' \
-  2>/dev/null | tail -40 || true
+read_log 'subsystem == "tech.abera.alarms" AND category == "timer"' 40
 exit "$status"
