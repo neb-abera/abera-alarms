@@ -203,7 +203,12 @@ final class DayUITests: AlarmsUITestCase {
     }
 
     func testTheEventTypeMenuWorksFromTheDayTabAndTheCalendarTabShowsIt() {
+        let launched = Date()
         let app = launch(tab: "Day")
+        // The demo Lunch starts 130 minutes after launch, so after 21:50 it
+        // falls on the next day. CI ran at 21:36 UTC on 2026-12-16 and found
+        // no Lunch on the day it showed.
+        show(iso(launched.addingTimeInterval(130 * 60)), in: app)
         let menu = app.buttons["day-event-type-lunch"]
         scrollTo(menu, in: app)
         XCTAssertTrue(menu.exists, app.debugDescription)
