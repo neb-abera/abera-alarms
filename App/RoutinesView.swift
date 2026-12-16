@@ -802,7 +802,8 @@ struct EveryRow<Trailing: View>: View {
         TextField("Every", text: $text, prompt: Text("1"))
             .keyboardType(.numberPad)
             .multilineTextAlignment(.trailing)
-            .textFieldStyle(.roundedBorder)
+            // Plain, as every other number field in the editor. The bordered
+            // box drew solid black in dark mode with a dim number (2026-12-15).
             .frame(width: fieldWidth)
             .accessibilityIdentifier("\(id)-amount")
             .onChange(of: text) { _, typed in
