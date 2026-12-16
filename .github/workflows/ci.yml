@@ -67,7 +67,7 @@ jobs:
   app:
     name: app (build and UI tests, ${{ matrix.label }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -128,8 +128,10 @@ jobs:
         # one runs once more, and up to three that ran out of time run once
         # more at the end. On 2026-11-23 the old single job passed at minute
         # 61 and its step hit a 65-minute limit while it wrote the result
-        # bundle, so the limit stays well above the slowest shard.
-        timeout-minutes: 65
+        # bundle, so the limit stays well above the slowest shard. On
+        # 2026-12-16 the Xcode 27 screens shard finished its tests at 62.5
+        # minutes on a slow runner, built at minute 9 and warm at minute 14.
+        timeout-minutes: 70
         env:
           SHARD: ${{ matrix.shard }}
         run: scripts/test-app.sh "$SHARD"
