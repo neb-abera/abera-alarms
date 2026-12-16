@@ -443,11 +443,14 @@ public enum RoutineChange: Codable, Equatable, Sendable {
             switch change {
             case .create(let local, let draft):
                 let body = draft.body
-                state.routines.append(
-                    Routine(
-                        id: local, label: body.label, hour: body.hour, minute: body.minute, days: body.days,
-                        enabled: body.enabled, snoozeMinutes: body.snoozeMinutes, steps: body.steps,
-                        repeatMode: body.repeatMode, every: body.every, unit: body.unit, startsOn: body.startsOn))
+                var made = Routine(
+                    id: local, label: body.label, hour: body.hour, minute: body.minute, days: body.days,
+                    enabled: body.enabled, snoozeMinutes: body.snoozeMinutes, steps: body.steps,
+                    repeatMode: body.repeatMode, every: body.every, unit: body.unit, startsOn: body.startsOn)
+                // Made on this phone and not yet on abera.tech: none of its
+                // rings has come. The sync that lists it sets the time.
+                made.madeAt = .distantFuture
+                state.routines.append(made)
             case .update(let id, let draft):
                 guard let index = state.routines.firstIndex(where: { $0.id == id }) else { continue }
                 let body = draft.body

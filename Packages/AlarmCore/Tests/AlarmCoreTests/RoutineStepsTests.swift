@@ -473,6 +473,15 @@ import Testing
         #expect(RoutineCycle.around(saved, now: at(10, 5), calendar: calendar).current?.at == at(6, 0))
     }
 
+    /// An alarm made offline has not rung before abera.tech lists it.
+    @Test func anAlarmMadeOfflineHasNotRungYet() throws {
+        let draft = RoutineDraft(
+            label: "Stretch", hour: 6, minute: 0, days: [1, 2, 3, 4, 5, 6, 7], steps: [medication])
+        let shown = RoutineChange.overlay(AlertsState(), [.create(local: UUID(), draft: draft)])
+        let routine = try #require(shown.routines.first)
+        #expect(RoutineCycle.around(routine, now: at(10, 5), calendar: calendar).current == nil)
+    }
+
     /// The phone keeps when an alarm was made across later saves.
     @Test func aSyncKeepsWhenAnAlarmWasMade() async throws {
         let rig = rig([], now: at(10, 0))
