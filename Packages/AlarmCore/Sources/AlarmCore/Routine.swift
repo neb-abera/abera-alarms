@@ -37,17 +37,22 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// This routine's rings moved later, minutes by ring stamp. Read from
     /// the state's delays, never sent with the routine.
     public var delays: [String: Int] = [:]
+    /// Date ranges that ring at another time, or not at all, sorted by
+    /// start. An older server sends none.
+    public var exceptions: [RoutineException]
 
     enum CodingKeys: String, CodingKey {
-        case id, label, hour, minute, days, enabled, snoozeMinutes, steps, updatedAt, every, unit, startsOn, madeAt
+        case id, label, hour, minute, days, enabled, snoozeMinutes, steps, updatedAt, every, unit, startsOn, exceptions
+        case madeAt
         case repeatMode = "repeat"
     }
 
     public init(
         id: UUID, label: String, hour: Int, minute: Int, days: [Int], enabled: Bool = true, snoozeMinutes: Int = 9,
         steps: [RoutineStep] = [], updatedAt: Date? = nil, repeatMode: RoutineRepeat = .weekdays, every: Int = 1,
-        unit: RoutineUnit = .weeks, startsOn: String? = nil
+        unit: RoutineUnit = .weeks, startsOn: String? = nil, exceptions: [RoutineException] = []
     ) {
+        self.exceptions = exceptions
         self.id = id
         self.label = label
         self.hour = hour
@@ -81,6 +86,7 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
         every = (try? container.decodeIfPresent(Int.self, forKey: .every)) ?? 1
         unit = (try? container.decodeIfPresent(RoutineUnit.self, forKey: .unit)) ?? .weeks
         startsOn = try? container.decodeIfPresent(String.self, forKey: .startsOn)
+        exceptions = (try? container.decodeIfPresent([RoutineException].self, forKey: .exceptions)) ?? []
     }
 
     /// False for a ring-once routine: on weekdays with no days.
@@ -100,12 +106,16 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var draft: RoutineDraft {
         RoutineDraft(
             label: label, hour: hour, minute: minute, days: days, enabled: enabled, snoozeMinutes: snoozeMinutes,
-            steps: steps, repeatMode: repeatMode, every: every, unit: unit, startsOn: startsOn)
+            steps: steps, repeatMode: repeatMode, every: every, unit: unit, startsOn: startsOn, exceptions: exceptions)
     }
 
-    /// The next time it rings after `now`, in the phone's calendar.
+    /// The next time it rings after `now`, in the phone's calendar, its
+    /// exceptions applied.
     public func nextFire(after now: Date, calendar: Calendar = .current) -> Date? {
-        schedule.nextFire(after: now, calendar: calendar)
+        guard !exceptions.isEmpty else { return schedule.nextFire(after: now, calendar: calendar) }
+        return ExceptionCache.shared.fire(ExceptionCache.key(self, now, calendar, kind: 1)) {
+            schedule.nextFire(after: now, exceptions: exceptions, calendar: calendar)
+        }
     }
 
     /// "No repeat", "Every day", "Weekdays", "Weekends", or the short day names.
@@ -290,17 +300,21 @@ public struct RoutineDraft: Codable, Equatable, Sendable {
     public var every: Int
     public var unit: RoutineUnit
     public var startsOn: String?
+    /// The ranges, sent whole. Nil sends none, and abera.tech keeps its own:
+    /// a draft queued by a build before exceptions erases nothing.
+    public var exceptions: [RoutineException]?
 
     enum CodingKeys: String, CodingKey {
-        case label, hour, minute, days, enabled, snoozeMinutes, steps, every, unit, startsOn
+        case label, hour, minute, days, enabled, snoozeMinutes, steps, every, unit, startsOn, exceptions
         case repeatMode = "repeat"
     }
 
     public init(
         label: String = RoutineDraft.defaultLabel, hour: Int, minute: Int, days: [Int] = [], enabled: Bool = true,
         snoozeMinutes: Int = 9, steps: [RoutineStep] = [], repeatMode: RoutineRepeat = .weekdays, every: Int = 1,
-        unit: RoutineUnit = .weeks, startsOn: String? = nil
+        unit: RoutineUnit = .weeks, startsOn: String? = nil, exceptions: [RoutineException]? = nil
     ) {
+        self.exceptions = exceptions
         self.label = label
         self.hour = hour
         self.minute = minute
@@ -329,6 +343,7 @@ public struct RoutineDraft: Codable, Equatable, Sendable {
         every = (try? container.decodeIfPresent(Int.self, forKey: .every)) ?? 1
         unit = (try? container.decodeIfPresent(RoutineUnit.self, forKey: .unit)) ?? .weeks
         startsOn = try? container.decodeIfPresent(String.self, forKey: .startsOn)
+        exceptions = try? container.decodeIfPresent([RoutineException].self, forKey: .exceptions)
     }
 
     /// The label as sent: trimmed, and "Alarm" when empty.
@@ -346,6 +361,7 @@ public struct RoutineDraft: Codable, Equatable, Sendable {
         if !(1...30).contains(snoozeMinutes) { problems.append("Snooze must be 1 to 30 minutes.") }
         problems += repeatProblems
         problems += RoutineStep.problems(steps)
+        problems += RoutineException.problems(exceptions ?? [], for: body.schedule)
         return problems
     }
 
@@ -378,7 +394,16 @@ public struct RoutineDraft: Codable, Equatable, Sendable {
         body.days = Array(Set(days)).sorted()
         body.steps = steps.map(\.sent)
         if repeatMode == .weekdays, every == 1 { body.startsOn = nil }
+        body.exceptions = exceptions?.sorted { $0.from < $1.from }
         return body
+    }
+
+    /// The schedule the draft would ring on.
+    public var schedule: RoutineSchedule {
+        Routine(
+            id: UUID(), label: label, hour: hour, minute: minute, days: days, repeatMode: repeatMode, every: every,
+            unit: unit, startsOn: startsOn
+        ).schedule
     }
 }
 
@@ -446,7 +471,8 @@ public enum RoutineChange: Codable, Equatable, Sendable {
                 var made = Routine(
                     id: local, label: body.label, hour: body.hour, minute: body.minute, days: body.days,
                     enabled: body.enabled, snoozeMinutes: body.snoozeMinutes, steps: body.steps,
-                    repeatMode: body.repeatMode, every: body.every, unit: body.unit, startsOn: body.startsOn)
+                    repeatMode: body.repeatMode, every: body.every, unit: body.unit, startsOn: body.startsOn,
+                    exceptions: body.exceptions ?? [])
                 // Made on this phone and not yet on abera.tech: none of its
                 // rings has come. The sync that lists it sets the time.
                 made.madeAt = .distantFuture
@@ -465,6 +491,7 @@ public enum RoutineChange: Codable, Equatable, Sendable {
                 state.routines[index].every = body.every
                 state.routines[index].unit = body.unit
                 state.routines[index].startsOn = body.startsOn
+                if let exceptions = body.exceptions { state.routines[index].exceptions = exceptions }
                 // Saved again when abera.tech takes it: a ring-once routine rings after that.
                 state.routines[index].updatedAt = nil
             case .delete(let id):

@@ -376,10 +376,15 @@ public actor FakeAlertsServer: HTTPTransport {
         for routine in state.routines where !routine.steps.isEmpty {
             var ring = routine.schedule.nextFire(after: max(from, createdAt[routine.id] ?? from), calendar: calendar)
             while let time = ring, time <= at {
-                let cycle = RoutineCycle.make(routine, at: time, calendar: calendar)
+                guard let cycle = RoutineCycle.ringing(routine, at: time, calendar: calendar) else {
+                    // A day an exception turns off has no cycle.
+                    ring = routine.schedule.nextFire(after: time, calendar: calendar)
+                    continue
+                }
+                guard cycle.at <= at else { break }
                 cycles.append(
                     RoutineHistory.Cycle(
-                        routineId: routine.id, label: routine.label, cycle: cycle.stamp, at: time,
+                        routineId: routine.id, label: routine.label, cycle: cycle.stamp, at: cycle.at,
                         acknowledgedAt: acknowledged[cycle.key],
                         steps: cycle.steps.map { step in
                             let done = completions.first {
@@ -484,7 +489,27 @@ public actor FakeAlertsServer: HTTPTransport {
                 let sound = raw["sound"] as? String, PhoneSettings.sounds.contains(where: { $0.value == sound }),
                 let snooze = raw["snoozeMinutes"] as? Int, (1...30).contains(snooze)
             else { return respond(request, 400, Data()) }
-            state.phone = PhoneSettings(sound: sound, snoozeMinutes: snooze)
+            var phone = state.phone
+            phone.sound = sound
+            phone.snoozeMinutes = snooze
+            // As abera.tech: a travel field left out keeps the saved value, a blank address clears it.
+            if let buffer = raw["leaveBufferMinutes"] as? Int {
+                guard (0...PhoneSettings.maxLeaveBufferMinutes).contains(buffer) else {
+                    return respond(request, 400, Data())
+                }
+                phone.leaveBufferMinutes = buffer
+            }
+            if let mode = raw["travelMode"] as? String {
+                guard PhoneSettings.travelModes.contains(where: { $0.value == mode }) else {
+                    return respond(request, 400, Data())
+                }
+                phone.travelMode = mode
+            }
+            if let address = raw["homeAddress"] as? String {
+                let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+                phone.homeAddress = trimmed.isEmpty ? nil : trimmed
+            }
+            state.phone = phone
         case ("PUT", "/api/alerts/rules"):
             guard let data = request.httpBody, let body = try? JSONDecoder().decode(RulesRequest.self, from: data),
                 TypeRule.problems(body.rules).isEmpty,
@@ -564,7 +589,7 @@ public actor FakeAlertsServer: HTTPTransport {
                     id: id, label: draft.sentLabel, hour: draft.hour, minute: draft.minute, days: draft.days,
                     enabled: draft.enabled, snoozeMinutes: draft.snoozeMinutes, steps: draft.steps.map(\.sent),
                     updatedAt: now(), repeatMode: draft.repeatMode, every: draft.every, unit: draft.unit,
-                    startsOn: draft.startsOn))
+                    startsOn: draft.startsOn, exceptions: draft.exceptions ?? []))
             sortRoutines()
             return respond(request, 201, stateBody())
         case ("PUT", _) where path.hasPrefix("/api/alerts/routines/"):
@@ -584,6 +609,8 @@ public actor FakeAlertsServer: HTTPTransport {
             state.routines[index].startsOn = draft.startsOn
             // As abera.tech: a body with no steps keeps the ones stored.
             if Self.hasKey("steps", in: request) { state.routines[index].steps = draft.steps.map(\.sent) }
+            // A body with no exceptions keeps the stored ones, as abera.tech does.
+            if let exceptions = draft.exceptions { state.routines[index].exceptions = exceptions }
             state.routines[index].updatedAt = now()
             routineUpdates.append(state.routines[index])
             sortRoutines()
@@ -687,7 +714,8 @@ public actor FakeAlertsServer: HTTPTransport {
         object["stopAfterMinutes"] = nil
         object["settings"] = [
             "sound": pushoverSound, "stopAfterMinutes": state.stopAfterMinutes, "phoneSound": state.phone.sound,
-            "phoneSnoozeMinutes": state.phone.snoozeMinutes,
+            "phoneSnoozeMinutes": state.phone.snoozeMinutes, "leaveBufferMinutes": state.phone.leaveBufferMinutes,
+            "travelMode": state.phone.travelMode, "homeAddress": state.phone.homeAddress ?? NSNull(),
         ]
         return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
     }

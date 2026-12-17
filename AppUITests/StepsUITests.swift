@@ -1439,6 +1439,8 @@ final class StepsUITests: AlarmsUITestCase {
         app.terminate()
         app.launchArguments = ["-demo", "-demo-ring-soon", "-demo-weekly"]
         app.launch()
+        // The app opens on Day since 2026-12-15.
+        open("Alarms", in: app)
         // Gym's new ring opens its steps again, which can push Weekly review
         // below the screen, where the list has not built its row (Xcode 27,
         // CI, 2026-11-23). Scroll until the row exists.

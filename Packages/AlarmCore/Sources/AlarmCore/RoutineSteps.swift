@@ -190,11 +190,23 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
         return (routine, String(head.dropFirst(37)), step)
     }
 
-    /// The cycle a routine ring at `at` starts. A ring moved later rings,
-    /// with its steps, that many minutes after `at`.
+    /// The cycle the schedule plans at `planned`. An exception on its date
+    /// moves the ring to the exception's time, or leaves the cycle out when
+    /// off. A ring moved later rings, with its steps, that many minutes
+    /// after that. The stamp is always the planned one.
     static func make(_ routine: Routine, at planned: Date, calendar: Calendar) -> RoutineCycle {
+        ringing(routine, at: planned, calendar: calendar)
+            ?? RoutineCycle(
+                routineID: routine.id, stamp: routine.schedule.stamp(of: planned, calendar: calendar), at: planned,
+                steps: [])
+    }
+
+    /// `make`, nil on a date an exception turns off.
+    static func ringing(_ routine: Routine, at planned: Date, calendar: Calendar) -> RoutineCycle? {
         let stamp = routine.schedule.stamp(of: planned, calendar: calendar)
-        let at = planned.addingTimeInterval(TimeInterval((routine.delays[stamp] ?? 0) * 60))
+        guard let rings = routine.schedule.ring(planned: planned, exceptions: routine.exceptions, calendar: calendar)
+        else { return nil }
+        let at = rings.addingTimeInterval(TimeInterval((routine.delays[stamp] ?? 0) * 60))
         // A step counts its days from the stamp's day, as abera.tech does:
         // a ring the clocks moved past midnight keeps the steps of its own day.
         let day = StepDays.date(String(stamp.prefix(10)), calendar: calendar) ?? planned
@@ -225,6 +237,14 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
             let cycle = make(routine, at: ring, calendar: calendar)
             return ring <= now ? (cycle, nil) : (nil, cycle)
         }
+        if !routine.exceptions.isEmpty {
+            // Rings fall on whole minutes, so one answer holds for a whole second.
+            let key = ExceptionCache.key(routine, now, calendar, kind: 0)
+            let (current, next) = ExceptionCache.shared.around(key) {
+                aroundWithExceptions(routine, now: now, calendar: calendar)
+            }
+            return (current, next)
+        }
         let last: Date?
         if schedule.fitsSystemRepeat {
             last = RoutineRing.latestRing(schedule, atOrBefore: now, window: 8 * 86_400, calendar: calendar)
@@ -239,8 +259,8 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
             return ring
         }
         let next = schedule.nextFire(after: now, calendar: calendar)
-        var current = previous.map { make(routine, at: $0, calendar: calendar) }
-        var coming = next.map { make(routine, at: $0, calendar: calendar) }
+        var current = previous.flatMap { ringing(routine, at: $0, calendar: calendar) }
+        var coming = next.flatMap { ringing(routine, at: $0, calendar: calendar) }
         // A ring delayed past the rings after it is still the one to come,
         // or, once it has rung, the one under way.
         for cycle in moved(routine, before: previous ?? now, now: now, calendar: calendar) {
@@ -251,6 +271,70 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
             }
         }
         return (current, coming)
+    }
+
+    /// `around` for a routine with exceptions. A range can move a ring to
+    /// any time of its date, before or after the planned time, or turn
+    /// rings off for up to a year. So the planned rings from 2 days before
+    /// `now` to 2 days after are all made into cycles, and the walk goes on
+    /// past rings turned off, both ways, for up to 400 rings.
+    static func aroundWithExceptions(_ routine: Routine, now: Date, calendar: Calendar) -> (
+        current: RoutineCycle?, next: RoutineCycle?
+    ) {
+        let schedule = routine.schedule
+        let slack: TimeInterval = 2 * 86_400
+        var planned: [Date] = []
+        var probe = schedule.nextFire(after: now.addingTimeInterval(-slack), calendar: calendar)
+        var walked = 0
+        while let ring = probe, walked < 400 {
+            planned.append(ring)
+            walked += 1
+            let made = ringing(routine, at: ring, calendar: calendar)
+            // Past the window, keep going only until a ring sounds after `now`.
+            if ring > now.addingTimeInterval(slack), let made, made.at > now { break }
+            probe = schedule.nextFire(after: ring, calendar: calendar)
+        }
+        // Back past the window while every ring there is off.
+        let earliest = planned.first ?? now
+        var back = earliest
+        for _ in 0..<400 {
+            let before: Date?
+            if schedule.fitsSystemRepeat {
+                before = RoutineRing.latestRing(
+                    schedule, atOrBefore: back.addingTimeInterval(-1), window: 8 * 86_400, calendar: calendar)
+            } else {
+                before = schedule.lastFire(atOrBefore: back.addingTimeInterval(-1), calendar: calendar)
+            }
+            guard let ring = before else { break }
+            if let saved = routine.updatedAt, !schedule.fitsSystemRepeat, ring <= saved { break }
+            if let made = routine.madeAt, ring <= made { break }
+            planned.append(ring)
+            back = ring
+            if ringing(routine, at: ring, calendar: calendar) != nil { break }
+        }
+        // Days an exception adds, near now and the first ones after.
+        planned += schedule.addedRings(
+            routine.exceptions, from: now.addingTimeInterval(-slack), through: now.addingTimeInterval(400 * 86_400),
+            calendar: calendar)
+        // No ring from before the alarm was made.
+        if let made = routine.madeAt { planned.removeAll { $0 <= made } }
+        var cycles = planned.compactMap { ringing(routine, at: $0, calendar: calendar) }
+        cycles += moved(routine, before: earliest, now: now, calendar: calendar)
+        var seen = Set<String>()
+        cycles = cycles.filter { seen.insert($0.stamp).inserted }
+        let current = cycles.filter { $0.at <= now }.max { $0.at < $1.at }
+        let next = cycles.filter { $0.at > now }.min { $0.at < $1.at }
+        return (current, next)
+    }
+
+    /// When the schedule planned the cycle with `stamp`: the ring before any
+    /// exception or delay. Nil when the stamp names no ring of the series.
+    static func plannedRing(_ stamp: String, of routine: Routine, calendar: Calendar) -> Date? {
+        let schedule = routine.schedule
+        guard let named = plannedDate(stamp, calendar: calendar) else { return nil }
+        return schedule.fitsSystemRepeat || !schedule.isElapsed
+            ? CivilDate(iso: String(stamp.prefix(10))).flatMap({ schedule.ring(on: $0, calendar: calendar) })
+            : schedule.ring(stamped: stamp, near: named, calendar: calendar)
     }
 
     /// The cycles planned before `before`, in the last 7 days, that a delay
@@ -270,8 +354,9 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
                 planned < before,
                 planned >= now.addingTimeInterval(-TimeInterval(RoutineDelay.minutes.upperBound * 60) - 86_400)
             else { return nil }
-            let cycle = make(routine, at: planned, calendar: calendar)
-            guard cycle.stamp == stamp else { return nil }
+            guard let cycle = ringing(routine, at: planned, calendar: calendar), cycle.stamp == stamp else {
+                return nil
+            }
             let last = cycle.steps.last?.at ?? cycle.at
             return last.addingTimeInterval(86_400) > now ? cycle : nil
         }
@@ -299,16 +384,33 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
         guard let next else { return cycles }
         cycles.append(next)
         guard routine.repeats else { return cycles }
-        // The rings after the next one, by their planned times.
-        var planned = next.at.addingTimeInterval(-TimeInterval((next.delay(in: routine) ?? 0) * 60))
+        // The rings after the next one, by their planned times. An exception
+        // moves a ring within its own date, so a planned ring up to a day past
+        // the window may still sound inside it.
+        var planned =
+            plannedRing(next.stamp, of: routine, calendar: calendar)
+            ?? next.at.addingTimeInterval(-TimeInterval((next.delay(in: routine) ?? 0) * 60))
+        let reach = now.addingTimeInterval(ahead + (routine.exceptions.isEmpty ? 0 : 86_400))
+        var walked = 0
         while let after = routine.schedule.nextFire(after: planned, calendar: calendar),
-            after <= now.addingTimeInterval(ahead), cycles.count < 16
+            after <= reach, cycles.count < 16, walked < 2000
         {
             planned = after
-            let cycle = make(routine, at: after, calendar: calendar)
+            walked += 1
+            guard let cycle = ringing(routine, at: after, calendar: calendar),
+                cycle.at <= now.addingTimeInterval(ahead) || routine.exceptions.isEmpty
+            else { continue }
             if !cycles.contains(where: { $0.stamp == cycle.stamp }) { cycles.append(cycle) }
         }
-        return cycles
+        for added in routine.schedule.addedRings(
+            routine.exceptions, from: now, through: now.addingTimeInterval(ahead + 86_400), calendar: calendar)
+        where cycles.count < 16 {
+            guard let cycle = ringing(routine, at: added, calendar: calendar), cycle.at > now,
+                cycle.at <= now.addingTimeInterval(ahead), !cycles.contains(where: { $0.stamp == cycle.stamp })
+            else { continue }
+            cycles.append(cycle)
+        }
+        return cycles.sorted { $0.at < $1.at }
     }
 }
 

@@ -40,6 +40,9 @@ public struct AlertsState: Codable, Equatable, Sendable {
     /// Rings moved later, for cycles from two days ago on. An older server
     /// sends none.
     public var routineDelays: [RoutineDelay] { didSet { attachDelays() } }
+    /// How far the listed events reach: abera.tech sends none after it. Nil
+    /// from an older server.
+    public var horizon: Date?
 
     /// abera.tech's own default.
     public static let defaultStopAfterMinutes = 180
@@ -86,7 +89,7 @@ public struct AlertsState: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case configured, timeZone, mutedUntil, lastFetchAt, lastFetchError, lastSuccessAt, calendarWrite, alerts,
             routines, countdowns, phone, settings, routineRings, stopAfterMinutes, rules, routineCompletions,
-            routineOutcomes, routineDelays
+            routineOutcomes, routineDelays, horizon
     }
 
     private struct ServerSettings: Decodable {
@@ -99,7 +102,14 @@ public struct AlertsState: Codable, Equatable, Sendable {
     private struct ServerPhoneSettings: Decodable {
         var phoneSound: String?
         var phoneSnoozeMinutes: Int?
-        var phone: PhoneSettings { PhoneSettings(checked: phoneSound, snoozeMinutes: phoneSnoozeMinutes) }
+        var leaveBufferMinutes: Int?
+        var travelMode: String?
+        var homeAddress: String?
+        var phone: PhoneSettings {
+            PhoneSettings(
+                checked: phoneSound, snoozeMinutes: phoneSnoozeMinutes, leaveBufferMinutes: leaveBufferMinutes,
+                travelMode: travelMode, homeAddress: homeAddress)
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -121,6 +131,7 @@ public struct AlertsState: Codable, Equatable, Sendable {
         try container.encode(routineCompletions, forKey: .routineCompletions)
         try container.encode(routineOutcomes, forKey: .routineOutcomes)
         try container.encode(routineDelays, forKey: .routineDelays)
+        try container.encodeIfPresent(horizon, forKey: .horizon)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -153,6 +164,7 @@ public struct AlertsState: Codable, Equatable, Sendable {
             try container.decodeIfPresent([RoutineCompletion].self, forKey: .routineCompletions) ?? []
         routineOutcomes = try container.decodeIfPresent([RoutineOutcome].self, forKey: .routineOutcomes) ?? []
         routineDelays = try container.decodeIfPresent([RoutineDelay].self, forKey: .routineDelays) ?? []
+        horizon = try container.decodeIfPresent(Date.self, forKey: .horizon)
         attachDelays()
     }
 }
@@ -177,6 +189,9 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
     public var recurring: Bool
     /// Null when the feed gives no end.
     public var endsAt: Date?
+    /// The event takes whole days. An older server sends none, and the day
+    /// view then judges by its times.
+    public var allDay: Bool
     public var acknowledged: Bool
     public var acknowledgedAt: Date?
     /// "phone", "browser" or "pushover".
@@ -213,6 +228,7 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
         typeFrom: String? = nil,
         recurring: Bool = false,
         endsAt: Date? = nil,
+        allDay: Bool = false,
         acknowledged: Bool = false,
         acknowledgedAt: Date? = nil,
         acknowledgedVia: String? = nil
@@ -228,6 +244,7 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
         self.typeFrom = typeFrom
         self.recurring = recurring
         self.endsAt = endsAt
+        self.allDay = allDay
         self.acknowledged = acknowledged
         self.acknowledgedAt = acknowledgedAt
         self.acknowledgedVia = acknowledgedVia
@@ -246,6 +263,7 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
         typeFrom = try container.decodeIfPresent(String.self, forKey: .typeFrom)
         recurring = try container.decodeIfPresent(Bool.self, forKey: .recurring) ?? false
         endsAt = try container.decodeIfPresent(Date.self, forKey: .endsAt)
+        allDay = try container.decodeIfPresent(Bool.self, forKey: .allDay) ?? false
         acknowledged = try container.decodeIfPresent(Bool.self, forKey: .acknowledged) ?? false
         acknowledgedAt = try container.decodeIfPresent(Date.self, forKey: .acknowledgedAt)
         acknowledgedVia = try container.decodeIfPresent(String.self, forKey: .acknowledgedVia)
@@ -268,6 +286,17 @@ public enum Acknowledgement {
 public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
     public var sound: String
     public var snoozeMinutes: Int
+    /// How long before the time to leave the morning routine should end.
+    public var leaveBufferMinutes: Int
+    /// "driving", "walking" or "transit".
+    public var travelMode: String
+    /// Where the trip to the first event starts when the phone may not read its location.
+    public var homeAddress: String?
+
+    public static let travelModes: [(value: String, label: String)] = [
+        ("driving", "Driving"), ("walking", "Walking"), ("transit", "Transit"),
+    ]
+    public static let maxLeaveBufferMinutes = 240
 
     /// The sounds the app bundles, as the server names them, with their labels.
     public static let sounds: [(value: String, label: String)] = [
@@ -275,21 +304,35 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
         ("beacon", "Beacon"),
     ]
 
-    public init(sound: String = "default", snoozeMinutes: Int = 9) {
+    public init(
+        sound: String = "default", snoozeMinutes: Int = 9, leaveBufferMinutes: Int = 10, travelMode: String = "driving",
+        homeAddress: String? = nil
+    ) {
         self.sound = sound
         self.snoozeMinutes = snoozeMinutes
+        self.leaveBufferMinutes = leaveBufferMinutes
+        self.travelMode = travelMode
+        self.homeAddress = homeAddress
     }
 
     enum CodingKeys: String, CodingKey {
-        case sound, snoozeMinutes
+        case sound, snoozeMinutes, leaveBufferMinutes, travelMode, homeAddress
     }
 
     /// A sound this build does not bundle plays the iPhone default. Snooze
-    /// stays within 1 to 30 minutes.
-    init(checked sound: String?, snoozeMinutes: Int?) {
+    /// stays within 1 to 30 minutes. An older server sends none of the
+    /// last three.
+    init(
+        checked sound: String?, snoozeMinutes: Int?, leaveBufferMinutes: Int? = nil, travelMode: String? = nil,
+        homeAddress: String? = nil
+    ) {
         let sound = sound ?? "default"
         self.sound = Self.sounds.contains { $0.value == sound } ? sound : "default"
         self.snoozeMinutes = min(30, max(1, snoozeMinutes ?? 9))
+        self.leaveBufferMinutes = min(Self.maxLeaveBufferMinutes, max(0, leaveBufferMinutes ?? 10))
+        let mode = travelMode ?? "driving"
+        self.travelMode = Self.travelModes.contains { $0.value == mode } ? mode : "driving"
+        self.homeAddress = homeAddress
     }
 
     /// Reads the phone's own copy ({sound, snoozeMinutes}). The server's
@@ -299,17 +342,29 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             checked: try container.decodeIfPresent(String.self, forKey: .sound),
-            snoozeMinutes: try container.decodeIfPresent(Int.self, forKey: .snoozeMinutes))
+            snoozeMinutes: try container.decodeIfPresent(Int.self, forKey: .snoozeMinutes),
+            leaveBufferMinutes: try container.decodeIfPresent(Int.self, forKey: .leaveBufferMinutes),
+            travelMode: try container.decodeIfPresent(String.self, forKey: .travelMode),
+            homeAddress: try container.decodeIfPresent(String.self, forKey: .homeAddress))
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(sound, forKey: .sound)
         try container.encode(snoozeMinutes, forKey: .snoozeMinutes)
+        try container.encode(leaveBufferMinutes, forKey: .leaveBufferMinutes)
+        try container.encode(travelMode, forKey: .travelMode)
+        try container.encodeIfPresent(homeAddress, forKey: .homeAddress)
     }
 
-    /// The body PUT /api/alerts/phone-settings takes.
-    var body: [String: AnyCodableValue] { ["sound": .string(sound), "snoozeMinutes": .int(snoozeMinutes)] }
+    /// The body PUT /api/alerts/phone-settings takes. A blank home address clears it.
+    var body: [String: AnyCodableValue] {
+        [
+            "sound": .string(sound), "snoozeMinutes": .int(snoozeMinutes),
+            "leaveBufferMinutes": .int(leaveBufferMinutes),
+            "travelMode": .string(travelMode), "homeAddress": .string(homeAddress ?? ""),
+        ]
+    }
 }
 
 /// A string or an integer in a JSON body.
