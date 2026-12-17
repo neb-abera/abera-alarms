@@ -472,6 +472,8 @@ struct StepRows: View {
     let open: (RoutineCycle, RoutineCycle.StepRing) -> Void
     /// Opens the editor that sets the step's own time and repeat as an alarm.
     var separate: (RoutineStep) -> Void = { _ in }
+    /// Opens a change for the step: another offset or off, for a while.
+    var change: (RoutineStep) -> Void = { _ in }
 
     /// Each step is its own row, so each swipes on its own. Only the time
     /// line under a step ticks. The rows are in the alarm's own order,
@@ -584,6 +586,10 @@ struct StepRows: View {
             // press that separate and delete a step (2026-12-02).
             Menu {
                 Button("Note or Photo", systemImage: "square.and.pencil") { open(cycle, ring) }
+                if routine.repeats {
+                    Button("Change for a While…", systemImage: "calendar.badge.clock") { change(ring.step) }
+                        .accessibilityIdentifier("menu-change-step")
+                }
                 moveButtons(ring.step)
                 Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(ring.step) }
                     .accessibilityIdentifier("menu-separate-step")

@@ -278,3 +278,29 @@ import Testing
         #expect(EventEdit.leadProblems([15, 15]) == ["Two reminders are at the same time."])
     }
 }
+
+/// Time to leave for each event that rings it, not only the first with a place.
+@Suite struct LeaveByEveryEventTests {
+    let base = DayTimelineTests()
+
+    @Test func aLaterEventThatRingsItsTimeToLeaveGetsItsOwnRow() {
+        let office = PlannedAlert(
+            key: "office", title: "Office", location: "1 Main St", startsAt: base.at(17, 9, 0),
+            alertAt: base.at(17, 8, 45), type: AlertType.none, endsAt: base.at(17, 10, 0))
+        let dentist = PlannedAlert(
+            key: "dentist", title: "Dentist", location: "2 Oak Ave", startsAt: base.at(17, 14, 0),
+            alertAt: base.at(17, 13, 45), type: AlertType.none, endsAt: base.at(17, 15, 0), leaveBy: true)
+        let state = AlertsState(configured: true, alerts: [office, dentist], routines: [])
+        let travel = [
+            "office": TravelEstimate(seconds: 1800, origin: .here),
+            "dentist": TravelEstimate(seconds: 1200, origin: .here),
+        ]
+        let plan = DayTimeline.plan(
+            state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar, travel: travel)
+        #expect(plan.places.map(\.key) == ["office", "dentist"])
+        let leaves = plan.items.filter { if case .leaveBy = $0.kind { true } else { false } }
+        #expect(leaves.map(\.at) == [base.at(17, 8, 30), base.at(17, 13, 40)])
+        // The first rings only when its event says so. The dentist's does.
+        #expect(leaves.map(\.sounds) == [false, true])
+    }
+}

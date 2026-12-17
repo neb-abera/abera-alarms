@@ -246,14 +246,13 @@ struct ExceptionSheet: View {
         if exception.off {
             what = step == nil ? "Off" : "\(whose)is off"
         } else if let step {
-            what = "\(step.label) rings \(offset.minutes) min after the step before"
+            what = "\(step.label) rings \(offset.minutes) min after the one before it"
         } else {
             what = "Rings at \(exception.timeText)"
         }
         let normal =
-            step.map { "\($0.offsetMinutes) min after the step before" }
-            ?? String(format: "at %02d:%02d", schedule.hour, schedule.minute)
-        return "\(what) \(exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()), then \(normal) again."
+            step == nil ? String(format: "at %02d:%02d", schedule.hour, schedule.minute) : "at its normal time"
+        return "\(what) \(exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()), then rings \(normal) again."
     }
 
     var body: some View {

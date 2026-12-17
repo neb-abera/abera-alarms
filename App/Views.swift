@@ -736,7 +736,7 @@ struct NotificationsSection: View {
 
     var body: some View {
         Section {
-            Toggle("Reminders", isOn: $on)
+            Toggle("Remind me", isOn: $on)
                 .accessibilityIdentifier("event-alert")
             if on {
                 Picker("Rings", selection: $type) {
@@ -747,7 +747,7 @@ struct NotificationsSection: View {
                 ForEach(Array($leads.enumerated()), id: \.element.id) { index, $lead in
                     HStack {
                         SpanField(
-                            title: "Before the start", span: $lead.span, id: "event-lead-\(index)",
+                            title: "Before", span: $lead.span, id: "event-lead-\(index)",
                             focus: index == 0 ? leadFocus : nil)
                         Button(role: .destructive) {
                             let id = lead.id

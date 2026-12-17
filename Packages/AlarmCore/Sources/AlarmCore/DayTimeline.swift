@@ -68,6 +68,20 @@ public struct DayPlan: Equatable, Sendable {
     public var items: [DayItem]
     /// The day's first timed event with a place, when it has one.
     public var firstPlace: PlannedAlert?
+
+    /// The events whose trip Maps should work out: the first with a place,
+    /// and every other one that rings its time to leave.
+    public var places: [PlannedAlert] {
+        var places = firstPlace.map { [$0] } ?? []
+        for item in items {
+            if case .event(let event, _) = item.kind, event.leaveBy, event.key != firstPlace?.key,
+                !(event.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+            {
+                places.append(event)
+            }
+        }
+        return places
+    }
 }
 
 /// The day view: routine rings, their steps, and calendar events on one
@@ -183,6 +197,15 @@ public enum DayTimeline {
             if case .event(let event, _) = items[index].kind, let count = inside[event.key] {
                 items[index].conflicts.append(.ringsInside(count: count))
             }
+        }
+
+        // Leave by each other event that rings its time to leave, when Maps knows the trip.
+        let firstKey = firstPlace(events, calendar: calendar)?.key
+        for event in events where event.leaveBy && event.key != firstKey && !isAllDay(event, calendar: calendar) {
+            guard let trip = travel[event.key] else { continue }
+            let leave = LeaveBy(event: event, at: event.startsAt.addingTimeInterval(-trip.seconds), travel: trip)
+            items.append(
+                DayItem(id: "leave-" + event.key, at: leave.at, kind: .leaveBy(leave), conflicts: [], sounds: true))
         }
 
         // Leave by the first event with a place.

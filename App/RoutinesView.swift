@@ -27,6 +27,7 @@ struct RoutinesView: View {
         var id: String { cycle.key }
     }
     @State private var separating: Separating?
+    @State private var changing: Changing?
     /// An alarm the editor saved and is to go under another, by their ids,
     /// held until the editor has closed.
     @State private var pendingMove: (child: UUID, parent: UUID)?
@@ -44,6 +45,22 @@ struct RoutinesView: View {
         var parent: Routine
         var id: String { child.id.uuidString + parent.id.uuidString }
     }
+    /// A change being made to an alarm, or to one of its steps.
+    struct Changing: Identifiable {
+        var routine: Routine
+        var editing: ExceptionSheet.Editing
+        var id: String { routine.id.uuidString + editing.id }
+
+        /// The change sheet for the whole alarm or one step, starting today.
+        static func new(_ routine: Routine, step: RoutineStep? = nil) -> Changing {
+            Changing(
+                routine: routine,
+                editing: .new(
+                    from: CivilDate(Date(), in: .current),
+                    step: step.map { .init(id: $0.id, label: $0.label, offsetMinutes: $0.offsetMinutes) }))
+        }
+    }
+
     /// A step about to become an alarm of its own.
     struct Separating: Identifiable {
         var step: RoutineStep
@@ -140,8 +157,12 @@ struct RoutinesView: View {
                             Task { await model.deleteRoutine(routine) }
                         }
                     }
-                    // A swipe right shows or hides the alarm's steps.
+                    // A swipe right changes the alarm for a while, and shows or hides its steps.
                     .swipeActions(edge: .leading) {
+                        if routine.repeats {
+                            Button("Change") { changing = .new(routine) }
+                                .tint(.indigo)
+                        }
                         if !routine.steps.isEmpty {
                             let open = model.stepsOpen(routine, at: Date())
                             Button(open ? "Hide Steps" : "Show Steps") {
@@ -150,37 +171,11 @@ struct RoutinesView: View {
                             .tint(.blue)
                         }
                     }
-                    .contextMenu {
-                        Button("Edit", systemImage: "pencil") { editing = routine }
-                        if case .mark(let cycle) = model.ringControls(routine, at: Date()).last {
-                            Button("Done for \(StepText.when(cycle.at))", systemImage: "checkmark.circle") {
-                                Task { await model.mark(routine, cycle: cycle, .done) }
-                            }
-                            Button("Skip \(StepText.when(cycle.at))", systemImage: "forward") {
-                                Task { await model.mark(routine, cycle: cycle, .skipped) }
-                            }
+                    .contextMenu { rowMenu(routine) }
+                    if !selecting {
+                        ChangeNotes(routine: routine) { exception in
+                            changing = Changing(routine: routine, editing: .existing(exception))
                         }
-                        let others = model.routines.filter { $0.id != routine.id }
-                        if !others.isEmpty {
-                            Menu("Make a Step of…", systemImage: "arrow.turn.down.right") {
-                                ForEach(others) { parent in
-                                    Button(
-                                        "\(parent.label), \(RoutineText.time(hour: parent.hour, minute: parent.minute))"
-                                    ) {
-                                        moving = Moving(child: routine, parent: parent)
-                                    }
-                                }
-                            }
-                            .accessibilityIdentifier("make-step-of")
-                        }
-                        if !routine.steps.isEmpty {
-                            Button("Steps, This Time and Next", systemImage: "checklist") { checklist = routine }
-                                .accessibilityIdentifier("open-checklist")
-                        }
-                        Button("Delete", systemImage: "trash", role: .destructive) {
-                            Task { await model.deleteRoutine(routine) }
-                        }
-                        .accessibilityIdentifier("context-delete")
                     }
                     if !selecting {
                         ForEach(model.ringControls(routine, at: Date()), id: \.self) { control in
@@ -198,7 +193,8 @@ struct RoutinesView: View {
                                 open: { cycle, ring in
                                     openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring)
                                 },
-                                separate: { step in separating = Separating(step: step, parent: routine) })
+                                separate: { step in separating = Separating(step: step, parent: routine) },
+                                change: { step in changing = .new(routine, step: step) })
                         }
                     }
                 }
@@ -307,6 +303,14 @@ struct RoutinesView: View {
             .sheet(item: $separating) { separating in
                 RoutineEditor(model: model, routine: nil, separating: separating)
             }
+            .sheet(item: $changing) { changing in
+                let routine = model.routines.first { $0.id == changing.routine.id } ?? changing.routine
+                ExceptionSheet(
+                    editing: changing.editing, schedule: routine.schedule, routineDays: routine.days,
+                    steps: routine.steps.map { .init(id: $0.id, label: $0.label, offsetMinutes: $0.offsetMinutes) },
+                    save: { exception in Task { await model.saveException(routine, exception) } },
+                    delete: { id in Task { await model.deleteException(routine, id: id) } })
+            }
             .sheet(
                 item: $editing,
                 onDismiss: {
@@ -326,6 +330,49 @@ struct RoutinesView: View {
             }
         }
     }
+
+    /// The long press on an alarm: edit, change for a while, Done or Skip,
+    /// make it a step, its checklist, and delete.
+    @ViewBuilder
+    private func rowMenu(_ routine: Routine) -> some View {
+        Button("Edit", systemImage: "pencil") { editing = routine }
+        if routine.repeats {
+            Button("Change for a While…", systemImage: "calendar.badge.clock") {
+                changing = .new(routine)
+            }
+            .accessibilityIdentifier("context-change")
+        }
+        if case .mark(let cycle) = model.ringControls(routine, at: Date()).last {
+            Button("Done for \(StepText.when(cycle.at))", systemImage: "checkmark.circle") {
+                Task { await model.mark(routine, cycle: cycle, .done) }
+            }
+            Button("Skip \(StepText.when(cycle.at))", systemImage: "forward") {
+                Task { await model.mark(routine, cycle: cycle, .skipped) }
+            }
+        }
+        let others = model.routines.filter { $0.id != routine.id }
+        if !others.isEmpty {
+            Menu("Make a Step of…", systemImage: "arrow.turn.down.right") {
+                ForEach(others) { parent in
+                    Button(
+                        "\(parent.label), \(RoutineText.time(hour: parent.hour, minute: parent.minute))"
+                    ) {
+                        moving = Moving(child: routine, parent: parent)
+                    }
+                }
+            }
+            .accessibilityIdentifier("make-step-of")
+        }
+        if !routine.steps.isEmpty {
+            Button("Steps, This Time and Next", systemImage: "checklist") { checklist = routine }
+                .accessibilityIdentifier("open-checklist")
+        }
+        Button("Delete", systemImage: "trash", role: .destructive) {
+            Task { await model.deleteRoutine(routine) }
+        }
+        .accessibilityIdentifier("context-delete")
+    }
+
 }
 
 struct RoutineRow: View {
@@ -949,5 +996,44 @@ struct UndoDeleteBar: View {
             try? await Task.sleep(for: .seconds(AppModel.undoSeconds))
             model.forgetDeleted(deleted)
         }
+    }
+}
+
+/// The changes an alarm holds now or later, one line each under its row,
+/// so an alarm marked with a change says so in the list. A tap opens the
+/// change. Neb asked on 2026-12-17 to mark an alarm or a step with a change
+/// in the Alarms tab.
+struct ChangeNotes: View {
+    let routine: Routine
+    let open: (RoutineException) -> Void
+
+    var body: some View {
+        let today = CivilDate(Date(), in: .current)
+        ForEach(routine.exceptions.filter { ($0.end ?? today) >= today }) { exception in
+            Button {
+                open(exception)
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(name(exception)): \(exception.behaviorText)")
+                        Text(exception.lastsText).foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+                } icon: {
+                    Image(systemName: "calendar.badge.clock").foregroundStyle(.indigo)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 20)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("change-note-\(routine.label)-\(exception.from)")
+        }
+    }
+
+    private func name(_ exception: RoutineException) -> String {
+        guard let id = exception.stepID else { return "Changed" }
+        return routine.steps.first { $0.id == id }?.label ?? "A removed step"
     }
 }
