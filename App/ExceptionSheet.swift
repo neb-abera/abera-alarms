@@ -127,6 +127,8 @@ struct ExceptionSheet: View {
     let routineDays: [Int]
     /// The alarm's steps, to name the one a change is for.
     var steps: [Target] = []
+    /// The alarm's other changes: a new one that covers the same day says so before Save.
+    var others: [RoutineException] = []
     let save: (RoutineException) -> Void
     var delete: ((UUID) -> Void)?
     @Environment(\.dismiss) private var dismiss
@@ -147,12 +149,13 @@ struct ExceptionSheet: View {
 
     init(
         editing: Editing, schedule: RoutineSchedule, routineDays: [Int], steps: [Target] = [],
-        save: @escaping (RoutineException) -> Void, delete: ((UUID) -> Void)? = nil
+        others: [RoutineException] = [], save: @escaping (RoutineException) -> Void, delete: ((UUID) -> Void)? = nil
     ) {
         self.editing = editing
         self.schedule = schedule
         self.routineDays = routineDays
         self.steps = steps
+        self.others = others
         self.save = save
         self.delete = delete
         let calendar = Calendar.current
@@ -232,7 +235,9 @@ struct ExceptionSheet: View {
     }
 
     private var problems: [String] {
-        var problems = RoutineException.problems([exception], for: schedule)
+        let exception = exception
+        var problems = RoutineException.problems(
+            others.filter { $0.id != exception.id } + [exception], for: schedule)
         if lasts == .next, last == nil { problems.append("The alarm does not ring that many times in two years.") }
         return problems
     }

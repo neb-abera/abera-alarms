@@ -342,14 +342,14 @@ struct DayRingRow: View {
             switch control {
             case .mark(let cycle):
                 GoOffButtons(
-                    id: "day-ring-\(routine.label)",
+                    id: "day-ring-\(routine.label)-\(cycle.stamp)",
                     done: { Task { await model.mark(routine, cycle: cycle, .done) } },
                     delay: { minutes in Task { await model.delay(routine, cycle: cycle, minutes: minutes) } },
                     otherDelay: delay,
                     skip: { Task { await model.mark(routine, cycle: cycle, .skipped) } })
             case .marked(let cycle, let outcome):
                 GoOffMark(
-                    id: "day-ring-\(routine.label)",
+                    id: "day-ring-\(routine.label)-\(cycle.stamp)",
                     text: outcome.status == .done ? "Done" : "Skipped", done: outcome.status == .done,
                     undo: { Task { await model.unmark(routine, cycle: cycle) } })
             case nil:
@@ -391,10 +391,15 @@ struct DayStepRow: View {
     var body: some View {
         let done = model.completion(routine, ring)
         VStack(alignment: .leading, spacing: 6) {
-            AgendaLine(
-                at: ring.at, symbol: "arrow.turn.down.right", tint: .secondary, title: ring.step.label,
-                detail: detail, struck: done != nil, dimmed: done != nil
-            ) {
+            HStack(alignment: .firstTextBaseline) {
+                AgendaLine(
+                    at: ring.at, symbol: "arrow.turn.down.right", tint: .secondary, title: ring.step.label,
+                    detail: detail, struck: done != nil, dimmed: done != nil
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("day-step-\(ring.step.label)-\(cycle.stamp)")
+                .contentShape(Rectangle())
+                .onTapGesture { open() }
                 Button {
                     Task {
                         if done == nil {
@@ -413,9 +418,6 @@ struct DayStepRow: View {
                 .accessibilityLabel(done == nil ? "Check off \(ring.step.label)" : "Undo \(ring.step.label)")
                 .accessibilityIdentifier("day-check-\(ring.step.label)-\(cycle.stamp)")
             }
-            .contentShape(Rectangle())
-            .onTapGesture { open() }
-            .accessibilityIdentifier("day-step-\(ring.step.label)-\(cycle.stamp)")
             ForEach(item.conflicts, id: \.self) { conflict in
                 ConflictBox(
                     model: model, routine: routine, cycle: cycle, at: ring.at, conflict: conflict, id: item.id,
@@ -441,18 +443,19 @@ struct AgendaEventRow: View {
     let open: () -> Void
 
     var body: some View {
-        AgendaLine(
-            at: allDay ? nil : event.startsAt, timeText: "All day", symbol: "calendar", tint: .purple,
-            title: event.title, detail: detail, struck: event.skipped, dimmed: event.skipped
-        ) {
+        HStack(alignment: .firstTextBaseline) {
+            AgendaLine(
+                at: allDay ? nil : event.startsAt, timeText: "All day", symbol: "calendar", tint: .purple,
+                title: event.title, detail: detail, struck: event.skipped, dimmed: event.skipped
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("day-event-\(event.key)")
+            .contentShape(Rectangle())
+            .onTapGesture { if !event.isPending { open() } }
             if !event.isPending {
                 TypeMenu(model: model, alert: event, idPrefix: "day-event-type")
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("day-event-\(event.key)")
-        .contentShape(Rectangle())
-        .onTapGesture { if !event.isPending { open() } }
     }
 
     /// "Event until 11:00, 1 Main St, 2 reminders".
@@ -717,29 +720,36 @@ struct GoOffButtons: View {
     static let delays = [5, 10, 15, 30, 60]
 
     var body: some View {
-        HStack {
-            Button(action: done) { Text("Done").lineLimit(1).fixedSize() }
-                .tint(.green)
-                .accessibilityIdentifier("\(id)-done")
-            Button(action: skip) { Text("Skip").lineLimit(1).fixedSize() }
-                .tint(.orange)
-                .accessibilityIdentifier("\(id)-skip")
-            Menu {
-                ForEach(Self.delays, id: \.self) { minutes in
-                    Button("\(minutes) min") { delay(minutes) }
-                }
-                if let otherDelay {
-                    Button("Other…", action: otherDelay)
-                }
-            } label: {
-                Text("Delay").lineLimit(1).fixedSize()
-            }
-            .tint(.blue)
-            .accessibilityIdentifier("\(id)-delay")
+        // Beside the time column when it fits, under it at a large text
+        // size, and one per line at the largest.
+        ViewThatFits(in: .horizontal) {
+            HStack { buttons }.padding(.leading, 108)
+            HStack { buttons }
+            VStack(alignment: .leading, spacing: 8) { buttons }
         }
         .buttonStyle(.bordered)
         .font(.subheadline.weight(.semibold))
-        .padding(.leading, 108)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button(action: done) { Text("Done").lineLimit(1).fixedSize() }
+            .tint(.green)
+            .accessibilityIdentifier("\(id)-done")
+        Button(action: skip) { Text("Skip").lineLimit(1).fixedSize() }
+            .tint(.orange)
+            .accessibilityIdentifier("\(id)-skip")
+        Menu {
+            ForEach(Self.delays, id: \.self) { minutes in
+                Button("\(minutes) min") { delay(minutes) }
+            }
+            if let otherDelay {
+                Button("Other…", action: otherDelay)
+            }
+        } label: {
+            Text("Delay").lineLimit(1).fixedSize()
+        }
+        .tint(.blue)
+        .accessibilityIdentifier("\(id)-delay")
     }
 }
 

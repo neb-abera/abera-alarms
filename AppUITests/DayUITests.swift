@@ -75,8 +75,16 @@ final class DayUITests: AlarmsUITestCase {
         reach(row, in: app)
         row.swipeRight()
         let change = app.buttons["Change"]
-        XCTAssertTrue(change.waitForExistence(timeout: 5), app.debugDescription)
-        change.tap()
+        if change.waitForExistence(timeout: 5) {
+            change.tap()
+        } else {
+            // The long press holds the same: at the largest text the row is
+            // taller than the screen and a swipe may land on its text.
+            row.press(forDuration: 1.2)
+            let menu = app.buttons["context-change"]
+            XCTAssertTrue(menu.waitForExistence(timeout: 5), app.debugDescription)
+            menu.tap()
+        }
         XCTAssertTrue(app.buttons["save-exception"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
@@ -192,7 +200,9 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(revealRow(skip, in: app), app.debugDescription)
         skip.tap()
         XCTAssertTrue(waitForGone(conflict(app, containing: "Rings during")), app.debugDescription)
-        let mark = any(app, "day-ring-Get ready-mark")
+        let mark = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-ring-Get ready-' AND identifier ENDSWITH '-mark'")
+        ).firstMatch
         scrollTo(mark, in: app)
         XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"))
     }
@@ -219,10 +229,14 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(revealRow(check, in: app), app.debugDescription)
         check.tap()
         XCTAssertTrue(waitFor(check, labelContaining: "Undo Shower"))
-        let done = app.buttons["day-ring-Get ready-done"]
+        let done = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-ring-Get ready-' AND identifier ENDSWITH '-done'")
+        ).firstMatch
         scrollTo(done, in: app)
         done.tap()
-        let mark = any(app, "day-ring-Get ready-mark")
+        let mark = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-ring-Get ready-' AND identifier ENDSWITH '-mark'")
+        ).firstMatch
         XCTAssertTrue(revealRow(mark, in: app), app.debugDescription)
         XCTAssertTrue(waitFor(mark, labelContaining: "Done"), app.debugDescription)
         open("Alarms", in: app)
@@ -332,18 +346,25 @@ final class DayUITests: AlarmsUITestCase {
     func testASwipeOnAnAlarmChangesItForTheNextRingsAndDeletingItBringsTheTimeBack() {
         let app = launch("-demo-exception", tab: "Alarms")
         openChange("Commute", in: app)
-        // For the next 2 rings, at the time it starts with, an hour early.
+        // Commute rings on weekdays and holds a change for the next Saturday.
+        // For the next 9 rings reaches past it: the sheet says so and Save waits.
         let count = app.textFields["exception-count"]
-        replace(count, with: "2", in: app)
+        replace(count, with: "9", in: app)
+        let clash = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cover the same day'")).firstMatch
+        XCTAssertTrue(clash.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["save-exception"].isEnabled)
+        // For the next day, an hour early, then back to normal.
+        replace(count, with: "1", in: app)
+        app.segmentedControls["exception-unit"].buttons["days"].tap()
         let preview = any(app, "exception-preview")
-        XCTAssertTrue(waitFor(preview, labelContaining: "for the next 2 rings"), preview.label)
+        XCTAssertTrue(waitFor(preview, labelContaining: "for the next day"), preview.label)
         XCTAssertTrue(preview.label.contains("Rings at \(clock(6, 0))"), preview.label)
         XCTAssertTrue(preview.label.contains("then rings at \(clock(7, 0)) again"), preview.label)
         app.buttons["save-exception"].tap()
         let note = starting(app, "change-note-Commute-\(day(0))")
         reach(note, in: app)
         XCTAssertTrue(note.exists, app.debugDescription)
-        XCTAssertTrue(note.label.contains("For the next 2 rings"), note.label)
+        XCTAssertTrue(note.label.contains("For the next day"), note.label)
         // Open it from the note and delete it.
         note.tap()
         let delete = app.buttons["delete-exception"]
@@ -473,7 +494,14 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch(
             "-demo-exception", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
             tab: "Alarms")
-        openChange("Commute", in: app)
+        // From the editor: at this size an alarm's row is taller than the screen.
+        let commute = routine(app, "Commute")
+        reach(commute, in: app)
+        commute.tap()
+        let add = app.buttons["add-exception"]
+        reach(add, in: app)
+        add.tap()
+        XCTAssertTrue(app.buttons["save-exception"].waitForExistence(timeout: 5), app.debugDescription)
         let width = app.windows.firstMatch.frame.width
         let save = app.buttons["save-exception"]
         for id in ["exception-kind", "exception-lasts", "exception-unit", "exception-count"] {
