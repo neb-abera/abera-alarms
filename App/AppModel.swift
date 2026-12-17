@@ -197,6 +197,25 @@ final class AppModel {
     func sync() async {
         await run { await self.dependencies.sync.sync() }
         heldOrder = nil
+        await refreshTrips()
+    }
+
+    /// Asks Maps for the trip to each event in person in the next day that
+    /// rings its time to leave, whatever tab is open, and sets the alarms
+    /// from it. Until now only the Agenda tab asked.
+    func refreshTrips() async {
+        guard let state else { return }
+        for event in Self.tripsNeeded(state, now: Date()) { await travel.refresh(event, settings: phone) }
+        await updateLeaveTimes()
+    }
+
+    /// The events whose trip sets an alarm in the next 24 hours.
+    nonisolated static func tripsNeeded(_ state: AlertsState, now: Date) -> [PlannedAlert] {
+        state.alerts.filter { event in
+            event.type != AlertType.none && !event.skipped && event.leaveBy && event.effectiveMode == .inPerson
+                && event.startsAt > now && event.startsAt < now.addingTimeInterval(86_400)
+                && !(event.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+        }
     }
 
     func pair(link: String) async {
@@ -870,7 +889,19 @@ final class AppModel {
 
     nonisolated static func backgroundRefresh() async {
         scheduleRefresh()
-        _ = await Dependencies.shared.sync.sync()
+        let report = await Dependencies.shared.sync.sync()
+        // The trips too, so the get-ready and leave alarms follow traffic
+        // while the app is closed.
+        if let state = report.state {
+            let travel = await MainActor.run { TravelModel(estimator: Dependencies.shared.travel) }
+            let settings = state.phone
+            var trips: [String: TimeInterval] = [:]
+            for event in tripsNeeded(state, now: Date()) {
+                await travel.refresh(event, settings: settings)
+                if let trip = await travel.estimates[event.key] { trips[event.key] = trip.seconds }
+            }
+            _ = await Dependencies.shared.sync.setTrips(trips)
+        }
         await WidgetFeed.publish()
     }
 

@@ -248,3 +248,27 @@ import Testing
         #expect(alert.noting("dentist#99") { $0.skipped = true }.notifications.isEmpty)
     }
 }
+
+/// The trip to an event is kept across a relaunch, so the leave alarm set
+/// again by a sync in the background keeps its time and does not fall back
+/// to the start less the arrival buffer.
+@Suite struct TripPersistenceTests {
+    @Test func aTripSetOnceHoldsTheLeaveAlarmAfterARelaunch() async {
+        var alert = Fixtures.alert("dentist", inMinutes: 120)
+        alert.location = "2 Oak Ave"
+        let rig = Fixtures.rig([alert])
+        _ = await rig.sync.sync()
+        _ = await rig.sync.setTrips(["dentist": 25 * 60])
+        let leave = AlarmID.of(key: "dentist#leave")
+        let expected = alert.startsAt.addingTimeInterval(-40 * 60)
+        #expect(await rig.alarms.alarms[leave]?.fireAt == expected)
+        // A new process: a fresh sync over the same files, with no trip given.
+        let again = AlarmSync(
+            credentials: rig.credentials, transport: rig.server, alarms: rig.alarms, documents: rig.documents,
+            now: { Fixtures.now })
+        _ = await again.sync()
+        #expect(await rig.alarms.alarms[leave]?.fireAt == expected)
+        // A trip Maps could not work out this time keeps the last one.
+        #expect(await again.setTrips([:]) == nil)
+    }
+}
