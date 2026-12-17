@@ -349,6 +349,10 @@ import Testing
         var weekdays = daily
         weekdays.days = [1, 2, 3, 4, 5]
         #expect(weekdays.lastDate(of: .init(count: 3, unit: .rings), from: first, calendar: calendar)?.iso == "2026-12-21")
+        // Today's 06:45 has rung by noon: the next ring is tomorrow's.
+        #expect(
+            daily.lastDate(of: .init(count: 1, unit: .rings), from: first, after: base.at(17, 12, 0), calendar: calendar)?
+                .iso == "2026-12-18")
         var change = base.range(17, 21, 5, 30)
         change.span = .init(count: 3, unit: .rings)
         #expect(change.lastsText == "For the next 3 rings, through Mon 21 Dec")

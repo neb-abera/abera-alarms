@@ -390,8 +390,10 @@ extension Routine {
     /// The last date "for the next N rings, days, or weeks" reaches from
     /// `first`. Rings count the rings the schedule plans from the start of
     /// `first`. Nil when the alarm rings fewer times than that in two years.
-    public func lastDate(of span: RoutineException.Span, from first: CivilDate, calendar: Calendar) -> CivilDate? {
-        schedule.lastDate(of: span, from: first, calendar: calendar)
+    public func lastDate(
+        of span: RoutineException.Span, from first: CivilDate, after: Date? = nil, calendar: Calendar
+    ) -> CivilDate? {
+        schedule.lastDate(of: span, from: first, after: after, calendar: calendar)
     }
 
     /// What is wrong with the changes, with the steps they name.
@@ -476,7 +478,11 @@ extension RoutineSchedule {
     /// The last date "for the next N rings, days, or weeks" reaches from
     /// `first`. Rings count the rings the schedule plans from the start of
     /// `first`. Nil when it rings fewer times than that in two years.
-    public func lastDate(of span: RoutineException.Span, from first: CivilDate, calendar: Calendar) -> CivilDate? {
+    /// Rings count from `after` when it falls on `first`: a ring of today
+    /// that has passed is not one of the next rings.
+    public func lastDate(
+        of span: RoutineException.Span, from first: CivilDate, after: Date? = nil, calendar: Calendar
+    ) -> CivilDate? {
         guard span.count >= 1 else { return nil }
         switch span.unit {
         case .days: return first.adding(days: span.count - 1)
@@ -484,7 +490,7 @@ extension RoutineSchedule {
         case .rings:
             guard let start = calendar.date(from: DateComponents(year: first.year, month: first.month, day: first.day))
             else { return nil }
-            var probe = start.addingTimeInterval(-1)
+            var probe = max(start.addingTimeInterval(-1), after ?? .distantPast)
             let limit = start.addingTimeInterval(2 * 366 * 86_400)
             for _ in 0..<span.count {
                 guard let next = nextFire(after: probe, calendar: calendar), next < limit else { return nil }

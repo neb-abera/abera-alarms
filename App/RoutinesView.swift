@@ -1015,7 +1015,7 @@ struct ChangeNotes: View {
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(name(exception)): \(exception.behaviorText)")
+                        Text("\(name(exception)): \(exception.shownBehavior)")
                         Text(exception.lastsText).foregroundStyle(.secondary)
                     }
                     .font(.caption)

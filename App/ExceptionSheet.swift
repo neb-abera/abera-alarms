@@ -27,7 +27,7 @@ struct ExceptionsSection: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(name(exception)).font(.subheadline.weight(.semibold))
-                                Text(exception.behaviorText)
+                                Text(exception.shownBehavior)
                                 Text(exception.lastsText)
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
@@ -206,7 +206,7 @@ struct ExceptionSheet: View {
     /// The last date the change covers, from how long it lasts.
     private var last: CivilDate? {
         switch lasts {
-        case .next: schedule.lastDate(of: .init(count: count, unit: unit), from: first, calendar: .current)
+        case .next: schedule.lastDate(of: .init(count: count, unit: unit), from: first, after: Date(), calendar: .current)
         case .until, .dates: CivilDate(max(from, to), in: .current)
         }
     }
@@ -248,10 +248,10 @@ struct ExceptionSheet: View {
         } else if let step {
             what = "\(step.label) rings \(offset.minutes) min after the one before it"
         } else {
-            what = "Rings at \(exception.timeText)"
+            what = "Rings at \(RoutineText.time(hour: exception.hour ?? 0, minute: exception.minute ?? 0))"
         }
         let normal =
-            step == nil ? String(format: "at %02d:%02d", schedule.hour, schedule.minute) : "at its normal time"
+            step == nil ? "at \(RoutineText.time(hour: schedule.hour, minute: schedule.minute))" : "at its normal time"
         return "\(what) \(exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()), then rings \(normal) again."
     }
 
@@ -381,4 +381,12 @@ struct ExceptionSheet: View {
 extension RoutineSchedule {
     /// Every N minutes or hours: an exception can only turn it off.
     var isElapsedInterval: Bool { repeatMode == .interval && (unit == .minutes || unit == .hours) }
+}
+
+extension RoutineException {
+    /// What it does, with the time as the phone writes it: "Rings at 4:45 AM".
+    var shownBehavior: String {
+        guard isWhole, !off, let hour else { return behaviorText }
+        return "Rings at \(RoutineText.time(hour: hour, minute: minute ?? 0))"
+    }
 }
