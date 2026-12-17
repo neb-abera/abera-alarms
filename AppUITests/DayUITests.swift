@@ -69,9 +69,18 @@ final class DayUITests: AlarmsUITestCase {
         ).firstMatch
     }
 
-    /// The day of `-demo-day`'s rows: Get ready rings 20 minutes after launch.
+    /// The demo day's start, by the rule of Demo.dayStart: the launch, or
+    /// 08:00 the next day when the day's rows would pass midnight.
+    func demoStart(_ launched: Date) -> Date {
+        let calendar = Calendar.current
+        if calendar.isDate(launched.addingTimeInterval(170 * 60), inSameDayAs: launched) { return launched }
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: launched))!
+        return tomorrow.addingTimeInterval(8 * 3600)
+    }
+
+    /// The day of `-demo-day`'s rows: Get ready rings 20 minutes after the start.
     func demoDay(_ app: XCUIApplication, launched: Date) {
-        show(iso(launched.addingTimeInterval(20 * 60)), in: app)
+        show(iso(demoStart(launched).addingTimeInterval(20 * 60)), in: app)
     }
 
     // MARK: The Day tab

@@ -36,7 +36,7 @@
     /// `-demo-clear-alarms` stops and cancels every alarm the app holds in
     /// AlarmKit, so a test that rang real alarms leaves none ringing for the
     /// tests after it.
-    /// `-demo-day` makes Get ready, 20 minutes after launch, the only routine, with Shower 10
+    /// `-demo-day` makes Get ready, 20 minutes after the day's start (`dayStart`), the only routine, with Shower 10
     /// minutes after it and Dress 15 after that, Team sync from 30 to 40
     /// minutes after launch, so Shower rings in it, Office visit at 1 Main St
     /// from 90 to 150 minutes, 40 minutes away, so Dress ends 5 minutes too
@@ -64,14 +64,14 @@
                 // Get ready is the day's only routine, so its rows sit at the
                 // top of the list whatever the hour. Wake at 05:30 came first
                 // after 05:30 and pushed them below the fold.
-                initial.routines = [getReady(now: Date())]
+                initial.routines = [getReady(now: dayStart(now: Date()))]
                 // Office visit is the day's first event with a place.
                 initial.alerts = initial.alerts.map { alert in
                     var alert = alert
                     alert.location = nil
                     return alert
                 }
-                initial.alerts += dayEvents(now: Date())
+                initial.alerts += dayEvents(now: dayStart(now: Date()))
                 initial.alerts.sort { $0.startsAt < $1.startsAt }
             }
             if arguments.contains("-demo-exception") {
@@ -121,7 +121,20 @@
 
         static let getReadyID = UUID(uuidString: "00000000-0000-4000-8000-000000000071")!
 
-        /// Get ready 20 minutes after launch, Shower 10 minutes after, Dress 15 after that.
+        /// When the demo day starts: now, or 08:00 tomorrow when its rows, which
+        /// run to 150 minutes after the start, and a test's 15 minutes would
+        /// pass midnight. From 21:30 UTC on 2026-12-16 the rows fell on two
+        /// dates and eight Day tests failed in CI. DayUITests.demoStart is the
+        /// same rule.
+        static func dayStart(now: Date) -> Date {
+            let calendar = Calendar.current
+            if calendar.isDate(now.addingTimeInterval(170 * 60), inSameDayAs: now) { return now }
+            let today = calendar.startOfDay(for: now)
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+            return tomorrow.addingTimeInterval(8 * 3600)
+        }
+
+        /// Get ready 20 minutes after `now`, Shower 10 minutes after, Dress 15 after that.
         static func getReady(now: Date) -> Routine {
             let ring = Calendar.current.dateComponents([.hour, .minute], from: now.addingTimeInterval(20 * 60))
             return Routine(
