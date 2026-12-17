@@ -144,3 +144,58 @@ import Testing
         }
     }
 }
+
+/// Each reminder of an event is its own alarm, and so is the time to leave.
+/// Neb asked on 2026-12-17 for several reminders on one event.
+@Suite struct ReminderAlarmTests {
+    let now = Fixtures.now
+
+    func event(_ notes: [EventNotification], leaveBy: Bool = false) -> PlannedAlert {
+        var alert = Fixtures.alert("dentist", inMinutes: 120)
+        alert.notifications = notes
+        alert.leaveBy = leaveBy
+        return alert
+    }
+
+    func note(_ lead: Int, acknowledged: Bool = false, skipped: Bool = false, delayed: Int? = nil) -> EventNotification {
+        let start = now.addingTimeInterval(120 * 60)
+        return EventNotification(
+            key: EventNotification.key(event: "dentist", lead: lead), leadMinutes: lead,
+            alertAt: start.addingTimeInterval(-Double(lead) * 60), acknowledged: acknowledged, skipped: skipped,
+            delayedTo: delayed.map { start.addingTimeInterval(-Double(lead - $0) * 60) })
+    }
+
+    @Test func eachPendingReminderIsAnAlarmUnderItsOwnKey() {
+        let state = Fixtures.state([event([note(60), note(15), note(30, acknowledged: true), note(5, skipped: true)])])
+        let desired = Reconciler.desired(from: state, now: now, acknowledgedHere: ["dentist#15"])
+        #expect(desired.map(\.key) == ["dentist#60"])
+        #expect(desired.first?.fireAt == now.addingTimeInterval(60 * 60))
+        #expect(desired.first?.id == AlarmID.of(key: "dentist#60"))
+    }
+
+    @Test func aDelayedReminderRingsAtItsNewTime() {
+        let state = Fixtures.state([event([note(15, delayed: 10)])])
+        let desired = Reconciler.desired(from: state, now: now, acknowledgedHere: [])
+        #expect(desired.first?.fireAt == now.addingTimeInterval(115 * 60))
+    }
+
+    @Test func anOlderServerKeepsTheOneAlarmUnderTheEventsKey() {
+        let state = Fixtures.state([Fixtures.alert("old", inMinutes: 30)])
+        #expect(Reconciler.desired(from: state, now: now, acknowledgedHere: []).map(\.key) == ["old"])
+    }
+
+    @Test func theTimeToLeaveRingsWhenTheEventAsksAndTheTripIsKnown() {
+        let leave = now.addingTimeInterval(80 * 60)
+        let on = Fixtures.state([event([note(15)], leaveBy: true)])
+        let desired = Reconciler.desired(from: on, now: now, acknowledgedHere: [], leaveAt: ["dentist": leave])
+        #expect(desired.map(\.key) == ["dentist#leave", "dentist#15"])
+        #expect(desired.first?.title.hasPrefix("Leave for ") == true)
+        let off = Fixtures.state([event([note(15)])])
+        #expect(
+            Reconciler.desired(from: off, now: now, acknowledgedHere: [], leaveAt: ["dentist": leave]).map(\.key)
+                == ["dentist#15"])
+        #expect(
+            Reconciler.desired(from: on, now: now, acknowledgedHere: ["dentist#leave"], leaveAt: ["dentist": leave])
+                .map(\.key) == ["dentist#15"])
+    }
+}

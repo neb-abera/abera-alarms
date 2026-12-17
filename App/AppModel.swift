@@ -248,6 +248,20 @@ final class AppModel {
         }
     }
 
+    /// Sets the alarms to leave from the trips Maps has worked out: one for
+    /// each event that rings its time to leave. Neb asked on 2026-12-17 for
+    /// the event to say when to leave the house.
+    func updateLeaveTimes() async {
+        var times: [String: Date] = [:]
+        for alert in state?.alerts ?? [] where alert.leaveBy {
+            if let trip = travel.estimates[alert.key] { times[alert.key] = alert.startsAt.addingTimeInterval(-trip.seconds) }
+        }
+        if let result = await dependencies.sync.setLeaveTimes(times) {
+            report = result
+            if let state = result.state { show(state) }
+        }
+    }
+
     /// Done on one reminder of an event: it does not ring. Neb asked on
     /// 2026-12-17 for Done, Delay, and Skip on each reminder, as on an alarm.
     func done(_ note: EventNotification, of alert: PlannedAlert) async {

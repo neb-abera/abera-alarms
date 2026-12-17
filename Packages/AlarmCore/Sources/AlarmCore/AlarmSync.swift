@@ -37,6 +37,21 @@ public actor AlarmSync {
     /// The phone's calendar and zone. Routines ring in it, and every request
     /// names its zone.
     let calendar: Calendar
+    /// When to leave for each event that rings its time to leave, from the
+    /// trip Maps worked out on this phone. Set by the app.
+    var leaveAt: [String: Date] = [:]
+
+    /// New times to leave: the alarms are set again from the last state, with
+    /// no request to abera.tech.
+    public func setLeaveTimes(_ times: [String: Date]) async -> SyncReport? {
+        guard times != leaveAt else { return nil }
+        leaveAt = times
+        guard await lastServerState() != nil else { return nil }
+        return await oneAtATime {
+            guard let state = await self.lastServerState() else { return nil }
+            return await self.apply(state, keep: false)
+        }
+    }
 
     public init(
         credentials: any CredentialStore,
@@ -591,7 +606,7 @@ public actor AlarmSync {
             system = try await alarms.scheduledIDs()
         } catch {
             let desired = Reconciler.desired(
-                from: state, now: at, acknowledgedHere: Set(await pending()), calendar: calendar)
+                from: state, now: at, acknowledgedHere: Set(await pending()), calendar: calendar, leaveAt: leaveAt)
             return report(error: nil, state: state, refused: desired.map(\.key))
         }
 
@@ -601,7 +616,8 @@ public actor AlarmSync {
         // A phone that cannot say what is ringing stops nothing.
         var ringing = (try? await alarms.ringingIDs()) ?? []
         let desired =
-            Reconciler.desired(from: state, now: at, acknowledgedHere: answered, calendar: calendar)
+            Reconciler.desired(
+                from: state, now: at, acknowledgedHere: answered, calendar: calendar, leaveAt: leaveAt)
             .filter { !off.contains($0.id) }
             + Reconciler.stillRinging(state, ringing: ringing, ledger: ledger, acknowledgedHere: answered)
 

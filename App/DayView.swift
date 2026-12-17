@@ -93,6 +93,7 @@ struct DayView: View {
                         "\(plans.flatMap(\.places).map(\.key).joined(separator: ","))|\(model.phone.homeAddress ?? "")|\(model.phone.travelMode)"
                 ) {
                     for place in plans.flatMap(\.places) { await model.travel.refresh(place, settings: model.phone) }
+                    await model.updateLeaveTimes()
                 }
             }
             .navigationTitle("Agenda")
