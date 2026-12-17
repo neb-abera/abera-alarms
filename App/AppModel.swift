@@ -299,7 +299,7 @@ final class AppModel {
         let key = note.key
         let to = max(Date(), note.ringsAt).addingTimeInterval(TimeInterval(minutes * 60))
         await edit("The delay of \(alert.title)", { state in Self.noting(key, in: state) { $0.delayedTo = to } }) {
-            client throws(APIError) in try await client.delayNotification(key: key, minutes: minutes)
+            client throws(APIError) in try await client.delayNotification(key: key, minutes: minutes, until: to)
         }
     }
 
@@ -307,11 +307,7 @@ final class AppModel {
         -> AlertsState
     {
         var state = state
-        for index in state.alerts.indices {
-            if let at = state.alerts[index].notifications.firstIndex(where: { $0.key == key }) {
-                change(&state.alerts[index].notifications[at])
-            }
-        }
+        state.alerts = state.alerts.map { $0.noting(key, change) }
         return state
     }
 

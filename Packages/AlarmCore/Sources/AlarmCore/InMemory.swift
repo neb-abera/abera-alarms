@@ -477,7 +477,11 @@ public actor FakeAlertsServer: HTTPTransport {
         let body = request.httpBody.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
         let key = body["key"] ?? ""
         let listed = state.alerts.firstIndex { $0.key == key }
-        // A reminder of an event: "<event key>#<lead>" or "#leave".
+        // A reminder of an event: "<event key>#<lead>", "#leave", or "#ready".
+        // abera.tech stores one the phone works out the first time it is marked.
+        if key.contains("#"), let owner = state.alerts.firstIndex(where: { key.hasPrefix($0.key + "#") }) {
+            state.alerts[owner] = state.alerts[owner].noting(key) { _ in }
+        }
         let noted = state.alerts.indices.lazy.compactMap { index in
             self.state.alerts[index].notifications.firstIndex { $0.key == key }.map { (index, $0) }
         }.first
@@ -502,16 +506,20 @@ public actor FakeAlertsServer: HTTPTransport {
             state.alerts[noted!.0].notifications[noted!.1].skipped = false
         case ("POST", "/api/alerts/delay"):
             guard let data = request.httpBody,
-                let delay = try? JSONDecoder().decode(AlertsClient.NotificationDelay.self, from: data),
+                let delay = try? ServerDates.decoder().decode(AlertsClient.NotificationDelay.self, from: data),
                 (1...RoutineDelay.minutes.upperBound).contains(delay.minutes)
             else { return respond(request, 400, Data()) }
+            if let owner = state.alerts.firstIndex(where: { delay.key.hasPrefix($0.key + "#") }) {
+                state.alerts[owner] = state.alerts[owner].noting(delay.key) { _ in }
+            }
             guard let (index, at) = state.alerts.indices.lazy.compactMap({ index in
                 self.state.alerts[index].notifications.firstIndex { $0.key == delay.key }.map { (index, $0) }
             }).first
             else { return respond(request, 404, Data()) }
             let note = state.alerts[index].notifications[at]
-            state.alerts[index].notifications[at].delayedTo = max(now(), note.ringsAt)
-                .addingTimeInterval(TimeInterval(delay.minutes * 60))
+            state.alerts[index].notifications[at].delayedTo =
+                delay.until
+                ?? max(now(), note.ringsAt).addingTimeInterval(TimeInterval(delay.minutes * 60))
         case ("POST", "/api/alerts/ack"):
             guard let index = listed else { return respond(request, 404, Data()) }
             state.alerts[index].acknowledged = true

@@ -44,15 +44,18 @@ final class DayUITests: AlarmsUITestCase {
     /// Scrolls the Agenda until the element can be tapped: down first, then
     /// back up. The list builds only the rows near the screen, so a row
     /// below the fold does not exist yet.
-    func scrollTo(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 12) {
+    /// `fast` swipes cover the eight days in few steps. A slow swipe does
+    /// not jump past a short row between two the test already found.
+    func scrollTo(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 12, fast: Bool = true) {
         let list = app.collectionViews.firstMatch
+        let velocity: XCUIGestureVelocity = fast ? .fast : .default
         for _ in 0..<swipes {
             if element.exists && element.isHittable { return }
-            list.swipeUp(velocity: .fast)
+            list.swipeUp(velocity: velocity)
         }
         for _ in 0..<(swipes * 2) {
             if element.exists && element.isHittable { return }
-            list.swipeDown(velocity: .fast)
+            list.swipeDown(velocity: velocity)
         }
     }
 
@@ -312,7 +315,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(app.buttons["note-dentist#ready-done"].exists, app.debugDescription)
         // Leave, 15 minutes early less the 40 minute trip, with the same buttons.
         let skip = app.buttons["note-dentist#leave-skip"]
-        scrollTo(skip, in: app)
+        scrollTo(skip, in: app, swipes: 6, fast: false)
         XCTAssertTrue(skip.exists, app.debugDescription)
         skip.tap()
         XCTAssertTrue(waitFor(any(app, "note-dentist#leave-mark"), labelContaining: "Skipped"), app.debugDescription)

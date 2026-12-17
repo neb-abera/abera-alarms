@@ -120,6 +120,32 @@ public enum EventMode: String, Codable, Sendable, CaseIterable {
 }
 
 extension PlannedAlert {
+    /// The event with `change` made to its notification under `key`. The
+    /// get-ready and leave notifications, which the phone works out, are
+    /// stored the first time one is marked, so Done, Skip, and a Delay hold.
+    public func noting(_ key: String, _ change: (inout EventNotification) -> Void) -> PlannedAlert {
+        var alert = self
+        if let at = alert.notifications.firstIndex(where: { $0.key == key }) {
+            change(&alert.notifications[at])
+            return alert
+        }
+        let kind: EventNotification.Kind?
+        switch key {
+        case EventNotification.leaveKey(event: self.key): kind = .leaveBy
+        case EventNotification.readyKey(event: self.key): kind = .getReady
+        default:
+            // A default reminder of a virtual event: "<key>#10", "<key>#2".
+            kind = allNotifications.contains { $0.key == key && $0.key != self.key } ? .before : nil
+        }
+        guard let kind else { return alert }
+        var note =
+            allNotifications.first { $0.key == key }
+            ?? EventNotification(key: key, kind: kind, leadMinutes: nil, alertAt: .distantPast)
+        change(&note)
+        alert.notifications.append(note)
+        return alert
+    }
+
     /// In person when the location is a place, virtual when it, or the
     /// description, holds a meeting link, or when the event names no place.
     public var detectedMode: EventMode {
@@ -147,9 +173,9 @@ extension PlannedAlert {
                     ?? EventNotification(key: key, leadMinutes: lead, alertAt: start.addingTimeInterval(-Double(lead) * 60))
             }
         }
-        if !notifications.isEmpty {
-            return notifications.filter { $0.kind == .before }.sorted { $0.ringsAt < $1.ringsAt }
-        }
+        // A stored get-ready or leave notification is not a reminder list.
+        let before = notifications.filter { $0.kind == .before }
+        if !before.isEmpty { return before.sorted { $0.ringsAt < $1.ringsAt } }
         return [
             EventNotification(
                 key: key, leadMinutes: leadMinutes, alertAt: alertAt, acknowledged: acknowledged, skipped: skipped)

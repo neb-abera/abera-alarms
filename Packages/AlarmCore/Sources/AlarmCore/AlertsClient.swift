@@ -69,13 +69,16 @@ public struct AlertsClient: Sendable {
     }
 
     /// One reminder of an event rings again `minutes` later.
+    /// `until` is the new time as the phone worked it out: abera.tech does
+    /// not know when the phone rings get ready or the time to leave.
     public struct NotificationDelay: Codable, Equatable, Sendable {
         public var key: String
         public var minutes: Int
+        public var until: Date?
     }
 
-    public func delayNotification(key: String, minutes: Int) async throws(APIError) -> AlertsState {
-        try await call("POST", "delay", body: NotificationDelay(key: key, minutes: minutes))
+    public func delayNotification(key: String, minutes: Int, until: Date? = nil) async throws(APIError) -> AlertsState {
+        try await call("POST", "delay", body: NotificationDelay(key: key, minutes: minutes, until: until))
     }
 
     public enum MuteLength: String, Sendable {

@@ -218,3 +218,33 @@ import Testing
     }
 
 }
+
+/// Done, Skip, and Delay on the get-ready and leave notifications, which the
+/// phone works out: the first mark stores them under their keys.
+@Suite struct WorkedOutNotificationTests {
+    let now = Fixtures.now
+
+    @Test func skippingTheTimeToLeaveStoresItAndItNoLongerRings() {
+        var alert = Fixtures.alert("dentist", inMinutes: 120)
+        alert.location = "2 Oak Ave"
+        let skipped = alert.noting(EventNotification.leaveKey(event: "dentist")) { $0.skipped = true }
+        #expect(skipped.notifications.map(\.key) == ["dentist#leave"])
+        #expect(skipped.notifications.first?.kind == .leaveBy)
+        let keys = Reconciler.desired(from: Fixtures.state([skipped]), now: now, acknowledgedHere: []).map(\.key)
+        #expect(keys == ["dentist#ready", "dentist"])
+    }
+
+    @Test func aDelayOnGetReadyKeepsTheTimeThePhoneWorkedOut() {
+        var alert = Fixtures.alert("dentist", inMinutes: 120)
+        alert.location = "2 Oak Ave"
+        let settings = PhoneSettings()
+        let ready = alert.notifications(trip: 600, settings: settings).first { $0.kind == .getReady }!
+        let later = ready.ringsAt.addingTimeInterval(600)
+        let delayed = alert.noting(ready.key) { $0.delayedTo = later }
+        let again = delayed.notifications(trip: 600, settings: settings).first { $0.kind == .getReady }!
+        #expect(again.ringsAt == later)
+        #expect(again.alertAt == ready.alertAt)
+        // An unknown key changes nothing.
+        #expect(alert.noting("dentist#99") { $0.skipped = true }.notifications.isEmpty)
+    }
+}
