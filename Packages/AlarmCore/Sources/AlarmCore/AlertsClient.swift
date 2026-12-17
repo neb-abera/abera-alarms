@@ -368,11 +368,14 @@ public struct EventEdit: Codable, Equatable, Sendable {
     public var leads: [Int]?
     /// Ring the time to leave too. Nil keeps the setting.
     public var leaveBy: Bool?
+    /// "inPerson", "virtual", or "auto" to follow the event. Nil keeps it.
+    public var mode: String?
 
     public init(
         key: String, scope: EditScope, title: String, startsAt: Date, durationMinutes: Int?, location: String?,
-        leadMinutes: Int?, leads: [Int]? = nil, leaveBy: Bool? = nil
+        leadMinutes: Int?, leads: [Int]? = nil, leaveBy: Bool? = nil, mode: String? = nil
     ) {
+        self.mode = mode
         self.leads = leads.map { Array(Set($0)).sorted(by: >) }
         self.leaveBy = leaveBy
         self.key = key
@@ -397,6 +400,7 @@ public struct EventEdit: Codable, Equatable, Sendable {
         try container.encodeIfPresent(leadMinutes, forKey: .leadMinutes)
         try container.encodeIfPresent(leads, forKey: .leads)
         try container.encodeIfPresent(leaveBy, forKey: .leaveBy)
+        try container.encodeIfPresent(mode, forKey: .mode)
     }
 
     /// True when the edit changes the event on the calendar: its title,
@@ -412,6 +416,7 @@ public struct EventEdit: Codable, Equatable, Sendable {
             || (leadMinutes != nil && leadMinutes != alert.leadMinutes)
             || (leads != nil && leads != alert.leads)
             || (leaveBy != nil && leaveBy != alert.leaveBy)
+            || (mode != nil && mode != (alert.mode?.rawValue ?? "auto"))
     }
 
     /// The bounds the server checks, so the editor can say what is wrong first.

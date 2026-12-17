@@ -593,7 +593,9 @@ public actor FakeAlertsServer: HTTPTransport {
                     state.alerts[i].endsAt = start.addingTimeInterval(Double(minutes) * 60)
                 }
                 if let leaveBy = edit.leaveBy { state.alerts[i].leaveBy = leaveBy }
+                if let mode = edit.mode { state.alerts[i].mode = EventMode(rawValue: mode) }
                 if let leads = edit.leads {
+                    state.alerts[i].remindersSet = true
                     let key = state.alerts[i].key
                     state.alerts[i].notifications = leads.map { lead in
                         EventNotification(

@@ -10,6 +10,8 @@ public struct EventNotification: Codable, Equatable, Hashable, Sendable, Identif
         case before
         /// When to leave, from the trip Maps works out. The phone rings it.
         case leaveBy
+        /// When to start getting ready: before the time to leave. The phone rings it.
+        case getReady
     }
 
     /// The event's key, then "#" and the lead in minutes, or "#leave". An
@@ -51,7 +53,9 @@ public struct EventNotification: Codable, Equatable, Hashable, Sendable, Identif
         key = try container.decode(String.self, forKey: .key)
         kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .before
         leadMinutes = try container.decodeIfPresent(Int.self, forKey: .leadMinutes)
-        alertAt = try container.decode(Date.self, forKey: .alertAt)
+        // The phone works out a time to leave and a get-ready time itself:
+        // abera.tech may send those with no time.
+        alertAt = try container.decodeIfPresent(Date.self, forKey: .alertAt) ?? .distantPast
         acknowledged = try container.decodeIfPresent(Bool.self, forKey: .acknowledged) ?? false
         skipped = try container.decodeIfPresent(Bool.self, forKey: .skipped) ?? false
         delayedTo = try container.decodeIfPresent(Date.self, forKey: .delayedTo)
@@ -61,11 +65,18 @@ public struct EventNotification: Codable, Equatable, Hashable, Sendable, Identif
     public static func key(event eventKey: String, lead leadMinutes: Int) -> String { "\(eventKey)#\(leadMinutes)" }
     /// The key of the event's leave-by notification.
     public static func leaveKey(event eventKey: String) -> String { "\(eventKey)#leave" }
+    /// The key of the event's get-ready alarm.
+    public static func readyKey(event eventKey: String) -> String { "\(eventKey)#ready" }
+
+    /// The reminders a virtual event gets until the owner sets its own:
+    /// 10 and 2 minutes before. Neb's rule, 2026-12-17.
+    public static let virtualLeads = [10, 2]
 
     /// "60 min before", "At the start", "1 h 30 min before", "Leave by".
     public var text: String {
         switch kind {
         case .leaveBy: return "Time to leave"
+        case .getReady: return "Get ready"
         case .before: return Self.leadText(leadMinutes ?? 0)
         }
     }
@@ -83,17 +94,96 @@ public struct EventNotification: Codable, Equatable, Hashable, Sendable, Identif
     public static let maxBefore = 5
 }
 
+/// Whether an event needs Neb there or a screen. It sets the event's
+/// default reminders. Neb set the rules on 2026-12-17.
+public enum EventMode: String, Codable, Sendable, CaseIterable {
+    case inPerson, virtual
+
+    public var name: String {
+        switch self {
+        case .inPerson: "In person"
+        case .virtual: "Virtual"
+        }
+    }
+
+    /// Words that mark a meeting link in a location.
+    static let linkWords = [
+        "teams.microsoft.com", "microsoft teams", "zoom.us", "zoom meeting", "meet.google.com", "google meet",
+        "webex.com", "webex",
+    ]
+
+    /// True when `text` names or links a video meeting.
+    public static func isMeetingLink(_ text: String?) -> Bool {
+        guard let text = text?.lowercased(), !text.isEmpty else { return false }
+        return linkWords.contains { text.contains($0) }
+    }
+}
+
 extension PlannedAlert {
-    /// The event's notifications in the order they ring. A server that
-    /// sends one alert gives one, under the event's key, at its alert time.
-    /// The leave-by one is added by the phone when the trip is known.
+    /// In person when the location is a place, virtual when it, or the
+    /// description, holds a meeting link, or when the event names no place.
+    public var detectedMode: EventMode {
+        if meetingLink || EventMode.isMeetingLink(location) { return .virtual }
+        let place = (location ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return place.isEmpty ? .virtual : .inPerson
+    }
+
+    /// The owner's choice, else the detected one.
+    public var effectiveMode: EventMode { mode ?? detectedMode }
+
+    /// The event's reminders before its start, in the order they ring.
+    /// Until the owner sets its own, a virtual event has 10 and 2 minutes
+    /// before, and an event in person has none: it gets ready and leaves
+    /// instead (`notifications(trip:settings:)`). A server that sends one
+    /// alert and says nothing of defaults gives one, under the event's key.
     public var allNotifications: [EventNotification] {
         guard type != AlertType.none else { return [] }
-        if !notifications.isEmpty { return notifications.sorted { $0.ringsAt < $1.ringsAt } }
+        if !remindersSet {
+            guard effectiveMode == .virtual else { return [] }
+            let start = startsAt
+            return EventNotification.virtualLeads.map { lead in
+                let key = EventNotification.key(event: key, lead: lead)
+                return notifications.first { $0.key == key }
+                    ?? EventNotification(key: key, leadMinutes: lead, alertAt: start.addingTimeInterval(-Double(lead) * 60))
+            }
+        }
+        if !notifications.isEmpty {
+            return notifications.filter { $0.kind == .before }.sorted { $0.ringsAt < $1.ringsAt }
+        }
         return [
             EventNotification(
                 key: key, leadMinutes: leadMinutes, alertAt: alertAt, acknowledged: acknowledged, skipped: skipped)
         ]
+    }
+
+    /// When to leave: the start, less the arrival buffer, less the trip.
+    /// With no trip known, the start less the arrival buffer.
+    public func leaveAt(trip: TimeInterval?, settings: PhoneSettings) -> Date {
+        startsAt.addingTimeInterval(-Double(settings.arrivalBufferMinutes) * 60 - (trip ?? 0))
+    }
+
+    /// Every notification of the event in the order they ring: its
+    /// reminders, and for an event that rings its time to leave, the
+    /// get-ready alarm (in person only) and the time to leave. Done, Skip,
+    /// and a Delay on those two come back from abera.tech under their keys.
+    public func notifications(trip: TimeInterval?, settings: PhoneSettings) -> [EventNotification] {
+        var all = allNotifications
+        guard type != AlertType.none, leaveBy else { return all }
+        let leave = leaveAt(trip: trip, settings: settings)
+        func stored(_ key: String, _ kind: EventNotification.Kind, _ at: Date) -> EventNotification {
+            var note = notifications.first { $0.key == key } ?? EventNotification(key: key, kind: kind, leadMinutes: nil, alertAt: at)
+            note.kind = kind
+            note.alertAt = at
+            return note
+        }
+        if effectiveMode == .inPerson {
+            all.append(
+                stored(
+                    EventNotification.readyKey(event: key), .getReady,
+                    leave.addingTimeInterval(-Double(settings.getReadyMinutes) * 60)))
+        }
+        all.append(stored(EventNotification.leaveKey(event: key), .leaveBy, leave))
+        return all.sorted { $0.ringsAt < $1.ringsAt }
     }
 
     /// The minutes before the start of each reminder, earliest first.

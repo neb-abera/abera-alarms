@@ -113,16 +113,16 @@ public enum Reconciler {
     /// when its type is alarm, it is not skipped, muted or acknowledged
     /// anywhere, nobody acknowledged it on this phone while offline, and its
     /// time is still ahead.
-    /// `leaveAt` holds the time to leave for an event, by its key, from the
-    /// trip Maps worked out on this phone.
+    /// `trips` holds the trip to an event in seconds, by its key, from Maps
+    /// on this phone: it sets the time to leave and to get ready.
     public static func desired(
         from state: AlertsState, now: Date, acknowledgedHere: Set<String>, calendar: Calendar = .current,
-        leaveAt: [String: Date] = [:]
+        trips: [String: TimeInterval] = [:]
     ) -> [DesiredAlarm] {
         guard state.configured else { return [] }
         let sound = state.phone.sound
         return
-            (alerts(from: state, now: now, acknowledgedHere: acknowledgedHere, leaveAt: leaveAt)
+            (alerts(from: state, now: now, acknowledgedHere: acknowledgedHere, trips: trips)
             .map { alarm in
                 var alarm = alarm
                 alarm.snoozeMinutes = state.phone.snoozeMinutes
@@ -248,21 +248,23 @@ public enum Reconciler {
     /// reminder is its own alarm, under its own key, so Stop on one leaves
     /// the others set. An event from a server with one alert has one, under
     /// the event's key, as before. The time to leave rings too when the event
-    /// asks for it and the trip is known. Neb asked on 2026-12-17.
+    /// asks for it, and an event in person rings its get-ready time. Neb asked
+    /// on 2026-12-17.
     static func alerts(
-        from state: AlertsState, now: Date, acknowledgedHere: Set<String>, leaveAt: [String: Date] = [:]
+        from state: AlertsState, now: Date, acknowledgedHere: Set<String>, trips: [String: TimeInterval] = [:]
     ) -> [DesiredAlarm] {
         var seen = Set<UUID>()
-        var rings: [(alert: PlannedAlert, key: String, at: Date)] = []
-        for alert in state.alerts where alert.isAlarm && !alert.skipped && !alert.muted && alert.startsAt > now {
-            for note in alert.allNotifications where note.pending && !acknowledgedHere.contains(note.key) {
-                // An event acknowledged as a whole rings none of its reminders.
-                if alert.acknowledged || acknowledgedHere.contains(alert.key) { continue }
-                rings.append((alert, note.key, note.ringsAt))
-            }
-            let leave = EventNotification.leaveKey(event: alert.key)
-            if alert.leaveBy, let at = leaveAt[alert.key], !acknowledgedHere.contains(leave), !alert.acknowledged {
-                rings.append((alert, leave, at))
+        var rings: [(alert: PlannedAlert, key: String, at: Date, kind: EventNotification.Kind)] = []
+        for alert in state.alerts
+        where alert.type != AlertType.none && !alert.skipped && !alert.muted && alert.startsAt > now {
+            // An event acknowledged as a whole rings none of its notifications.
+            if alert.acknowledged || acknowledgedHere.contains(alert.key) { continue }
+            for note in alert.notifications(trip: trips[alert.key], settings: state.phone)
+            where note.pending && !acknowledgedHere.contains(note.key) {
+                // Get ready and the time to leave ring until stopped whatever the
+                // event's reminders do: Neb asked for an alarm to get ready.
+                guard alert.isAlarm || note.kind != .before else { continue }
+                rings.append((alert, note.key, note.ringsAt, note.kind))
             }
         }
         return rings
@@ -271,9 +273,14 @@ public enum Reconciler {
             .compactMap { ring in
                 let id = AlarmID.of(key: ring.key)
                 guard seen.insert(id).inserted else { return nil }
-                let leaving = ring.key.hasSuffix("#leave")
+                let title: String
+                switch ring.kind {
+                case .leaveBy: title = "Leave for \(ring.alert.title)"
+                case .getReady: title = "Get ready for \(ring.alert.title)"
+                case .before: title = ring.alert.title
+                }
                 return DesiredAlarm(
-                    id: id, key: ring.key, title: leaving ? "Leave for \(ring.alert.title)" : ring.alert.title,
+                    id: id, key: ring.key, title: title,
                     location: ring.alert.location, fireAt: ring.at, startsAt: ring.alert.startsAt)
             }
     }
@@ -290,12 +297,12 @@ public enum Reconciler {
         let open = Set(
             state.alerts
                 .filter { alert in
-                    alert.isAlarm && !alert.skipped && !alert.muted && !alert.acknowledged
+                    alert.type != AlertType.none && !alert.skipped && !alert.muted && !alert.acknowledged
                         && !acknowledgedHere.contains(alert.key)
                 }
                 .flatMap { alert in
-                    alert.allNotifications.filter { $0.pending && !acknowledgedHere.contains($0.key) }.map(\.key)
-                        + (alert.leaveBy ? [EventNotification.leaveKey(event: alert.key)] : [])
+                    alert.notifications(trip: nil, settings: state.phone)
+                        .filter { $0.pending && (alert.isAlarm || $0.kind != .before) }.map(\.key)
                 }
                 .filter { !acknowledgedHere.contains($0) })
         let answered = answeredSteps(state, acknowledgedHere: acknowledgedHere)

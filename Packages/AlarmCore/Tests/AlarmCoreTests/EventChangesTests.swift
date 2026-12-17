@@ -70,7 +70,8 @@ import Testing
         let report = await rig.sync.perform { client throws(APIError) in try await client.createEvent(made) }
         #expect(report.error == nil)
         #expect(await rig.server.created == [made])
-        let held = await rig.alarms.alarms.values.first
+        // In person at the Clinic: it also gets ready and leaves, under keys of their own.
+        let held = await rig.alarms.alarms.values.first { !$0.key.contains("#") }
         #expect(held?.title == "Dentist")
         #expect(held.map { abs($0.fireAt.timeIntervalSince(made.startsAt) + 15 * 60) < 1 } == true)
     }
@@ -81,7 +82,9 @@ import Testing
         let report = await rig.sync.perform { client throws(APIError) in try await client.createEvent(made) }
         #expect(report.error == nil)
         #expect(report.state?.alerts.map(\.title) == ["Dentist"])
-        #expect(await heldKeys(rig).isEmpty)
+        // The reminder rings once, as a notification. Getting ready and leaving
+        // for the Clinic ring as alarms: Neb asked for an alarm to get ready.
+        #expect(await heldKeys(rig).allSatisfy { $0.hasSuffix("#ready") || $0.hasSuffix("#leave") })
     }
 
     @Test func aRefusedEventCarriesTheServersReason() async {

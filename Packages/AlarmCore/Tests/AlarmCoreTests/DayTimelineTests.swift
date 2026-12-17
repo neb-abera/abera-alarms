@@ -138,7 +138,9 @@ import Testing
 
     @Test func leaveByIsTheFirstPlacesStartLessTheTripAndALateRoutineIsFlagged() {
         let office = event("Office", at(16, 8, 30), at(16, 9, 30), location: "1 Main St")
-        let state = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        var state = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        // No time to arrive early: ArrivalBufferTests covers that.
+        state.phone.arrivalBufferMinutes = 0
         let trip = ["Office": TravelEstimate(seconds: 60 * 60, origin: .here)]
         // Leave by 07:30. Dress ends at 07:25, 10 minutes of buffer needs 07:20: 5 minutes over.
         let plan = DayTimeline.plan(
@@ -157,7 +159,8 @@ import Testing
     @Test func anEarlierExceptionClearsTheLateFlagAndShowsTheNormalTime() {
         let office = event("Office", at(16, 8, 30), at(16, 9, 30), location: "1 Main St")
         let trip = ["Office": TravelEstimate(seconds: 60 * 60, origin: .home)]
-        let base = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        var base = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        base.phone.arrivalBufferMinutes = 0
         let late = DayTimeline.plan(state: base, day: wed, now: at(16, 0, 0), calendar: calendar, travel: trip)
         guard case .ring(let routine, let cycle, _) = late.items.first(where: { $0.id.hasSuffix("T07:00") })!.kind
         else {
@@ -166,7 +169,8 @@ import Testing
         }
         let fix = DayTimeline.earlier(routine, cycle, by: 5, calendar: calendar)
         #expect(fix.from == "2026-12-16" && fix.to == "2026-12-16" && fix.hour == 6 && fix.minute == 55)
-        let fixed = AlertsState(configured: true, alerts: [office], routines: [wake([fix])])
+        var fixed = AlertsState(configured: true, alerts: [office], routines: [wake([fix])])
+        fixed.phone.arrivalBufferMinutes = 0
         let plan = DayTimeline.plan(state: fixed, day: wed, now: at(16, 0, 0), calendar: calendar, travel: trip)
         let ring = plan.items.first { $0.id.hasSuffix("T07:00") }
         #expect(ring?.at == at(16, 6, 55))
@@ -226,7 +230,7 @@ import Testing
     func dentist(_ notes: [EventNotification]) -> PlannedAlert {
         PlannedAlert(
             key: "dentist", title: "Dentist", location: "1 Main St", startsAt: base.at(17, 10, 0),
-            alertAt: base.at(17, 9, 0), endsAt: base.at(17, 11, 0), notifications: notes)
+            alertAt: base.at(17, 9, 0), endsAt: base.at(17, 11, 0), notifications: notes, leaveBy: false)
     }
 
     @Test func eachReminderIsARowInTheOrderItRings() {
@@ -289,8 +293,9 @@ import Testing
             alertAt: base.at(17, 8, 45), type: AlertType.none, endsAt: base.at(17, 10, 0))
         let dentist = PlannedAlert(
             key: "dentist", title: "Dentist", location: "2 Oak Ave", startsAt: base.at(17, 14, 0),
-            alertAt: base.at(17, 13, 45), type: AlertType.none, endsAt: base.at(17, 15, 0), leaveBy: true)
-        let state = AlertsState(configured: true, alerts: [office, dentist], routines: [])
+            alertAt: base.at(17, 13, 45), type: AlertType.notification, endsAt: base.at(17, 15, 0), leaveBy: true)
+        var state = AlertsState(configured: true, alerts: [office, dentist], routines: [])
+        state.phone.arrivalBufferMinutes = 0
         let travel = [
             "office": TravelEstimate(seconds: 1800, origin: .here),
             "dentist": TravelEstimate(seconds: 1200, origin: .here),
@@ -302,5 +307,76 @@ import Testing
         #expect(leaves.map(\.at) == [base.at(17, 8, 30), base.at(17, 13, 40)])
         // The first rings only when its event says so. The dentist's does.
         #expect(leaves.map(\.sounds) == [false, true])
+    }
+}
+
+/// Neb's rule for an event in person, 2026-12-17: arrive 15 minutes early,
+/// leave by the trip before that, and get ready 30 minutes before leaving.
+/// A virtual event rings 10 and 2 minutes before. Each is on the Agenda.
+@Suite struct ArrivalBufferTests {
+    let base = DayTimelineTests()
+
+    @Test func anEventInPersonGetsReadyAndLeavesFromTheArrivalBufferAndTheTrip() {
+        let clinic = PlannedAlert(
+            key: "clinic", title: "Clinic", location: "2 Oak Ave", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 50), type: AlertType.alarm, endsAt: base.at(17, 11, 0), remindersSet: false)
+        #expect(clinic.effectiveMode == .inPerson)
+        let state = AlertsState(configured: true, alerts: [clinic], routines: [])
+        let plan = DayTimeline.plan(
+            state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar,
+            travel: ["clinic": TravelEstimate(seconds: 25 * 60, origin: .here)])
+        // 10:00 less 15 to arrive early, less a 25 minute trip: leave 09:20, get ready 08:50.
+        #expect(base.titles(plan) == ["note Clinic Get ready", "leave", "event Clinic"])
+        #expect(plan.items.map(\.at) == [base.at(17, 8, 50), base.at(17, 9, 20), base.at(17, 10, 0)])
+        #expect(plan.items.prefix(2).allSatisfy { $0.sounds })
+    }
+
+    @Test func aVirtualEventRingsTenAndTwoMinutesBeforeAndSaysItIsVirtual() {
+        let call = PlannedAlert(
+            key: "call", title: "Call", location: "Microsoft Teams Meeting", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 50), type: AlertType.notification, endsAt: base.at(17, 10, 30),
+            remindersSet: false)
+        #expect(call.effectiveMode == .virtual)
+        let state = AlertsState(configured: true, alerts: [call], routines: [])
+        let plan = DayTimeline.plan(state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar)
+        #expect(base.titles(plan) == ["note Call 10 min before", "note Call 2 min before", "event Call"])
+        // A Teams meeting is never the first place to leave for.
+        #expect(plan.firstPlace == nil)
+    }
+
+    @Test func theOwnersChoiceOfModeWinsOverTheLocation() {
+        var room = PlannedAlert(
+            key: "room", title: "Room", location: "Conference room B", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 50), remindersSet: false)
+        #expect(room.effectiveMode == .inPerson)
+        room.mode = .virtual
+        #expect(room.allNotifications.map(\.key) == ["room#10", "room#2"])
+        #expect(!room.leaveBy)
+        var link = PlannedAlert(
+            key: "l", title: "L", location: nil, startsAt: base.at(17, 10, 0), alertAt: base.at(17, 9, 50),
+            meetingLink: true)
+        #expect(link.detectedMode == .virtual)
+        link.meetingLink = false
+        #expect(link.detectedMode == .virtual)
+        #expect(EventMode.isMeetingLink("https://us02web.zoom.us/j/123"))
+        #expect(!EventMode.isMeetingLink("1 Main St"))
+    }
+
+    @Test func remindersTheOwnerSetReplaceTheDefaults() {
+        let call = PlannedAlert(
+            key: "call", title: "Call", location: "zoom.us/j/1", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 30),
+            notifications: [EventNotification(key: "call#30", leadMinutes: 30, alertAt: base.at(17, 9, 30))],
+            remindersSet: true)
+        #expect(call.allNotifications.map(\.key) == ["call#30"])
+    }
+
+    @Test func theArrivalBufferAndGetReadyLeadAreSettingsWithBounds() throws {
+        let json = #"{"phoneSound":"default","arrivalBufferMinutes":500,"getReadyMinutes":-3}"#
+        let settings = try JSONDecoder().decode(PhoneSettings.self, from: Data(json.utf8))
+        #expect(settings.arrivalBufferMinutes == PhoneSettings.maxArrivalBufferMinutes)
+        #expect(settings.getReadyMinutes == 0)
+        let old = try JSONDecoder().decode(PhoneSettings.self, from: Data(#"{"phoneSound":"default"}"#.utf8))
+        #expect(old.arrivalBufferMinutes == 15 && old.getReadyMinutes == 30)
     }
 }

@@ -23,7 +23,11 @@ public struct TravelEstimate: Equatable, Hashable, Sendable {
 public struct LeaveBy: Equatable, Hashable, Sendable {
     public var event: PlannedAlert
     public var at: Date
-    public var travel: TravelEstimate
+    /// Nil until Maps has worked out the trip: the time is then the start
+    /// less the arrival buffer alone.
+    public var travel: TravelEstimate?
+    /// The notification under the event's leave key: Done, Skip, a Delay.
+    public var note: EventNotification?
 }
 
 /// Why a row on the day needs a look.
@@ -74,8 +78,8 @@ public struct DayPlan: Equatable, Sendable {
     public var places: [PlannedAlert] {
         var places = firstPlace.map { [$0] } ?? []
         for item in items {
-            if case .event(let event, _) = item.kind, event.leaveBy, event.key != firstPlace?.key,
-                !(event.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+            if case .event(let event, _) = item.kind, event.leaveBy, event.effectiveMode == .inPerson,
+                event.key != firstPlace?.key, !(event.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
             {
                 places.append(event)
             }
@@ -174,12 +178,23 @@ public enum DayTimeline {
 
         // Each reminder of an event, on the day it rings: a reminder a day
         // ahead sits on the day before its event.
+        // An event in person gets ready and leaves: the trip from Maps, the
+        // arrival buffer, and the get-ready lead, as Neb set on 2026-12-17.
         for event in state.alerts where !event.skipped && !isAllDay(event, calendar: calendar) {
-            for note in event.allNotifications where note.kind == .before && inDay(note.ringsAt) {
-                items.append(
-                    DayItem(
-                        id: "note-" + note.key, at: note.ringsAt, kind: .notification(event, note), conflicts: [],
-                        sounds: note.pending))
+            let trip = travel[event.key]
+            for note in event.notifications(trip: trip?.seconds, settings: state.phone) where inDay(note.ringsAt) {
+                if note.kind == .leaveBy {
+                    let leave = LeaveBy(event: event, at: note.ringsAt, travel: trip, note: note)
+                    items.append(
+                        DayItem(
+                            id: "leave-" + event.key, at: note.ringsAt, kind: .leaveBy(leave), conflicts: [],
+                            sounds: note.pending))
+                } else {
+                    items.append(
+                        DayItem(
+                            id: "note-" + note.key, at: note.ringsAt, kind: .notification(event, note), conflicts: [],
+                            sounds: note.pending))
+                }
             }
         }
 
@@ -199,24 +214,21 @@ public enum DayTimeline {
             }
         }
 
-        // Leave by each other event that rings its time to leave, when Maps knows the trip.
-        let firstKey = firstPlace(events, calendar: calendar)?.key
-        for event in events where event.leaveBy && event.key != firstKey && !isAllDay(event, calendar: calendar) {
-            guard let trip = travel[event.key] else { continue }
-            let leave = LeaveBy(event: event, at: event.startsAt.addingTimeInterval(-trip.seconds), travel: trip)
-            items.append(
-                DayItem(id: "leave-" + event.key, at: leave.at, kind: .leaveBy(leave), conflicts: [], sounds: true))
-        }
-
-        // Leave by the first event with a place.
+        // The first event with a place: a routine that ends too late to leave
+        // for it is flagged. Its time to leave is listed, silent, when it does
+        // not ring its own.
         let first = firstPlace(events, calendar: calendar)
-        if let first, let trip = travel[first.key] {
-            let leave = LeaveBy(event: first, at: first.startsAt.addingTimeInterval(-trip.seconds), travel: trip)
-            items.append(
-                DayItem(
-                    id: "leave-" + first.key, at: leave.at, kind: .leaveBy(leave), conflicts: [], sounds: first.leaveBy))
+        if let first {
+            let trip = travel[first.key]
+            let at = first.leaveAt(trip: trip?.seconds, settings: state.phone)
+            let leave = LeaveBy(event: first, at: at, travel: trip, note: nil)
+            if !first.leaveBy || first.type == AlertType.none, trip != nil, inDay(at) {
+                items.append(
+                    DayItem(id: "leave-" + first.key, at: at, kind: .leaveBy(leave), conflicts: [], sounds: false))
+            }
             let deadline = leave.at.addingTimeInterval(-TimeInterval(bufferMinutes * 60))
-            for (_, cycle) in cycles where cycle.at >= start && cycle.at < first.startsAt {
+            // Flagged only once Maps knows the trip.
+            for (_, cycle) in cycles where trip != nil && cycle.at >= start && cycle.at < first.startsAt {
                 // The last ring of the routine that will sound: a ring marked
                 // Done still has its steps, a skipped one has none.
                 let ringSounds = !outcomes.rings.contains(cycle.key) && !stopped.contains(cycle.key)
@@ -319,6 +331,7 @@ public enum DayTimeline {
         events
             .filter {
                 !isAllDay($0, calendar: calendar) && !($0.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                    && $0.effectiveMode == .inPerson
             }
             .min { ($0.startsAt, $0.key) < ($1.startsAt, $1.key) }
     }

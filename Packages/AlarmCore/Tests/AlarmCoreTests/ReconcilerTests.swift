@@ -150,10 +150,10 @@ import Testing
 @Suite struct ReminderAlarmTests {
     let now = Fixtures.now
 
-    func event(_ notes: [EventNotification], leaveBy: Bool = false) -> PlannedAlert {
+    func event(_ notes: [EventNotification], leaveBy: Bool? = nil) -> PlannedAlert {
         var alert = Fixtures.alert("dentist", inMinutes: 120)
         alert.notifications = notes
-        alert.leaveBy = leaveBy
+        alert.leaveByChoice = leaveBy
         return alert
     }
 
@@ -184,18 +184,37 @@ import Testing
         #expect(Reconciler.desired(from: state, now: now, acknowledgedHere: []).map(\.key) == ["old"])
     }
 
-    @Test func theTimeToLeaveRingsWhenTheEventAsksAndTheTripIsKnown() {
-        let leave = now.addingTimeInterval(80 * 60)
-        let on = Fixtures.state([event([note(15)], leaveBy: true)])
-        let desired = Reconciler.desired(from: on, now: now, acknowledgedHere: [], leaveAt: ["dentist": leave])
-        #expect(desired.map(\.key) == ["dentist#leave", "dentist#15"])
-        #expect(desired.first?.title.hasPrefix("Leave for ") == true)
-        let off = Fixtures.state([event([note(15)])])
+    @Test func anEventInPersonRingsGetReadyAndLeaveFromTheTripAndTheArrivalBuffer() {
+        // The event starts at 130 min. Arrive 15 early, a 25 min trip: leave at 90, get ready at 60.
+        var alert = event([note(15)])
+        alert.location = "2 Oak Ave"
+        let state = Fixtures.state([alert])
+        let desired = Reconciler.desired(from: state, now: now, acknowledgedHere: [], trips: ["dentist": 25 * 60])
+        #expect(desired.map(\.key) == ["dentist#ready", "dentist#leave", "dentist#15"])
+        #expect(desired.map(\.fireAt) == [60, 90, 105].map { now.addingTimeInterval(Double($0) * 60) })
+        #expect(desired.first?.title == "Get ready for Event dentist")
+        // With no trip known the times count from the arrival buffer alone.
+        let unknown = Reconciler.desired(from: state, now: now, acknowledgedHere: [])
+        #expect(unknown.map(\.fireAt) == [85, 105, 115].map { now.addingTimeInterval(Double($0) * 60) })
+        // Turned off on the event, or stopped, they do not ring.
+        var off = alert
+        off.leaveBy = false
         #expect(
-            Reconciler.desired(from: off, now: now, acknowledgedHere: [], leaveAt: ["dentist": leave]).map(\.key)
-                == ["dentist#15"])
+            Reconciler.desired(from: Fixtures.state([off]), now: now, acknowledgedHere: []).map(\.key) == ["dentist#15"])
         #expect(
-            Reconciler.desired(from: on, now: now, acknowledgedHere: ["dentist#leave"], leaveAt: ["dentist": leave])
-                .map(\.key) == ["dentist#15"])
+            !Reconciler.desired(from: state, now: now, acknowledgedHere: ["dentist#ready"]).map(\.key)
+                .contains("dentist#ready"))
     }
+
+    @Test func aVirtualEventRingsTenAndTwoMinutesBeforeUntilItsRemindersAreSet() {
+        var alert = Fixtures.alert("call", inMinutes: 60)
+        alert.location = "https://teams.microsoft.com/l/meetup-join/1"
+        alert.remindersSet = false
+        let desired = Reconciler.desired(from: Fixtures.state([alert]), now: now, acknowledgedHere: [])
+        #expect(desired.map(\.key) == ["call#10", "call#2"])
+        #expect(desired.map(\.fireAt) == [60, 68].map { now.addingTimeInterval(Double($0) * 60) })
+        #expect(alert.effectiveMode == .virtual)
+        #expect(!alert.leaveBy)
+    }
+
 }

@@ -37,15 +37,15 @@ public actor AlarmSync {
     /// The phone's calendar and zone. Routines ring in it, and every request
     /// names its zone.
     let calendar: Calendar
-    /// When to leave for each event that rings its time to leave, from the
-    /// trip Maps worked out on this phone. Set by the app.
-    var leaveAt: [String: Date] = [:]
+    /// The trip to each event in seconds, from Maps on this phone: it sets
+    /// the times to get ready and to leave. Set by the app.
+    var trips: [String: TimeInterval] = [:]
 
-    /// New times to leave: the alarms are set again from the last state, with
-    /// no request to abera.tech.
-    public func setLeaveTimes(_ times: [String: Date]) async -> SyncReport? {
-        guard times != leaveAt else { return nil }
-        leaveAt = times
+    /// New trips: the alarms are set again from the last state, with no
+    /// request to abera.tech.
+    public func setTrips(_ times: [String: TimeInterval]) async -> SyncReport? {
+        guard times != trips else { return nil }
+        trips = times
         guard await lastServerState() != nil else { return nil }
         return await oneAtATime {
             guard let state = await self.lastServerState() else { return nil }
@@ -606,7 +606,7 @@ public actor AlarmSync {
             system = try await alarms.scheduledIDs()
         } catch {
             let desired = Reconciler.desired(
-                from: state, now: at, acknowledgedHere: Set(await pending()), calendar: calendar, leaveAt: leaveAt)
+                from: state, now: at, acknowledgedHere: Set(await pending()), calendar: calendar, trips: trips)
             return report(error: nil, state: state, refused: desired.map(\.key))
         }
 
@@ -617,7 +617,7 @@ public actor AlarmSync {
         var ringing = (try? await alarms.ringingIDs()) ?? []
         let desired =
             Reconciler.desired(
-                from: state, now: at, acknowledgedHere: answered, calendar: calendar, leaveAt: leaveAt)
+                from: state, now: at, acknowledgedHere: answered, calendar: calendar, trips: trips)
             .filter { !off.contains($0.id) }
             + Reconciler.stillRinging(state, ringing: ringing, ledger: ledger, acknowledgedHere: answered)
 
