@@ -96,6 +96,12 @@ case "${1:-}" in
   decide) decide "$2" "$3" ;;
   */*)
     repo=$1 run=$2 attempt=$3
+    # A person or a session may have rerun it already. Leave that attempt be.
+    latest=$(gh api "repos/$repo/actions/runs/$run" --jq .run_attempt)
+    if [ "$latest" -gt "$attempt" ]; then
+      echo "run $run attempt $attempt: skip: attempt $latest already exists"
+      exit 0
+    fi
     jobs "$repo" "$run" "$attempt" > "${RUNNER_TEMP:-/tmp}/rerun-capacity-jobs.json"
     verdict=$(decide "$attempt" "${RUNNER_TEMP:-/tmp}/rerun-capacity-jobs.json")
     echo "run $run attempt $attempt: $verdict"
