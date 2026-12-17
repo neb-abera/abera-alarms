@@ -160,8 +160,7 @@ struct ExceptionSheet: View {
     private var preview: String {
         let exception = exception
         guard let start = exception.start, let end = exception.end else { return "" }
-        let count = (0...max(0, end.dayNumber - start.dayNumber)).compactMap { start.adding(days: $0) }
-            .filter { exception.applies($0) && (exception.addsDays || ringsOn($0)) }.count
+        let count = exception.dayCount(for: schedule)
         let normal = String(format: "%02d:%02d", schedule.hour, schedule.minute)
         let what = exception.off ? "Off" : "Rings at \(exception.timeText)"
         let after = end.adding(days: 1).map { RoutineException.dayText($0) } ?? ""
@@ -169,11 +168,6 @@ struct ExceptionSheet: View {
         return schedule.isElapsedInterval
             ? "\(what) on \(days). Its times come back from \(after)."
             : "\(what) on \(days), then \(normal) again from \(after)."
-    }
-
-    /// True when the alarm itself rings on `day`.
-    private func ringsOn(_ day: CivilDate) -> Bool {
-        schedule.repeatMode == .interval || schedule.days.contains(day.weekday)
     }
 
     var body: some View {
@@ -217,6 +211,7 @@ struct ExceptionSheet: View {
                         .accessibilityIdentifier("exception-preview")
                     ForEach(problems, id: \.self) { problem in
                         Text(problem).foregroundStyle(.red)
+                            .accessibilityIdentifier("exception-problem")
                     }
                 }
                 if case .existing(let saved) = editing, let delete {
