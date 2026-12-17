@@ -49,9 +49,10 @@ struct AlarmKitScheduler: AlarmScheduling {
 
     static let snoozeButton = AlarmButton(text: "Snooze", textColor: .white, systemImageName: "zzz")
 
-    /// A bundled sound, or the iPhone's own.
+    /// A bundled sound, always. "default" plays Siren: AlarmKit's own
+    /// default made no sound Neb heard in his car (`AlarmSound`).
     static func sound(_ name: String) -> AlertConfiguration.AlertSound {
-        name == "default" ? .default : .named("\(name).caf")
+        .named(AlarmSound.file(name))
     }
 
     /// A Clock-style alarm: the time of day, the weekdays it repeats on, and
