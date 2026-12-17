@@ -68,6 +68,16 @@ public struct AlertsClient: Sendable {
         try await call("POST", "unskip", body: ["key": key])
     }
 
+    /// One reminder of an event rings again `minutes` later.
+    public struct NotificationDelay: Codable, Equatable, Sendable {
+        public var key: String
+        public var minutes: Int
+    }
+
+    public func delayNotification(key: String, minutes: Int) async throws(APIError) -> AlertsState {
+        try await call("POST", "delay", body: NotificationDelay(key: key, minutes: minutes))
+    }
+
     public enum MuteLength: String, Sendable {
         case hour
         case morning

@@ -248,6 +248,50 @@ final class AppModel {
         }
     }
 
+    /// Done on one reminder of an event: it does not ring. Neb asked on
+    /// 2026-12-17 for Done, Delay, and Skip on each reminder, as on an alarm.
+    func done(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("Done on \(alert.title)", { state in Self.noting(key, in: state) { $0.acknowledged = true } }) {
+            client throws(APIError) in try await client.acknowledge(key: key)
+        }
+    }
+
+    func skip(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("The skip of \(alert.title)", { state in Self.noting(key, in: state) { $0.skipped = true } }) {
+            client throws(APIError) in try await client.skip(key: key)
+        }
+    }
+
+    func unskip(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("The unskip of \(alert.title)", { state in Self.noting(key, in: state) { $0.skipped = false } }) {
+            client throws(APIError) in try await client.unskip(key: key)
+        }
+    }
+
+    /// The reminder rings again `minutes` after it would have.
+    func delay(_ note: EventNotification, of alert: PlannedAlert, minutes: Int) async {
+        let key = note.key
+        let to = max(Date(), note.ringsAt).addingTimeInterval(TimeInterval(minutes * 60))
+        await edit("The delay of \(alert.title)", { state in Self.noting(key, in: state) { $0.delayedTo = to } }) {
+            client throws(APIError) in try await client.delayNotification(key: key, minutes: minutes)
+        }
+    }
+
+    private static func noting(_ key: String, in state: AlertsState, _ change: (inout EventNotification) -> Void)
+        -> AlertsState
+    {
+        var state = state
+        for index in state.alerts.indices {
+            if let at = state.alerts[index].notifications.firstIndex(where: { $0.key == key }) {
+                change(&state.alerts[index].notifications[at])
+            }
+        }
+        return state
+    }
+
     /// The event's own row shows the type at once. Following the calendar
     /// and the default shows once abera.tech says what that is.
     func setType(_ alert: PlannedAlert, _ type: String) async {

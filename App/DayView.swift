@@ -2,15 +2,16 @@ import AlarmCore
 import SwiftUI
 import UIKit
 
-/// The first tab: a day's routine rings, their steps, and its calendar
-/// events on one timeline, with what clashes and when to leave. Neb asked
-/// for it on 2026-12-15: wake up in time for the morning routine and the
-/// trip to the first event, no alarm in a meeting, and a way to change a
-/// day. The Alarms and Calendar tabs stay as they are.
+/// The first tab, Agenda: every alarm ring, step, event reminder, time to
+/// leave, and event, today and the next 7 days, in the order they go off,
+/// in one list. Neb asked for one view as the default on 2026-12-15, and on
+/// 2026-12-17 said the paged Day tab did not read as that view: he wants to
+/// see that he wakes in time for the routine, the reminder to leave, and the
+/// event, in sequence. Changes to an alarm are made on the alarm, in the
+/// Alarms tab. A row opens the alarm or the event.
 struct DayView: View {
     @Bindable var model: AppModel
     var onScreen = true
-    @State private var selected = CivilDate(Date(), in: .current)
     /// The one sheet open, if any. One sheet modifier holds them all: the
     /// leaving settings, opened by a row inside the list, did not open while
     /// five sheet modifiers sat on the list (simulator, 2026-12-16).
@@ -18,7 +19,7 @@ struct DayView: View {
 
     enum DaySheet: Identifiable {
         case edit(Routine)
-        case change(Changing)
+        case event(PlannedAlert)
         case delay(RoutinesView.Delaying)
         case step(RoutinesView.StepOpened)
         case travel
@@ -27,7 +28,7 @@ struct DayView: View {
         var id: String {
             switch self {
             case .edit(let routine): "edit-" + routine.id.uuidString
-            case .change(let changing): "change-" + changing.id
+            case .event(let alert): "event-" + alert.key
             case .delay(let delaying): "delay-" + delaying.id
             case .step(let opened): "step-" + opened.id
             case .travel: "travel"
@@ -36,15 +37,8 @@ struct DayView: View {
         }
     }
 
-    /// The day the Day tab lists, and seven after it.
+    /// Today and the seven days after it.
     static let shownDays = 8
-
-    /// An exception sheet open for one alarm.
-    struct Changing: Identifiable {
-        var routine: Routine
-        var editing: ExceptionSheet.Editing
-        var id: String { routine.id.uuidString + editing.id }
-    }
 
     private var today: CivilDate { CivilDate(Date(), in: .current) }
     private var days: [CivilDate] { (0..<Self.shownDays).compactMap { today.adding(days: $0) } }
@@ -52,62 +46,58 @@ struct DayView: View {
     var body: some View {
         NavigationStack {
             TimelineView(.everyMinute) { context in
-                let plan = model.dayPlan(selected, now: context.date)
-                List {
-                    ReadinessSection(model: model)
-                    EditErrorSection(model: model)
-                    StatusSection(model: model)
-                    Section {
-                        DayStrip(days: days, selected: $selected)
-                    }
-                    Section(DayStrip.heading(selected, today: today)) {
-                        if plan.items.isEmpty {
-                            Text("Nothing rings and no event is listed.")
-                                .foregroundStyle(.secondary)
-                                .accessibilityIdentifier("day-empty")
+                let plans = days.map { model.dayPlan($0, now: context.date) }
+                ScrollViewReader { reader in
+                    List {
+                        ReadinessSection(model: model)
+                        EditErrorSection(model: model)
+                        StatusSection(model: model)
+                        ForEach(plans, id: \.day) { plan in
+                            Section {
+                                if plan.items.isEmpty {
+                                    Text("Nothing goes off.")
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityIdentifier("day-empty-\(plan.day.iso)")
+                                }
+                                ForEach(plan.items) { item in
+                                    row(item, plan: plan, now: context.date)
+                                        .id(item.id)
+                                }
+                            } header: {
+                                Text(DayStrip.heading(plan.day, today: today))
+                                    .accessibilityIdentifier("agenda-day-\(plan.day.iso)")
+                            }
                         }
-                        ForEach(plan.items) { item in
-                            row(item, plan: plan)
+                        Section {
+                        } footer: {
+                            if let horizon = model.state?.horizon,
+                                DayTimeline.bounds(of: days.last ?? today, calendar: .current).end > horizon
+                            {
+                                Text(
+                                    "Events after \(horizon.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())) are not loaded yet. Look-ahead on abera.tech/alerts sets how far abera.tech reads the calendar."
+                                )
+                                .accessibilityIdentifier("events-horizon")
+                            }
                         }
                     }
-                    Section {
-                    } footer: {
-                        if let horizon = model.state?.horizon,
-                            DayTimeline.bounds(of: selected, calendar: .current).end > horizon
-                        {
-                            Text(
-                                "Events after \(horizon.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())) are not loaded yet. Look-ahead on abera.tech/alerts sets how far abera.tech reads the calendar."
-                            )
-                            .accessibilityIdentifier("events-horizon")
+                    // Opens at the next thing to go off.
+                    .onAppear {
+                        if let next = plans.first?.items.first(where: { $0.at >= context.date }) {
+                            reader.scrollTo(next.id, anchor: .top)
                         }
                     }
                 }
                 // A new home address or travel mode asks Maps again.
-                .task(id: "\(plan.firstPlace?.key ?? "")|\(model.phone.homeAddress ?? "")|\(model.phone.travelMode)") {
-                    if let first = plan.firstPlace { await model.travel.refresh(first, settings: model.phone) }
+                .task(
+                    id:
+                        "\(plans.compactMap { $0.firstPlace?.key }.joined(separator: ","))|\(model.phone.homeAddress ?? "")|\(model.phone.travelMode)"
+                ) {
+                    for first in plans.compactMap(\.firstPlace) { await model.travel.refresh(first, settings: model.phone) }
                 }
             }
-            .navigationTitle("Day")
+            .navigationTitle("Agenda")
             .refreshable { await model.sync() }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        if let before = selected.adding(days: -1), before >= today { selected = before }
-                    } label: {
-                        Label("Previous day", systemImage: "chevron.left")
-                    }
-                    .disabled(selected <= today)
-                    .accessibilityIdentifier("day-previous")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        if let after = selected.adding(days: 1), after <= days.last ?? today { selected = after }
-                    } label: {
-                        Label("Next day", systemImage: "chevron.right")
-                    }
-                    .disabled(selected >= days.last ?? today)
-                    .accessibilityIdentifier("day-next")
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         sheet = .travel
@@ -121,12 +111,8 @@ struct DayView: View {
                 switch sheet {
                 case .edit(let routine):
                     RoutineEditor(model: model, routine: routine)
-                case .change(let changing):
-                    ExceptionSheet(
-                        editing: changing.editing, schedule: changing.routine.schedule,
-                        routineDays: changing.routine.days,
-                        save: { exception in Task { await model.saveException(changing.routine, exception) } },
-                        delete: { id in Task { await model.deleteException(changing.routine, id: id) } })
+                case .event(let alert):
+                    EventEditor(model: model, alert: alert)
                 case .delay(let delaying):
                     if let routine = model.routines.first(where: { $0.id == delaying.routineID }) {
                         DelaySheet(model: model, routine: routine, cycle: delaying.cycle)
@@ -139,33 +125,23 @@ struct DayView: View {
                     EventEditor(model: model, alert: request.alert, asksLead: request.asksLead)
                 }
             }
-            // A new day at midnight moves the strip with it.
-            .onChange(of: today) { old, new in if selected < new { selected = new } }
         }
     }
 
     @ViewBuilder
-    private func row(_ item: DayItem, plan: DayPlan) -> some View {
+    private func row(_ item: DayItem, plan: DayPlan, now: Date) -> some View {
         switch item.kind {
         case .ring(let routine, let cycle, let normal):
             DayRingRow(
                 model: model, routine: routine, cycle: cycle, normal: normal, item: item,
                 edit: { sheet = .edit(routine) },
-                change: { hour, minute in
-                    sheet = .change(
-                        Changing(
-                            routine: routine, editing: editing(for: routine, cycle: cycle, hour: hour, minute: minute)))
-                },
+                change: { _, _ in sheet = .edit(routine) },
                 delay: { sheet = .delay(RoutinesView.Delaying(routineID: routine.id, cycle: cycle)) })
         case .step(let routine, let cycle, let ring):
             DayStepRow(
                 model: model, routine: routine, cycle: cycle, ring: ring, item: item, ticking: onScreen,
                 open: { sheet = .step(RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring)) },
-                change: {
-                    sheet = .change(
-                        Changing(
-                            routine: routine, editing: editing(for: routine, cycle: cycle, hour: nil, minute: nil)))
-                })
+                change: { sheet = .edit(routine) })
         case .resting(let routine, let cycle, let step):
             Label("\(step.label) rests today. \(routine.label) rings it on other days.", systemImage: "moon.zzz")
                 .font(.subheadline)
@@ -174,17 +150,22 @@ struct DayView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("day-resting-\(step.label)-\(cycle.stamp)")
         case .off(let routine, let exception, let day):
-            HStack {
-                Label("\(routine.label) is off today", systemImage: "alarm.waves.left.and.right")
-                    .symbolVariant(.slash)
-                    .foregroundStyle(.secondary)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("day-off-\(routine.label)-\(day.iso)")
-                Spacer()
-                Button("Change") { sheet = .change(Changing(routine: routine, editing: .existing(exception))) }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("day-off-change-\(routine.label)")
+            Button {
+                sheet = .edit(routine)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("\(routine.label) is off", systemImage: "alarm.waves.left.and.right")
+                        .symbolVariant(.slash)
+                    Text(exception.lastsText).font(.caption)
+                }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("day-off-\(routine.label)-\(day.iso)")
+        case .notification(let event, let note):
+            NotificationRow(model: model, event: event, note: note, now: now) { sheet = .event(event) }
         case .event(let event, let allDay):
             // The trip to the day's first event with a place, when Maps cannot work it out, sits above that event.
             if plan.firstPlace?.key == event.key, model.travel.estimates[event.key] == nil,
@@ -219,24 +200,81 @@ struct DayView: View {
                     )
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    Text(leave.event.leaveBy ? "Rings at this time" : "Turn on Time to Leave in the event to ring it")
+                        .font(.caption)
+                        .foregroundStyle(leave.event.leaveBy ? .blue : .secondary)
                 }
             } icon: {
                 Image(systemName: "figure.walk.departure").foregroundStyle(.blue)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("leave-by")
+            .contentShape(Rectangle())
+            .onTapGesture { sheet = .event(leave.event) }
+        }
+    }
+}
+
+/// One reminder of an event, at the time it rings, with Done, Delay, and
+/// Skip as an alarm has. Neb asked on 2026-12-17 for several reminders on
+/// an event, each with the usual Delay.
+struct NotificationRow: View {
+    @Bindable var model: AppModel
+    let event: PlannedAlert
+    let note: EventNotification
+    let now: Date
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: event.isAlarm ? "alarm" : "bell")
+                    .foregroundStyle(note.pending ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(DayText.time(note.ringsAt))  \(event.title)")
+                        .font(.body.monospacedDigit())
+                        .strikethrough(!note.pending)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("day-note-\(note.key)")
+            .contentShape(Rectangle())
+            .onTapGesture(perform: open)
+            if note.pending, note.ringsAt > now.addingTimeInterval(-3600) {
+                HStack {
+                    Button("Done") { Task { await model.done(note, of: event) } }
+                        .accessibilityIdentifier("note-done-\(note.key)")
+                    Menu("Delay") {
+                        ForEach([5, 10, 15, 30, 60], id: \.self) { minutes in
+                            Button("\(minutes) min") { Task { await model.delay(note, of: event, minutes: minutes) } }
+                        }
+                    }
+                    .accessibilityIdentifier("note-delay-\(note.key)")
+                    Button("Skip") { Task { await model.skip(note, of: event) } }
+                        .accessibilityIdentifier("note-skip-\(note.key)")
+                }
+                .buttonStyle(.bordered)
+                .font(.subheadline)
+                .padding(.leading, 28)
+            } else if note.skipped {
+                Button("Unskip") { Task { await model.unskip(note, of: event) } }
+                    .buttonStyle(.borderless)
+                    .padding(.leading, 28)
+                    .accessibilityIdentifier("note-unskip-\(note.key)")
+            }
         }
     }
 
-    /// The exception a "Change for This Day…" opens: the one already on
-    /// that date, or a new one for that date alone.
-    private func editing(for routine: Routine, cycle: RoutineCycle, hour: Int?, minute: Int?) -> ExceptionSheet.Editing
-    {
-        let day = CivilDate(iso: String(cycle.stamp.prefix(10))) ?? CivilDate(cycle.at, in: .current)
-        if let existing = routine.exception(on: day), existing.from == existing.to, hour == nil {
-            return .existing(existing)
-        }
-        return .new(from: day, hour: hour, minute: minute)
+    /// "1 h before Dentist at 10:00", with Done, Skipped, or Delayed.
+    private var detail: String {
+        let what = note.kind == .leaveBy ? "Time to leave" : note.text
+        var text = "\(what), starts \(DayText.time(event.startsAt))"
+        if note.acknowledged { text += ". Done" }
+        if note.skipped { text += ". Skipped" }
+        if let delayed = note.delayedTo, note.pending { text += ". Delayed from \(DayText.time(note.alertAt)) to \(DayText.time(delayed))" }
+        return text
     }
 }
 
@@ -322,7 +360,7 @@ struct DayRingRow: View {
                         .font(.system(size: 34, weight: .light).monospacedDigit())
                     Text(routine.label).font(.headline)
                     if let normal {
-                        Text("Changed for this day. Normally \(DayText.time(normal)).")
+                        Text("Changed. Normally \(DayText.time(normal)). Change it in the alarm.")
                             .font(.caption)
                             .foregroundStyle(.blue)
                             .accessibilityIdentifier("day-exception-\(routine.label)-\(cycle.stamp)")
@@ -343,13 +381,6 @@ struct DayRingRow: View {
                     model: model, routine: routine, cycle: cycle, at: cycle.at, conflict: conflict, id: item.id,
                     change: change)
             }
-            Button {
-                change(nil, nil)
-            } label: {
-                Label("Change for This Day…", systemImage: "calendar.badge.clock")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("day-change-\(routine.label)-\(cycle.stamp)")
         }
     }
 
