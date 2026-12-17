@@ -345,7 +345,11 @@ final class DayUITests: AlarmsUITestCase {
         delete.tap()
         app.buttons["save-routine"].tap()
         open("Day", in: app)
-        XCTAssertTrue(waitFor(any(app, "day-ring-Run-\(day(0))T05:30"), labelContaining: "05:30"), app.debugDescription)
+        // Scroll first: at 00:40 the demo Lunch sits above 05:30 and the Run
+        // row was below the screen, not built (CI on #105, 2026-12-17).
+        let back = any(app, "day-ring-Run-\(day(0))T05:30")
+        scrollTo(back, in: app)
+        XCTAssertTrue(waitFor(back, labelContaining: "05:30", timeout: 10), app.debugDescription)
     }
 
     func testAnExceptionCanAddADayTheAlarmSkips() {
