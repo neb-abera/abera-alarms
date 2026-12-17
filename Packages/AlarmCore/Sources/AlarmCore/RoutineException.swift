@@ -205,7 +205,8 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
     public var rangeText: String {
         guard let start, let end else { return "\(from) to \(to)" }
         let dates = start == end ? Self.dayText(start) : Self.dayText(start) + " to " + Self.dayText(end)
-        guard let days, start != end else { return dates }
+        // One date says its weekday already, unless the weekdays leave it out.
+        guard let days, start != end || !days.contains(start.weekday) else { return dates }
         return dates + ", " + Routine.daysText(days) + (days.count < 7 ? " only" : "")
     }
 
@@ -238,6 +239,17 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
         return problems
     }
 
+    /// The dates it changes for `schedule`: each date of the range it applies
+    /// on, where the alarm rings or the change adds a ring. Zero means it
+    /// changes nothing, and it is not saved. On 2026-12-17 an Off change for
+    /// Fri 18 Dec, limited to no Friday, saved and listed as "Off" for that
+    /// Friday.
+    public func dayCount(for schedule: RoutineSchedule) -> Int {
+        guard let start, let end, start <= end, end.dayNumber - start.dayNumber < Self.maxDays else { return 0 }
+        return (0...(end.dayNumber - start.dayNumber)).compactMap { start.adding(days: $0) }
+            .filter { applies($0) && (addsDays || schedule.ringsOn($0)) }.count
+    }
+
     /// A step's offset while changed, at most this many minutes.
     public static let maxOffsetMinutes = 24 * 60
     /// "The next N" takes at most this many.
@@ -264,6 +276,9 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
             return ["An alarm that rings once takes no changes for a day. Change its time instead."]
         }
         var problems = exceptions.flatMap(\.problems)
+        for exception in exceptions where exception.problems.isEmpty && exception.dayCount(for: schedule) == 0 {
+            problems.append("No day in \(exception.rangeText) is changed. Choose other dates or weekdays.")
+        }
         if exceptions.count > maxCount { problems.append("An alarm holds at most \(maxCount) changes.") }
         if schedule.isElapsed, exceptions.contains(where: { !$0.off && $0.isWhole }) {
             problems.append("An alarm every few minutes or hours can only be off for a day.")
@@ -283,6 +298,11 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
 }
 
 extension RoutineSchedule {
+    /// True when the alarm itself rings on `day`: every day for an interval.
+    public func ringsOn(_ day: CivilDate) -> Bool {
+        repeatMode == .interval || days.contains(day.weekday)
+    }
+
     /// The exception that applies on `day`, or nil.
     public func exception(on day: CivilDate, in exceptions: [RoutineException]) -> RoutineException? {
         exceptions.first { $0.isWhole && $0.applies(day, hour: hour, minute: minute) }

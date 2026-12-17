@@ -280,6 +280,29 @@ import Testing
                 == "Mon 14 Dec to Fri 25 Dec, Mon Tue Wed only")
     }
 
+    /// On 2026-12-17 an Off change for Fri 18 Dec with Friday turned off
+    /// saved, read "Off on 0 days", and the editor listed "Fri 18 Dec, Off".
+    @Test func aChangeThatCoversNoDayCannotBeSavedAndNamesItsWeekdays() {
+        let schedule = wake().schedule
+        let noFriday = RoutineException.off(from: "2026-12-18", to: "2026-12-18", days: [1, 2, 3, 4, 6, 7])
+        #expect(noFriday.dayCount(for: schedule) == 0)
+        #expect(
+            RoutineException.problems([noFriday], for: schedule)
+                == ["No day in Fri 18 Dec, Mon Tue Wed Thu Sat Sun only is changed. Choose other dates or weekdays."])
+        #expect(noFriday.rangeText == "Fri 18 Dec, Mon Tue Wed Thu Sat Sun only")
+        // The same day with Friday kept changes one day and saves.
+        let friday = RoutineException.off(from: "2026-12-18", to: "2026-12-18", days: [5])
+        #expect(friday.dayCount(for: schedule) == 1)
+        #expect(RoutineException.problems([friday], for: schedule).isEmpty)
+        #expect(friday.rangeText == "Fri 18 Dec")
+        // A change with no weekdays on a day the alarm skips changes nothing.
+        let saturdayOff = off(19, 19)
+        #expect(saturdayOff.dayCount(for: weekdays().schedule) == 0)
+        #expect(!RoutineException.problems([saturdayOff], for: weekdays().schedule).isEmpty)
+        // A ring added on a skipped day counts.
+        #expect(saturday.dayCount(for: weekdays().schedule) == 1)
+    }
+
     @Test func weekdaysTravelWithTheRangeAndAreLeftOutWhenNone() throws {
         let body = try JSONEncoder().encode(saturday)
         let sent = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])

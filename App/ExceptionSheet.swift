@@ -352,6 +352,7 @@ struct ExceptionSheet: View {
                         .accessibilityIdentifier("exception-preview")
                     ForEach(problems, id: \.self) { problem in
                         Text(problem).foregroundStyle(.red)
+                            .accessibilityIdentifier("exception-problem")
                     }
                 }
                 if case .existing(let saved) = editing, let delete {
