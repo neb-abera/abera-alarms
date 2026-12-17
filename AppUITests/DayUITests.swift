@@ -69,9 +69,18 @@ final class DayUITests: AlarmsUITestCase {
         ).firstMatch
     }
 
-    /// The day of `-demo-day`'s rows: Get ready rings 20 minutes after launch.
+    /// The demo day's start, by the rule of Demo.dayStart: the launch, or
+    /// 08:00 the next day when the day's rows would pass midnight.
+    func demoStart(_ launched: Date) -> Date {
+        let calendar = Calendar.current
+        if calendar.isDate(launched.addingTimeInterval(170 * 60), inSameDayAs: launched) { return launched }
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: launched))!
+        return tomorrow.addingTimeInterval(8 * 3600)
+    }
+
+    /// The day of `-demo-day`'s rows: Get ready rings 20 minutes after the start.
     func demoDay(_ app: XCUIApplication, launched: Date) {
-        show(iso(launched.addingTimeInterval(20 * 60)), in: app)
+        show(iso(demoStart(launched).addingTimeInterval(20 * 60)), in: app)
     }
 
     // MARK: The Day tab
@@ -203,7 +212,12 @@ final class DayUITests: AlarmsUITestCase {
     }
 
     func testTheEventTypeMenuWorksFromTheDayTabAndTheCalendarTabShowsIt() {
+        let launched = Date()
         let app = launch(tab: "Day")
+        // The demo Lunch starts 130 minutes after launch, so after 21:50 it
+        // falls on the next day. CI ran at 21:36 UTC on 2026-12-16 and found
+        // no Lunch on the day it showed.
+        show(iso(launched.addingTimeInterval(130 * 60)), in: app)
         let menu = app.buttons["day-event-type-lunch"]
         scrollTo(menu, in: app)
         XCTAssertTrue(menu.exists, app.debugDescription)
@@ -331,7 +345,11 @@ final class DayUITests: AlarmsUITestCase {
         delete.tap()
         app.buttons["save-routine"].tap()
         open("Day", in: app)
-        XCTAssertTrue(waitFor(any(app, "day-ring-Run-\(day(0))T05:30"), labelContaining: "05:30"), app.debugDescription)
+        // Scroll first: at 00:40 the demo Lunch sits above 05:30 and the Run
+        // row was below the screen, not built (CI on #105, 2026-12-17).
+        let back = any(app, "day-ring-Run-\(day(0))T05:30")
+        scrollTo(back, in: app)
+        XCTAssertTrue(waitFor(back, labelContaining: "05:30", timeout: 10), app.debugDescription)
     }
 
     func testAnExceptionCanAddADayTheAlarmSkips() {
