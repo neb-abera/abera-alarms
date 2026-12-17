@@ -289,3 +289,98 @@ import Testing
         #expect(plain["days"] == nil)
     }
 }
+
+/// Changes to one step, changes that last for the next N rings, days, or
+/// weeks, and changes that end at a time. Neb asked on 2026-12-17 to mark
+/// an alarm or one of its sub-alarms with a change that returns on its own.
+@Suite struct StepAndSpanExceptionTests {
+    var calendar: Calendar { RoutineExceptionTests.calendar }
+    let base = RoutineExceptionTests()
+
+    func cycle(_ routine: Routine, _ day: Int) -> RoutineCycle {
+        RoutineCycle.make(routine, at: base.at(day, 6, 45), calendar: calendar)
+    }
+
+    @Test func aStepChangeMovesThatStepAloneAndTheRingStays() {
+        let change = RoutineException.step(base.meds.id, from: "2026-12-17", to: "2026-12-18", offsetMinutes: 20)
+        let routine = base.wake([change])
+        let changed = cycle(routine, 17)
+        #expect(changed.at == base.at(17, 6, 45))
+        #expect(changed.steps.map(\.at) == [base.at(17, 7, 5), base.at(17, 7, 15)])
+        // The day after the range rings as saved.
+        #expect(cycle(routine, 19).steps.map(\.at) == [base.at(19, 6, 50), base.at(19, 7, 0)])
+    }
+
+    @Test func aStepChangeCanTurnTheStepOffAndTheKeyOfTheOtherStepStays() {
+        let change = RoutineException.step(base.meds.id, from: "2026-12-17", to: "2026-12-17", offsetMinutes: nil)
+        #expect(change.off)
+        let routine = base.wake([change])
+        let changed = cycle(routine, 17)
+        #expect(changed.steps.map(\.step.id) == [base.beauty.id])
+        #expect(changed.steps.first?.key == RoutineCycle.stepKey(routineID: routine.id, stamp: changed.stamp, stepID: base.beauty.id))
+        #expect(cycle(routine, 18).steps.count == 2)
+    }
+
+    @Test func aStepChangeLeavesTheNextRingOfTheAlarmAlone() {
+        let change = RoutineException.step(base.meds.id, from: "2026-12-17", to: "2026-12-20", offsetMinutes: nil)
+        let routine = base.wake([change])
+        #expect(routine.nextFire(after: base.at(17, 0, 0), calendar: calendar) == base.at(17, 6, 45))
+    }
+
+    @Test func aChangeUntilATimeCoversTheRingsBeforeIt() {
+        var change = base.range(17, 18, 5, 30)
+        change.untilTime = "06:00"
+        let routine = base.wake([change])
+        #expect(cycle(routine, 17).at == base.at(17, 5, 30))
+        // 06:45 on the last date is after 06:00, so it rings at its own time.
+        #expect(cycle(routine, 18).at == base.at(18, 6, 45))
+        change.untilTime = "07:00"
+        #expect(cycle(base.wake([change]), 18).at == base.at(18, 5, 30))
+        #expect(change.lastsText == "Until Fri 18 Dec 07:00, from Thu 17 Dec")
+    }
+
+    @Test func theNextNRingsDaysAndWeeksWorkOutTheirLastDate() throws {
+        let first = try #require(CivilDate(iso: "2026-12-17"))
+        let daily = base.wake()
+        #expect(daily.lastDate(of: .init(count: 3, unit: .rings), from: first, calendar: calendar)?.iso == "2026-12-19")
+        #expect(daily.lastDate(of: .init(count: 3, unit: .days), from: first, calendar: calendar)?.iso == "2026-12-19")
+        #expect(daily.lastDate(of: .init(count: 2, unit: .weeks), from: first, calendar: calendar)?.iso == "2026-12-30")
+        // Weekdays only: three rings from Thursday reach Monday.
+        var weekdays = daily
+        weekdays.days = [1, 2, 3, 4, 5]
+        #expect(weekdays.lastDate(of: .init(count: 3, unit: .rings), from: first, calendar: calendar)?.iso == "2026-12-21")
+        var change = base.range(17, 21, 5, 30)
+        change.span = .init(count: 3, unit: .rings)
+        #expect(change.lastsText == "For the next 3 rings, through Mon 21 Dec")
+    }
+
+    @Test func aStepChangeAndAWholeChangeOnTheSameDaysDoNotClash() {
+        let whole = base.range(17, 18, 5, 30)
+        let step = RoutineException.step(base.meds.id, from: "2026-12-17", to: "2026-12-18", offsetMinutes: 0)
+        let routine = base.wake([whole, step])
+        #expect(routine.exceptionProblems.isEmpty)
+        let changed = cycle(routine, 17)
+        #expect(changed.at == base.at(17, 5, 30))
+        #expect(changed.steps.map(\.at) == [base.at(17, 5, 30), base.at(17, 5, 40)])
+        let twice = RoutineException.step(base.meds.id, from: "2026-12-18", to: "2026-12-19", offsetMinutes: 1)
+        #expect(!base.wake([step, twice]).exceptionProblems.isEmpty)
+    }
+
+    @Test func aChangeToAStepTheAlarmLostIsAProblem() {
+        let change = RoutineException.step(UUID(), from: "2026-12-17", to: "2026-12-17", offsetMinutes: nil)
+        #expect(base.wake([change]).exceptionProblems.contains("A change names a step the alarm no longer has."))
+    }
+
+    @Test func aStepChangeKeepsItsFieldsThroughJSONAndAnOldChangeStillReads() throws {
+        let change = RoutineException.step(
+            base.meds.id, from: "2026-12-17", to: "2026-12-19", offsetMinutes: 15, untilTime: "07:00",
+            span: .init(count: 3, unit: .days))
+        let data = try JSONEncoder().encode(change)
+        #expect(try JSONDecoder().decode(RoutineException.self, from: data) == change)
+        let old = #"{"id":"E1E10000-0000-4000-8000-000000000001","from":"2026-12-17","to":"2026-12-17","hour":5,"minute":30}"#
+        let read = try JSONDecoder().decode(RoutineException.self, from: Data(old.utf8))
+        #expect(read.isWhole && !read.off && read.hour == 5)
+        let offStep = #"{"id":"E1E10000-0000-4000-8000-000000000001","from":"2026-12-17","to":"2026-12-17","stepId":"5A1E0000-0000-4000-8000-000000000001"}"#
+        #expect(try JSONDecoder().decode(RoutineException.self, from: Data(offStep.utf8)).off)
+    }
+}
