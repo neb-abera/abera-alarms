@@ -245,7 +245,7 @@ struct NotificationRow: View {
         VStack(alignment: .leading, spacing: 8) {
             AgendaLine(
                 at: note.ringsAt,
-                symbol: note.kind == .getReady ? "figure.dress.line.vertical.figure" : event.isAlarm ? "alarm" : "bell.fill",
+                symbol: note.kind == .getReady ? "tshirt" : event.isAlarm ? "alarm" : "bell.fill",
                 tint: note.kind == .getReady ? .blue : .orange,
                 title: note.kind == .getReady ? "Get ready for \(event.title)" : event.title,
                 detail: detail, struck: note.skipped, dimmed: !note.pending
@@ -490,7 +490,8 @@ struct AgendaEventRow: View {
             .contentShape(Rectangle())
             .onTapGesture { if !event.isPending { open() } }
             if !event.isPending {
-                ModeButton(model: model, event: event)
+                // An all-day event has no trip and no reminders to set by it.
+                if !allDay { ModeButton(model: model, event: event) }
                 TypeMenu(model: model, alert: event, idPrefix: "day-event-type")
             }
         }
@@ -552,7 +553,7 @@ struct ConflictBox: View {
                 Button {
                     Task { await model.saveException(routine, earlier) }
                 } label: {
-                    Text("Ring at \(earlier.timeText) This Day").fontWeight(.semibold).lineLimit(1).fixedSize()
+                    Text("Ring at \(RoutineText.time(hour: earlier.hour ?? 0, minute: earlier.minute ?? 0)) This Day").fontWeight(.semibold).lineLimit(1).fixedSize()
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("fix-earlier-\(id)")
