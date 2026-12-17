@@ -326,8 +326,10 @@ import Testing
             state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar,
             travel: ["clinic": TravelEstimate(seconds: 25 * 60, origin: .here)])
         // 10:00 less 15 to arrive early, less a 25 minute trip: leave 09:20, get ready 08:50.
-        #expect(base.titles(plan) == ["note Clinic Get ready", "leave", "event Clinic"])
-        #expect(plan.items.map(\.at) == [base.at(17, 8, 50), base.at(17, 9, 20), base.at(17, 10, 0)])
+        // Its own reminder, 10 minutes before, stays: Pushover sends it too.
+        #expect(base.titles(plan) == ["note Clinic Get ready", "leave", "note Clinic 10 min before", "event Clinic"])
+        #expect(
+            plan.items.map(\.at) == [base.at(17, 8, 50), base.at(17, 9, 20), base.at(17, 9, 50), base.at(17, 10, 0)])
         #expect(plan.items.prefix(2).allSatisfy { $0.sounds })
     }
 

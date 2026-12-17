@@ -393,6 +393,20 @@ import Testing
         #expect(!base.wake([step, twice]).exceptionProblems.isEmpty)
     }
 
+    @Test func anAddedDayEndingBeforeTheAlarmsTimeAddsNoRingThatDay() {
+        // Weekdays Monday to Friday; a change adds Saturday 19 Dec at 08:00,
+        // until 06:00 that day: before the 06:45 it would ring, so no ring.
+        var routine = base.wake()
+        routine.days = [1, 2, 3, 4, 5]
+        var change = RoutineException(from: "2026-12-19", to: "2026-12-19", hour: 8, minute: 0, days: [6])
+        change.untilTime = "06:00"
+        routine.exceptions = [change]
+        #expect(routine.schedule.addedRings(routine.exceptions, from: base.at(18, 0, 0), through: base.at(20, 0, 0), calendar: calendar).isEmpty)
+        change.untilTime = "07:00"
+        routine.exceptions = [change]
+        #expect(routine.schedule.addedRings(routine.exceptions, from: base.at(18, 0, 0), through: base.at(20, 0, 0), calendar: calendar).count == 1)
+    }
+
     @Test func aChangeToAStepTheAlarmLostIsAProblem() {
         let change = RoutineException.step(UUID(), from: "2026-12-17", to: "2026-12-17", offsetMinutes: nil)
         #expect(base.wake([change]).exceptionProblems.contains("A change names a step the alarm no longer has."))

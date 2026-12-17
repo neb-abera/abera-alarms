@@ -159,13 +159,14 @@ extension PlannedAlert {
 
     /// The event's reminders before its start, in the order they ring.
     /// Until the owner sets its own, a virtual event has 10 and 2 minutes
-    /// before, and an event in person has none: it gets ready and leaves
-    /// instead (`notifications(trip:settings:)`). A server that sends one
+    /// before. An event in person keeps the calendar's own reminders, and
+    /// gets ready and leaves too (`notifications(trip:settings:)`). A server that sends one
     /// alert and says nothing of defaults gives one, under the event's key.
     public var allNotifications: [EventNotification] {
         guard type != AlertType.none else { return [] }
-        if !remindersSet {
-            guard effectiveMode == .virtual else { return [] }
+        // An event in person keeps its own reminders, and gets ready and
+        // leaves on top of them (`notifications(trip:settings:)`).
+        if !remindersSet, effectiveMode == .virtual {
             let start = startsAt
             return EventNotification.virtualLeads.map { lead in
                 let key = EventNotification.key(event: key, lead: lead)

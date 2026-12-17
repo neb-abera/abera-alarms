@@ -159,12 +159,16 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
     public var addsDays: Bool { days != nil && !off && isWhole }
 
     /// The dates it adds a ring on, from `first` to `last`.
-    func addedDates(from first: CivilDate, through last: CivilDate) -> [CivilDate] {
+    /// The planned time is the alarm's own, `hour`:`minute`, so a change
+    /// that ends before it on its last date adds no ring that date, as
+    /// abera.tech works it out.
+    func addedDates(from first: CivilDate, through last: CivilDate, hour: Int, minute: Int) -> [CivilDate] {
         guard addsDays, let start, let end else { return [] }
         let from = max(start, first)
         let to = min(end, last)
         guard from <= to else { return [] }
-        return (0...(to.dayNumber - from.dayNumber)).compactMap { from.adding(days: $0) }.filter(applies)
+        return (0...(to.dayNumber - from.dayNumber)).compactMap { from.adding(days: $0) }
+            .filter { applies($0, hour: hour, minute: minute) }
     }
 
     public var start: CivilDate? { CivilDate(iso: from) }
@@ -317,7 +321,7 @@ extension RoutineSchedule {
         let zone = calendar.timeZone
         let first = CivilDate(from, in: zone)
         let last = CivilDate(through, in: zone)
-        return exceptions.flatMap { $0.addedDates(from: first, through: last) }.compactMap { instant(of: $0, in: zone) }
+        return exceptions.flatMap { $0.addedDates(from: first, through: last, hour: hour, minute: minute) }.compactMap { instant(of: $0, in: zone) }
     }
 
     /// When the ring the schedule plans at `planned` sounds once the ranges
