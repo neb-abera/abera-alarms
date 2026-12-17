@@ -199,6 +199,10 @@
                         EventNotification(key: "dentist#60", leadMinutes: 60, alertAt: at(180)),
                         EventNotification(key: "dentist#15", leadMinutes: 15, alertAt: at(225)),
                     ], leaveBy: true),
+                // Virtual, by its Teams link: 10 and 2 minutes before, Neb's defaults of 2026-12-17.
+                PlannedAlert(
+                    key: "video", title: "Video call", location: "Microsoft Teams Meeting", startsAt: at(330),
+                    alertAt: at(320), type: AlertType.notification, endsAt: at(360), remindersSet: false),
             ]
         }
 

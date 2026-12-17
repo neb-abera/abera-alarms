@@ -259,6 +259,18 @@ final class AppModel {
         }
     }
 
+    /// In person or virtual for this event, from one tap on its row. Saved
+    /// on abera.tech for the whole series, as the type is.
+    func setMode(_ alert: PlannedAlert, _ mode: EventMode) async {
+        let key = alert.key
+        let change = EventEdit(
+            key: key, scope: alert.recurring ? .series : .occurrence, title: alert.title, startsAt: alert.startsAt,
+            durationMinutes: alert.durationMinutes, location: alert.location, leadMinutes: nil, mode: mode.rawValue)
+        await edit("In person or virtual for \(alert.title)", { state in Self.changing(key, in: state) { $0.mode = mode } }) {
+            client throws(APIError) in try await client.updateEvent(change)
+        }
+    }
+
     /// Done on one reminder of an event: it does not ring. Neb asked on
     /// 2026-12-17 for Done, Delay, and Skip on each reminder, as on an alarm.
     func done(_ note: EventNotification, of alert: PlannedAlert) async {

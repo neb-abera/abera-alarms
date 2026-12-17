@@ -280,6 +280,50 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(added.label.contains("Reminder 7 min before"), added.label)
     }
 
+    /// Neb's defaults, 2026-12-17: a virtual event rings 10 and 2 minutes
+    /// before; one in person rings Get ready 30 minutes before the time to
+    /// leave, which arrives 15 minutes early.
+    func testAVirtualEventRingsTenAndTwoMinutesBeforeAndOneTapMakesItInPerson() {
+        let app = launch("-demo-day", tab: "Agenda")
+        let ten = any(app, "day-note-video#10")
+        XCTAssertTrue(revealRow(ten, in: app), app.debugDescription)
+        XCTAssertTrue(ten.label.contains("Reminder 10 min before"), ten.label)
+        let two = any(app, "day-note-video#2")
+        scrollTo(two, in: app)
+        XCTAssertTrue(two.exists, app.debugDescription)
+        // The row says which it picked, and one tap switches it.
+        let mode = app.buttons["day-event-mode-video"]
+        scrollTo(mode, in: app)
+        XCTAssertTrue(mode.label.hasPrefix("Virtual, found from the event"), mode.label)
+        mode.tap()
+        XCTAssertTrue(waitFor(app.buttons["day-event-mode-video"], labelContaining: "In person"), app.debugDescription)
+        XCTAssertTrue(waitForGone(any(app, "day-note-video#10")), app.debugDescription)
+        let ready = any(app, "day-note-video#ready")
+        scrollTo(ready, in: app)
+        XCTAssertTrue(ready.exists, app.debugDescription)
+        XCTAssertTrue(ready.label.contains("Get ready for Video call"), ready.label)
+    }
+
+    func testAnEventInPersonRingsGetReadyThenLeaveWithDoneSkipAndDelay() {
+        let app = launch("-demo-day", tab: "Agenda")
+        let ready = any(app, "day-note-dentist#ready")
+        XCTAssertTrue(revealRow(ready, in: app), app.debugDescription)
+        XCTAssertTrue(ready.label.contains("Get ready for Dentist"), ready.label)
+        XCTAssertTrue(app.buttons["note-dentist#ready-done"].exists, app.debugDescription)
+        // Leave, 15 minutes early less the 40 minute trip, with the same buttons.
+        let skip = app.buttons["note-dentist#leave-skip"]
+        scrollTo(skip, in: app)
+        XCTAssertTrue(skip.exists, app.debugDescription)
+        skip.tap()
+        XCTAssertTrue(waitFor(any(app, "note-dentist#leave-mark"), labelContaining: "Skipped"), app.debugDescription)
+        // The leaving settings hold the 15 and the 30.
+        app.buttons["travel-settings"].tap()
+        let arrival = app.textFields["arrival-buffer-amount"]
+        XCTAssertTrue(arrival.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(arrival.value as? String, "15")
+        XCTAssertEqual(app.textFields["get-ready-amount"].value as? String, "30")
+    }
+
     func testWithLocationOffTheAgendaAsksForAHomeAddressAndThenUsesIt() {
         let app = launch("-demo-day", "-demo-location-denied", tab: "Agenda")
         let home = app.buttons["set-home-address"]

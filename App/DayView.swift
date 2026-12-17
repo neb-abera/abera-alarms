@@ -185,18 +185,49 @@ struct DayView: View {
                 }
             }
         case .leaveBy(let leave):
-            AgendaLine(
-                at: leave.at, symbol: "figure.walk.departure", tint: .blue, title: "Leave for \(leave.event.title)",
-                detail:
-                    "\(leave.travel.text) \(DayText.mode(model.phone.travelMode)) from \(leave.travel.origin == .here ? "here" : "home"), starts \(DayText.time(leave.event.startsAt))"
-                    + (leave.event.leaveBy ? ". Rings" : ". Silent: turn on Time to Leave in the event to ring it"),
-                dimmed: !leave.event.leaveBy
-            )
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("leave-by")
-            .contentShape(Rectangle())
-            .onTapGesture { sheet = .event(leave.event) }
+            VStack(alignment: .leading, spacing: 8) {
+                AgendaLine(
+                    at: leave.at, symbol: "figure.walk.departure", tint: .blue, title: "Leave for \(leave.event.title)",
+                    detail: leaveDetail(leave), struck: leave.note?.skipped ?? false,
+                    dimmed: !item.sounds
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("leave-by")
+                .contentShape(Rectangle())
+                .onTapGesture { sheet = .event(leave.event) }
+                if let note = leave.note {
+                    if note.pending {
+                        GoOffButtons(
+                            id: "note-\(note.key)",
+                            done: { Task { await model.done(note, of: leave.event) } },
+                            delay: { minutes in Task { await model.delay(note, of: leave.event, minutes: minutes) } },
+                            skip: { Task { await model.skip(note, of: leave.event) } })
+                    } else {
+                        GoOffMark(
+                            id: "note-\(note.key)", text: note.skipped ? "Skipped" : "Done", done: !note.skipped,
+                            undo: note.skipped ? { Task { await model.unskip(note, of: leave.event) } } : nil)
+                    }
+                }
+            }
         }
+    }
+}
+
+extension DayView {
+    /// "25 min drive from here, 15 min early for 10:00". With no trip yet:
+    /// "Trip not known yet: 15 min before 10:00".
+    func leaveDetail(_ leave: LeaveBy) -> String {
+        let early = model.phone.arrivalBufferMinutes
+        let starts = DayText.time(leave.event.startsAt)
+        var text: String
+        if let trip = leave.travel {
+            text =
+                "\(trip.text) \(DayText.mode(model.phone.travelMode)) from \(trip.origin == .here ? "here" : "home"), \(early) min early for \(starts)"
+        } else {
+            text = "Trip not known yet: \(early) min early for \(starts)"
+        }
+        if leave.note == nil { text += ". Silent: turn on Time to Leave in the event to ring it" }
+        return text
     }
 }
 
@@ -213,7 +244,10 @@ struct NotificationRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             AgendaLine(
-                at: note.ringsAt, symbol: event.isAlarm ? "alarm" : "bell.fill", tint: .orange, title: event.title,
+                at: note.ringsAt,
+                symbol: note.kind == .getReady ? "figure.dress.line.vertical.figure" : event.isAlarm ? "alarm" : "bell.fill",
+                tint: note.kind == .getReady ? .blue : .orange,
+                title: note.kind == .getReady ? "Get ready for \(event.title)" : event.title,
                 detail: detail, struck: note.skipped, dimmed: !note.pending
             )
             .accessibilityElement(children: .combine)
@@ -238,7 +272,10 @@ struct NotificationRow: View {
 
     /// "Reminder 1 h before, starts 10:00", and where a Delay moved it from.
     private var detail: String {
-        var text = "Reminder \(note.text.lowercased()), starts \(DayText.time(event.startsAt))"
+        var text =
+            note.kind == .getReady
+            ? "Get ready to leave, starts \(DayText.time(event.startsAt))"
+            : "Reminder \(note.text.lowercased()), starts \(DayText.time(event.startsAt))"
         if let delayed = note.delayedTo, note.pending, delayed != note.alertAt {
             text += ". Delayed from \(DayText.time(note.alertAt))"
         }
@@ -453,6 +490,7 @@ struct AgendaEventRow: View {
             .contentShape(Rectangle())
             .onTapGesture { if !event.isPending { open() } }
             if !event.isPending {
+                ModeButton(model: model, event: event)
                 TypeMenu(model: model, alert: event, idPrefix: "day-event-type")
             }
         }
@@ -465,6 +503,9 @@ struct AgendaEventRow: View {
         if let location = event.location, !location.isEmpty { parts.append(location) }
         let count = event.allNotifications.count
         parts.append(count == 0 ? "no reminder" : count == 1 ? "1 reminder" : "\(count) reminders")
+        if event.type != AlertType.none, event.leaveBy {
+            parts.append(event.effectiveMode == .inPerson ? "get ready and leave" : "time to leave")
+        }
         return parts.joined(separator: ", ")
     }
 }
@@ -582,24 +623,46 @@ struct TravelSettingsView: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var buffer: TimeSpan
+    @State private var arrival: TimeSpan
+    @State private var ready: TimeSpan
     @State private var mode: String
     @State private var home: String
 
     init(model: AppModel) {
         self.model = model
         _buffer = State(initialValue: TimeSpan(model.phone.leaveBufferMinutes, .minutes))
+        _arrival = State(initialValue: TimeSpan(model.phone.arrivalBufferMinutes, .minutes))
+        _ready = State(initialValue: TimeSpan(model.phone.getReadyMinutes, .minutes))
         _mode = State(initialValue: model.phone.travelMode)
         _home = State(initialValue: model.phone.homeAddress ?? "")
     }
 
     private var problem: String? {
-        buffer.minutes > PhoneSettings.maxLeaveBufferMinutes || buffer.minutes < 0
-            ? "At most \(PhoneSettings.maxLeaveBufferMinutes / 60) hours." : nil
+        if buffer.minutes > PhoneSettings.maxLeaveBufferMinutes || buffer.minutes < 0 {
+            return "Before leaving is at most \(PhoneSettings.maxLeaveBufferMinutes / 60) hours."
+        }
+        if arrival.minutes > PhoneSettings.maxArrivalBufferMinutes {
+            return "Arrive early by at most \(PhoneSettings.maxArrivalBufferMinutes / 60) hours."
+        }
+        if ready.minutes > PhoneSettings.maxGetReadyMinutes {
+            return "Get ready at most \(PhoneSettings.maxGetReadyMinutes / 60) hours before leaving."
+        }
+        return nil
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    SpanField(title: "Arrive early by", span: $arrival, id: "arrival-buffer")
+                    SpanField(title: "Get ready before leaving", span: $ready, id: "get-ready")
+                } header: {
+                    Text("Events in person")
+                } footer: {
+                    Text(
+                        "An event in person rings Get ready this long before the time to leave, and leaves to arrive this early. A virtual event rings 10 and 2 minutes before."
+                    )
+                }
                 Section {
                     SpanField(title: "Before leaving", span: $buffer, id: "leave-buffer")
                 } header: {
@@ -643,6 +706,8 @@ struct TravelSettingsView: View {
                     Button("Save") {
                         var settings = model.phone
                         settings.leaveBufferMinutes = buffer.minutes
+                        settings.arrivalBufferMinutes = arrival.minutes
+                        settings.getReadyMinutes = ready.minutes
                         settings.travelMode = mode
                         let trimmed = home.trimmingCharacters(in: .whitespacesAndNewlines)
                         settings.homeAddress = trimmed.isEmpty ? nil : trimmed
@@ -775,5 +840,27 @@ struct GoOffMark: View {
             }
         }
         .padding(.leading, 108)
+    }
+}
+
+/// In person or virtual, shown on the event and switched with one tap. It
+/// sets the event's default alarms. Neb asked on 2026-12-17 that the choice
+/// show and never be guessed silently.
+struct ModeButton: View {
+    @Bindable var model: AppModel
+    let event: PlannedAlert
+
+    var body: some View {
+        let mode = event.effectiveMode
+        Button {
+            Task { await model.setMode(event, mode == .inPerson ? .virtual : .inPerson) }
+        } label: {
+            Image(systemName: mode == .inPerson ? "figure.walk" : "video")
+                .font(.title3)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("\(mode.name)\(event.mode == nil ? ", found from the event" : ""). Switch to \(mode == .inPerson ? "virtual" : "in person")")
+        .accessibilityIdentifier("day-event-mode-\(event.key)")
     }
 }
