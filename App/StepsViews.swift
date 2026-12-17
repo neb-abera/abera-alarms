@@ -15,6 +15,9 @@ struct StepsEditorSection: View {
     var absorbed: [Routine] = []
     /// Why no existing alarm can be added, when none can.
     var existingNote: String?
+    /// Opens a change for one step: another offset or off, for a while. Nil
+    /// for an alarm that rings once.
+    var change: ((EditableStep) -> Void)?
 
     var body: some View {
         Section {
@@ -36,7 +39,10 @@ struct StepsEditorSection: View {
                         HStack(spacing: 16) { stepButtons(step, whole: true) }
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 16) { moveButtons(step, whole: true) }
-                            deleteButton(step, whole: true)
+                            HStack(spacing: 16) {
+                                changeButton(step, whole: true)
+                                deleteButton(step, whole: true)
+                            }
                         }
                         VStack(alignment: .leading, spacing: 8) { stepButtons(step, whole: false) }
                     }
@@ -87,11 +93,12 @@ struct StepsEditorSection: View {
         }
     }
 
-    /// The three buttons. `whole` keeps each on one line at its own width,
+    /// The step's buttons. `whole` keeps each on one line at its own width,
     /// so a layout that cannot hold them gives way to the next one.
     @ViewBuilder
     private func stepButtons(_ step: EditableStep, whole: Bool) -> some View {
         moveButtons(step, whole: whole)
+        changeButton(step, whole: whole)
         deleteButton(step, whole: whole)
     }
 
@@ -112,6 +119,20 @@ struct StepsEditorSection: View {
         }
         .disabled(!StepOrder.canMove(at: at, .down, count: steps.count))
         .accessibilityIdentifier("move-step-down-\(at)")
+    }
+
+    /// Change: another offset or off, for a while. Only on an alarm that
+    /// repeats.
+    @ViewBuilder
+    private func changeButton(_ step: EditableStep, whole: Bool) -> some View {
+        if let change {
+            Button {
+                change(step)
+            } label: {
+                StepButtonLabel(text: "Change…", symbol: "calendar.badge.clock", whole: whole)
+            }
+            .accessibilityIdentifier("change-step-\(index(of: step))")
+        }
     }
 
     private func deleteButton(_ step: EditableStep, whole: Bool) -> some View {

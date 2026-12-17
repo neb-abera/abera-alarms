@@ -196,6 +196,11 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
     public var acknowledgedAt: Date?
     /// "phone", "browser" or "pushover".
     public var acknowledgedVia: String?
+    /// Each reminder of this occurrence, when the server sends them. An
+    /// older server sends none, and `allNotifications` makes one of `alertAt`.
+    public var notifications: [EventNotification]
+    /// The phone rings the time to leave for this event too.
+    public var leaveBy: Bool
 
     public var id: String { key }
 
@@ -231,8 +236,12 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
         allDay: Bool = false,
         acknowledged: Bool = false,
         acknowledgedAt: Date? = nil,
-        acknowledgedVia: String? = nil
+        acknowledgedVia: String? = nil,
+        notifications: [EventNotification] = [],
+        leaveBy: Bool = false
     ) {
+        self.notifications = notifications
+        self.leaveBy = leaveBy
         self.key = key
         self.title = title
         self.location = location
@@ -267,6 +276,8 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
         acknowledged = try container.decodeIfPresent(Bool.self, forKey: .acknowledged) ?? false
         acknowledgedAt = try container.decodeIfPresent(Date.self, forKey: .acknowledgedAt)
         acknowledgedVia = try container.decodeIfPresent(String.self, forKey: .acknowledgedVia)
+        notifications = try container.decodeIfPresent([EventNotification].self, forKey: .notifications) ?? []
+        leaveBy = try container.decodeIfPresent(Bool.self, forKey: .leaveBy) ?? false
     }
 }
 

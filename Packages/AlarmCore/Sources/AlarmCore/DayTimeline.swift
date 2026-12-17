@@ -48,6 +48,8 @@ public struct DayItem: Identifiable, Equatable, Sendable {
         /// A date an exception turns the routine off.
         case off(Routine, RoutineException, day: CivilDate)
         case event(PlannedAlert, allDay: Bool)
+        /// One reminder of an event, at the time it rings.
+        case notification(PlannedAlert, EventNotification)
         case leaveBy(LeaveBy)
     }
 
@@ -156,6 +158,17 @@ public enum DayTimeline {
                     conflicts: [], sounds: event.isAlarm))
         }
 
+        // Each reminder of an event, on the day it rings: a reminder a day
+        // ahead sits on the day before its event.
+        for event in state.alerts where !event.skipped && !isAllDay(event, calendar: calendar) {
+            for note in event.allNotifications where note.kind == .before && inDay(note.ringsAt) {
+                items.append(
+                    DayItem(
+                        id: "note-" + note.key, at: note.ringsAt, kind: .notification(event, note), conflicts: [],
+                        sounds: note.pending))
+            }
+        }
+
         // Rings inside a timed event.
         let meetings = events.filter { isMeeting($0, calendar: calendar) }
         var inside: [String: Int] = [:]
@@ -177,7 +190,8 @@ public enum DayTimeline {
         if let first, let trip = travel[first.key] {
             let leave = LeaveBy(event: first, at: first.startsAt.addingTimeInterval(-trip.seconds), travel: trip)
             items.append(
-                DayItem(id: "leave-" + first.key, at: leave.at, kind: .leaveBy(leave), conflicts: [], sounds: false))
+                DayItem(
+                    id: "leave-" + first.key, at: leave.at, kind: .leaveBy(leave), conflicts: [], sounds: first.leaveBy))
             let deadline = leave.at.addingTimeInterval(-TimeInterval(bufferMinutes * 60))
             for (_, cycle) in cycles where cycle.at >= start && cycle.at < first.startsAt {
                 // The last ring of the routine that will sound: a ring marked
@@ -254,10 +268,11 @@ public enum DayTimeline {
         switch kind {
         case .off: 0
         case .leaveBy: 1
-        case .event: 2
-        case .ring: 3
-        case .step: 4
-        case .resting: 5
+        case .notification: 2
+        case .event: 3
+        case .ring: 4
+        case .step: 5
+        case .resting: 6
         }
     }
 

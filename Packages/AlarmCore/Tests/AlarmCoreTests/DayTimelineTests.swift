@@ -25,6 +25,7 @@ import Testing
         everyDays: 2,
         startsOn: "2026-12-15")
     let wed = CivilDate(year: 2026, month: 12, day: 16)!
+    let thu = CivilDate(year: 2026, month: 12, day: 17)!
 
     func at(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
         calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
@@ -50,6 +51,7 @@ import Testing
             case .resting(_, _, let step): "resting \(step.label)"
             case .off(let routine, _, _): "off \(routine.label)"
             case .event(let event, _): "event \(event.title)"
+            case .notification(let event, let note): "note \(event.title) \(note.text)"
             case .leaveBy: "leave"
             }
         }
@@ -60,8 +62,16 @@ import Testing
             configured: true, alerts: [event("Standup", at(16, 9, 0), at(16, 9, 30))], routines: [wake()])
         let plan = DayTimeline.plan(state: state, day: wed, now: at(16, 0, 0), calendar: calendar)
         // Vitamin C rings on the 15th and 17th: the 16th rests it.
-        #expect(titles(plan) == ["ring Get ready", "resting Vitamin C", "step Shower", "step Dress", "event Standup"])
-        #expect(plan.items.map(\.at) == [at(16, 7, 0), at(16, 7, 0), at(16, 7, 10), at(16, 7, 25), at(16, 9, 0)])
+        // The event's reminder sits at the time it rings, before the event.
+        #expect(
+            titles(plan) == [
+                "ring Get ready", "resting Vitamin C", "step Shower", "step Dress", "note Standup 15 min before",
+                "event Standup",
+            ])
+        #expect(
+            plan.items.map(\.at) == [
+                at(16, 7, 0), at(16, 7, 0), at(16, 7, 10), at(16, 7, 25), at(16, 8, 45), at(16, 9, 0),
+            ])
         #expect(!plan.items[1].sounds)
     }
 
@@ -205,5 +215,66 @@ import Testing
         #expect(DayTimeline.delayToClear(times, meeting: meeting) == 20)
         #expect(DayTimeline.delayToClear([at(16, 7, 30)], meeting: meeting) == 10)
         #expect(DayTimeline.delayToClear(times, meeting: meeting, delayedAlready: 5) == 25)
+    }
+}
+
+/// Several reminders on one event, each on the day and at the time it
+/// rings, with Done, Skip, and Delay of its own. Neb asked on 2026-12-17.
+@Suite struct EventNotificationTimelineTests {
+    let base = DayTimelineTests()
+
+    func dentist(_ notes: [EventNotification]) -> PlannedAlert {
+        PlannedAlert(
+            key: "dentist", title: "Dentist", location: "1 Main St", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 0), endsAt: base.at(17, 11, 0), notifications: notes)
+    }
+
+    @Test func eachReminderIsARowInTheOrderItRings() {
+        let notes = [
+            EventNotification(key: "dentist#15", leadMinutes: 15, alertAt: base.at(17, 9, 45)),
+            EventNotification(key: "dentist#60", leadMinutes: 60, alertAt: base.at(17, 9, 0)),
+        ]
+        let state = AlertsState(configured: true, alerts: [dentist(notes)], routines: [])
+        let plan = DayTimeline.plan(state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar)
+        #expect(base.titles(plan) == ["note Dentist 1 h before", "note Dentist 15 min before", "event Dentist"])
+        #expect(plan.items.allSatisfy { $0.sounds })
+    }
+
+    @Test func aDelayedReminderMovesAndADoneOneStaysListedSilent() {
+        let notes = [
+            EventNotification(key: "dentist#60", leadMinutes: 60, alertAt: base.at(17, 9, 0), acknowledged: true),
+            EventNotification(
+                key: "dentist#15", leadMinutes: 15, alertAt: base.at(17, 9, 45), delayedTo: base.at(17, 9, 50)),
+        ]
+        let state = AlertsState(configured: true, alerts: [dentist(notes)], routines: [])
+        let plan = DayTimeline.plan(state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar)
+        #expect(plan.items.map(\.at) == [base.at(17, 9, 0), base.at(17, 9, 50), base.at(17, 10, 0)])
+        #expect(plan.items.map(\.sounds) == [false, true, true])
+    }
+
+    @Test func aReminderADayAheadIsOnTheDayBefore() {
+        let notes = [EventNotification(key: "dentist#1440", leadMinutes: 1440, alertAt: base.at(16, 10, 0))]
+        let state = AlertsState(configured: true, alerts: [dentist(notes)], routines: [])
+        let before = DayTimeline.plan(state: state, day: base.wed, now: base.at(16, 0, 0), calendar: base.calendar)
+        #expect(base.titles(before) == ["note Dentist 1 day before"])
+        let day = DayTimeline.plan(state: state, day: base.thu, now: base.at(16, 0, 0), calendar: base.calendar)
+        #expect(base.titles(day) == ["event Dentist"])
+    }
+
+    @Test func anEventWithNoAlertHasNoReminderRows() {
+        var event = dentist([])
+        event.type = AlertType.none
+        let state = AlertsState(configured: true, alerts: [event], routines: [])
+        let plan = DayTimeline.plan(state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar)
+        #expect(base.titles(plan) == ["event Dentist"])
+    }
+
+    @Test func anOlderServerGivesOneReminderUnderTheEventsKey() {
+        let event = dentist([])
+        #expect(event.allNotifications.map(\.key) == ["dentist"])
+        #expect(event.leads == [60])
+        #expect(EventNotification.leadText(90) == "1 h 30 min before")
+        #expect(EventEdit.leadProblems([60, 15, 0, 5, 10, 30]).contains("An event holds at most 5 reminders."))
+        #expect(EventEdit.leadProblems([15, 15]) == ["Two reminders are at the same time."])
     }
 }

@@ -353,11 +353,18 @@ public struct EventEdit: Codable, Equatable, Sendable {
     public var durationMinutes: Int?
     public var location: String?
     public var leadMinutes: Int?
+    /// Every reminder, minutes before the start. Nil keeps them. When set,
+    /// `leadMinutes` is its earliest, for a server that takes one.
+    public var leads: [Int]?
+    /// Ring the time to leave too. Nil keeps the setting.
+    public var leaveBy: Bool?
 
     public init(
         key: String, scope: EditScope, title: String, startsAt: Date, durationMinutes: Int?, location: String?,
-        leadMinutes: Int?
+        leadMinutes: Int?, leads: [Int]? = nil, leaveBy: Bool? = nil
     ) {
+        self.leads = leads.map { Array(Set($0)).sorted(by: >) }
+        self.leaveBy = leaveBy
         self.key = key
         self.scope = scope
         self.title = title
@@ -378,6 +385,8 @@ public struct EventEdit: Codable, Equatable, Sendable {
         try container.encodeIfPresent(durationMinutes, forKey: .durationMinutes)
         try container.encode(location, forKey: .location)
         try container.encodeIfPresent(leadMinutes, forKey: .leadMinutes)
+        try container.encodeIfPresent(leads, forKey: .leads)
+        try container.encodeIfPresent(leaveBy, forKey: .leaveBy)
     }
 
     /// True when the edit changes the event on the calendar: its title,
@@ -391,6 +400,8 @@ public struct EventEdit: Codable, Equatable, Sendable {
             || (durationMinutes != nil && durationMinutes != alert.durationMinutes)
             || (location ?? "") != (alert.location ?? "")
             || (leadMinutes != nil && leadMinutes != alert.leadMinutes)
+            || (leads != nil && leads != alert.leads)
+            || (leaveBy != nil && leaveBy != alert.leaveBy)
     }
 
     /// The bounds the server checks, so the editor can say what is wrong first.
@@ -411,6 +422,7 @@ public struct EventEdit: Codable, Equatable, Sendable {
         if let leadMinutes, !(0...1440).contains(leadMinutes) {
             problems.append("The alert must be 0 to 1440 minutes before the start.")
         }
+        if let leads { problems += Self.leadProblems(leads) }
         return problems
     }
 }

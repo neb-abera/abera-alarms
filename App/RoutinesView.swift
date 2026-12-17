@@ -589,13 +589,21 @@ struct RoutineEditor: View {
                         .accessibilityIdentifier("routine-label")
                     Stepper("Snooze: \(snoozeMinutes) min", value: $snoozeMinutes, in: 1...30)
                 }
-                ExceptionsSection(
-                    exceptions: $exceptions, schedule: draft.schedule, editing: $editingException)
                 StepsEditorSection(
                     steps: $steps, routineLabel: label,
                     existing: chainable, addExisting: absorb,
                     absorbed: absorbed.filter { alarm in steps.contains(where: { $0.id == alarm.id }) },
-                    existingNote: chainingNote)
+                    existingNote: chainingNote,
+                    change: draft.schedule.ringsOnce
+                        ? nil
+                        : { step in
+                            editingException = .new(
+                                from: CivilDate(Date(), in: .current),
+                                step: changeTargets.first { $0.id == step.id })
+                        })
+                ExceptionsSection(
+                    exceptions: $exceptions, schedule: draft.schedule, steps: changeTargets,
+                    editing: $editingException)
                 if let stepRefusal {
                     Text(stepRefusal).foregroundStyle(.red)
                 }
@@ -669,7 +677,7 @@ struct RoutineEditor: View {
             }
             .sheet(item: $editingException) { editing in
                 ExceptionSheet(
-                    editing: editing, schedule: draft.schedule, routineDays: days.sorted(),
+                    editing: editing, schedule: draft.schedule, routineDays: days.sorted(), steps: changeTargets,
                     save: { exception in exceptions = RoutineException.saving(exception, in: exceptions) },
                     delete: { id in exceptions.removeAll { $0.id == id } })
             }
@@ -709,6 +717,15 @@ struct RoutineEditor: View {
     }
 
     /// Midnight on a "yyyy-MM-dd" date in the phone's zone. Nil when it is not one.
+    /// The steps a change can be for, as the change sheet names them.
+    private var changeTargets: [ExceptionSheet.Target] {
+        steps.map { step in
+            ExceptionSheet.Target(
+                id: step.id, label: step.label.isEmpty ? RoutineStep.defaultLabel : step.label,
+                offsetMinutes: step.after.minutes)
+        }
+    }
+
     private static func date(of text: String?) -> Date? {
         guard let text, let day = CivilDate(iso: text) else { return nil }
         return Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day))
@@ -738,7 +755,9 @@ struct RoutineEditor: View {
             enabled: routine?.enabled ?? separating?.parent.enabled ?? true, snoozeMinutes: snoozeMinutes,
             steps: steps.map(\.step))
         // An edit sends the whole list, so a deleted one goes. A new alarm sends one only when it has any.
-        draft.exceptions = routine != nil || !exceptions.isEmpty ? exceptions : nil
+        // A deleted step takes its changes with it.
+        let kept = exceptions.filter { change in change.stepID.map { id in steps.contains { $0.id == id } } ?? true }
+        draft.exceptions = routine != nil || !kept.isEmpty ? kept : nil
         let start = CivilDate(starts, in: .current).iso
         // A day just tapped counts at once, before the menu follows it.
         let shown: RepeatChoice = choice == .once && !days.isEmpty ? .weekdays : choice

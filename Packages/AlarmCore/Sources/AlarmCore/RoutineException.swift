@@ -148,7 +148,7 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
     }
 
     /// Minutes after midnight of "HH:mm", or nil.
-    static func minutes(_ text: String?) -> Int? {
+    public static func minutes(_ text: String?) -> Int? {
         guard let text else { return nil }
         let parts = text.split(separator: ":").compactMap { Int($0) }
         guard parts.count == 2, (0...23).contains(parts[0]), (0...59).contains(parts[1]) else { return nil }
@@ -391,21 +391,7 @@ extension Routine {
     /// `first`. Rings count the rings the schedule plans from the start of
     /// `first`. Nil when the alarm rings fewer times than that in two years.
     public func lastDate(of span: RoutineException.Span, from first: CivilDate, calendar: Calendar) -> CivilDate? {
-        guard span.count >= 1 else { return nil }
-        switch span.unit {
-        case .days: return first.adding(days: span.count - 1)
-        case .weeks: return first.adding(days: 7 * span.count - 1)
-        case .rings:
-            guard let start = calendar.date(from: DateComponents(year: first.year, month: first.month, day: first.day))
-            else { return nil }
-            var probe = start.addingTimeInterval(-1)
-            let limit = start.addingTimeInterval(2 * 366 * 86_400)
-            for _ in 0..<span.count {
-                guard let next = schedule.nextFire(after: probe, calendar: calendar), next < limit else { return nil }
-                probe = next
-            }
-            return CivilDate(iso: String(schedule.stamp(of: probe, calendar: calendar).prefix(10)))
-        }
+        schedule.lastDate(of: span, from: first, calendar: calendar)
     }
 
     /// What is wrong with the changes, with the steps they name.
@@ -483,5 +469,28 @@ final class ExceptionCache: @unchecked Sendable {
         fires[key] = value
         lock.unlock()
         return value
+    }
+}
+
+extension RoutineSchedule {
+    /// The last date "for the next N rings, days, or weeks" reaches from
+    /// `first`. Rings count the rings the schedule plans from the start of
+    /// `first`. Nil when it rings fewer times than that in two years.
+    public func lastDate(of span: RoutineException.Span, from first: CivilDate, calendar: Calendar) -> CivilDate? {
+        guard span.count >= 1 else { return nil }
+        switch span.unit {
+        case .days: return first.adding(days: span.count - 1)
+        case .weeks: return first.adding(days: 7 * span.count - 1)
+        case .rings:
+            guard let start = calendar.date(from: DateComponents(year: first.year, month: first.month, day: first.day))
+            else { return nil }
+            var probe = start.addingTimeInterval(-1)
+            let limit = start.addingTimeInterval(2 * 366 * 86_400)
+            for _ in 0..<span.count {
+                guard let next = nextFire(after: probe, calendar: calendar), next < limit else { return nil }
+                probe = next
+            }
+            return CivilDate(iso: String(stamp(of: probe, calendar: calendar).prefix(10)))
+        }
     }
 }
