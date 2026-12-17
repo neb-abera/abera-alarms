@@ -136,6 +136,7 @@ final class LargeTextUITests: AlarmsUITestCase {
             executionTimeAllowance = 400
             app.launchArguments = ["-demo", "-reset-steps-open", "-UIPreferredContentSizeCategoryName", size]
             app.launch()
+            open("Alarms", in: app)
             XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 15), app.debugDescription)
             app.buttons["add-routine"].tap()
             XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 10))
@@ -165,7 +166,7 @@ final class LargeTextUITests: AlarmsUITestCase {
     /// letters stop growing at Accessibility M, where seven circles still
     /// fit the row.
     func testTheWeekdaysFitTheirCirclesAtTheLargestText() {
-        let app = launchLargest(tab: nil)
+        let app = launchLargest(tab: "Alarms")
         XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 15), app.debugDescription)
         app.buttons["add-routine"].tap()
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 10))
@@ -222,7 +223,7 @@ final class LargeTextUITests: AlarmsUITestCase {
     /// The ring's date shows whole, Done, Skip, and Delay sit inside the
     /// screen, and the Delay sheet shows "Delay by" and its unit whole.
     func testTheRingRowAndTheDelaySheetFitAtTheLargestText() {
-        let app = launchLargest("-demo-ring-soon", tab: nil)
+        let app = launchLargest("-demo-ring-soon", tab: "Alarms")
         let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
         XCTAssertTrue(time.waitForExistence(timeout: 15), app.debugDescription)
         scroll(to: time, in: app)
