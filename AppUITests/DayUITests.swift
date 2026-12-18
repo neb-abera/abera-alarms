@@ -35,8 +35,14 @@ final class DayUITests: AlarmsUITestCase {
 
     /// Taps the chip of the date `date` falls on, so a test near midnight
     /// still finds its rows.
+    /// The chips sit at the top of the list, so a list scrolled down has
+    /// not built them: swipe back up until the chip is there.
     func show(_ isoDay: String, in app: XCUIApplication) {
         let chip = app.buttons["day-chip-\(isoDay)"]
+        if !chip.waitForExistence(timeout: 3) {
+            let list = app.collectionViews.firstMatch
+            for _ in 0..<8 where !chip.exists { list.swipeDown() }
+        }
         XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
         chip.tap()
     }
@@ -112,16 +118,17 @@ final class DayUITests: AlarmsUITestCase {
         let leave = any(app, "leave-by")
         let office = any(app, "day-event-office")
         XCTAssertTrue(revealRow(ring, in: app), app.debugDescription)
+        // Get ready 20, then Team sync at 30. Compared here, where the list
+        // has just built both rows: scrolling back to Get ready later can
+        // leave it at the bottom edge with Team sync not built.
+        XCTAssertTrue(sync.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertLessThan(ring.frame.minY, sync.frame.minY)
         for element in [shower, sync, dress, leave, office] {
             scrollTo(element, in: app)
             XCTAssertTrue(element.exists, app.debugDescription)
         }
-        // Get ready 20, then Team sync and Shower at 30, in that order. Each
-        // pair is compared where both rows are built. DayTimelineTests checks
-        // the whole order.
-        scrollTo(ring, in: app)
-        XCTAssertTrue(sync.exists, app.debugDescription)
-        XCTAssertLessThan(ring.frame.minY, sync.frame.minY)
+        // Team sync and Shower at 30, in that order, compared where both
+        // rows are built. DayTimelineTests checks the whole order.
         scrollTo(shower, in: app)
         XCTAssertTrue(sync.exists, app.debugDescription)
         XCTAssertLessThan(sync.frame.minY, shower.frame.minY)
@@ -284,7 +291,10 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(tomorrow.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(tomorrow.label.contains("04:45"), tomorrow.label)
         XCTAssertTrue(any(app, "day-exception-Run-\(day(1))T05:30").exists)
+        // Stretch is the row under Run, which may sit below the fold.
         let stretch = any(app, "day-step-Stretch-\(day(1))T05:30")
+        scrollTo(stretch, in: app)
+        XCTAssertTrue(stretch.exists, app.debugDescription)
         XCTAssertTrue(stretch.label.contains("04:55"), stretch.label)
         // The day after the range: off.
         show(day(4), in: app)
