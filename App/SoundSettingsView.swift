@@ -51,7 +51,10 @@ struct SoundSettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     // Saved on the tap. A refusal says so on the Alarms tab.
                     Button("Save") {
-                        let settings = PhoneSettings(sound: sound, snoozeMinutes: snoozeMinutes)
+                        // The travel settings the Day tab keeps stay as saved.
+                        var settings = model.phone
+                        settings.sound = sound
+                        settings.snoozeMinutes = snoozeMinutes
                         Task { await model.savePhoneSettings(settings) }
                         dismiss()
                     }

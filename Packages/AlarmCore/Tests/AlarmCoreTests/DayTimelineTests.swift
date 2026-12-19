@@ -1,0 +1,209 @@
+import Foundation
+import Testing
+
+@testable import AlarmCore
+
+/// The day view's timeline: rings, steps and events in time order, resting
+/// steps and off dates shown, rings inside a meeting flagged on both rows,
+/// the time to leave for the first event with a place, and a morning
+/// routine that ends too late for it. Neb asked for this on 2026-12-15.
+@Suite struct DayTimelineTests {
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        return calendar
+    }
+    var calendar: Calendar { Self.calendar }
+
+    let wakeID = UUID(uuidString: "0D8C6F1E-3F6E-4A53-9D53-8F1B2A7C4D10")!
+    let shower = RoutineStep(
+        id: UUID(uuidString: "5A1E0000-0000-4000-8000-000000000001")!, label: "Shower", offsetMinutes: 10)
+    let dress = RoutineStep(
+        id: UUID(uuidString: "5A1E0000-0000-4000-8000-000000000002")!, label: "Dress", offsetMinutes: 15)
+    let vitaminC = RoutineStep(
+        id: UUID(uuidString: "5A1E0000-0000-4000-8000-000000000003")!, label: "Vitamin C", offsetMinutes: 0,
+        everyDays: 2,
+        startsOn: "2026-12-15")
+    let wed = CivilDate(year: 2026, month: 12, day: 16)!
+
+    func at(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    func wake(_ exceptions: [RoutineException] = []) -> Routine {
+        Routine(
+            id: wakeID, label: "Get ready", hour: 7, minute: 0, days: [1, 2, 3, 4, 5, 6, 7],
+            steps: [shower, dress, vitaminC], exceptions: exceptions)
+    }
+
+    func event(_ key: String, _ start: Date, _ end: Date?, location: String? = nil) -> PlannedAlert {
+        PlannedAlert(
+            key: key, title: key, location: location, startsAt: start, alertAt: start.addingTimeInterval(-900),
+            endsAt: end)
+    }
+
+    func titles(_ plan: DayPlan) -> [String] {
+        plan.items.map { item in
+            switch item.kind {
+            case .ring(let routine, _, _): "ring \(routine.label)"
+            case .step(_, _, let step): "step \(step.step.label)"
+            case .resting(_, _, let step): "resting \(step.label)"
+            case .off(let routine, _, _): "off \(routine.label)"
+            case .event(let event, _): "event \(event.title)"
+            case .leaveBy: "leave"
+            }
+        }
+    }
+
+    @Test func ringsStepsAndEventsMergeInTimeOrderWithRestingStepsShown() {
+        let state = AlertsState(
+            configured: true, alerts: [event("Standup", at(16, 9, 0), at(16, 9, 30))], routines: [wake()])
+        let plan = DayTimeline.plan(state: state, day: wed, now: at(16, 0, 0), calendar: calendar)
+        // Vitamin C rings on the 15th and 17th: the 16th rests it.
+        #expect(titles(plan) == ["ring Get ready", "resting Vitamin C", "step Shower", "step Dress", "event Standup"])
+        #expect(plan.items.map(\.at) == [at(16, 7, 0), at(16, 7, 0), at(16, 7, 10), at(16, 7, 25), at(16, 9, 0)])
+        #expect(!plan.items[1].sounds)
+    }
+
+    @Test func aStepInsideAMeetingIsFlaggedOnBothRows() {
+        let state = AlertsState(
+            configured: true, alerts: [event("Sync", at(16, 7, 5), at(16, 7, 20))], routines: [wake()])
+        let plan = DayTimeline.plan(state: state, day: wed, now: at(16, 0, 0), calendar: calendar)
+        let showerRow = plan.items.first {
+            $0.id.hasSuffix(shower.id.uuidString.lowercased()) && !$0.id.contains("resting")
+        }
+        #expect(showerRow?.conflicts.count == 1)
+        let meeting = plan.items.first { $0.id == "event-Sync" }
+        #expect(meeting?.conflicts == [.ringsInside(count: 1)])
+        // The ring at 07:00 and Dress at 07:25 are outside 07:05 to 07:20.
+        #expect(plan.items.first { $0.id.hasSuffix("T07:00") }?.conflicts.isEmpty == true)
+    }
+
+    @Test func aRingAtTheMeetingsEndIsOutsideItAndOneAtItsStartIsInside() {
+        let ends = AlertsState(
+            configured: true, alerts: [event("Brief", at(16, 6, 0), at(16, 7, 0))], routines: [wake()])
+        #expect(
+            DayTimeline.plan(state: ends, day: wed, now: at(16, 0, 0), calendar: calendar).items.allSatisfy {
+                $0.conflicts.isEmpty
+            })
+        let starts = AlertsState(
+            configured: true, alerts: [event("Brief", at(16, 7, 0), at(16, 7, 5))], routines: [wake()])
+        let plan = DayTimeline.plan(state: starts, day: wed, now: at(16, 0, 0), calendar: calendar)
+        #expect(plan.items.first { $0.id.hasSuffix("T07:00") }?.conflicts.count == 1)
+    }
+
+    @Test func aRingThatWillNotSoundRaisesNoFlag() {
+        let meeting = event("Sync", at(16, 6, 55), at(16, 7, 30))
+        let skipped = AlertsState(
+            configured: true, alerts: [meeting], routines: [wake()],
+            routineOutcomes: [
+                RoutineOutcome(routineId: wakeID, cycle: "2026-12-16T07:00", status: .skipped, at: at(15, 22, 0))
+            ])
+        #expect(
+            DayTimeline.plan(state: skipped, day: wed, now: at(16, 0, 0), calendar: calendar).items.allSatisfy {
+                $0.conflicts.isEmpty
+            })
+        let checked = AlertsState(
+            configured: true, alerts: [meeting], routines: [wake()],
+            routineCompletions: [
+                RoutineCompletion(
+                    routineId: wakeID, stepId: shower.id, cycle: "2026-12-16T07:00", completedAt: at(16, 6, 50))
+            ])
+        let plan = DayTimeline.plan(state: checked, day: wed, now: at(16, 0, 0), calendar: calendar)
+        #expect(
+            plan.items.filter { !$0.conflicts.isEmpty }.map(\.id).contains {
+                $0.contains(shower.id.uuidString.lowercased())
+            } == false)
+    }
+
+    @Test func anAllDayEventAndAnEventWithNoEndAreNotMeetings() {
+        let allDay = event("Holiday", at(16, 0, 0), at(17, 0, 0))
+        let open = event("Reminder", at(16, 7, 0), nil)
+        let state = AlertsState(configured: true, alerts: [allDay, open], routines: [wake()])
+        let plan = DayTimeline.plan(state: state, day: wed, now: at(16, 0, 0), calendar: calendar)
+        #expect(plan.items.allSatisfy { $0.conflicts.isEmpty })
+        #expect(DayTimeline.isAllDay(allDay, calendar: calendar))
+        #expect(plan.items.first?.id == "event-Holiday")
+    }
+
+    @Test func leaveByIsTheFirstPlacesStartLessTheTripAndALateRoutineIsFlagged() {
+        let office = event("Office", at(16, 8, 30), at(16, 9, 30), location: "1 Main St")
+        let state = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        let trip = ["Office": TravelEstimate(seconds: 60 * 60, origin: .here)]
+        // Leave by 07:30. Dress ends at 07:25, 10 minutes of buffer needs 07:20: 5 minutes over.
+        let plan = DayTimeline.plan(
+            state: state, day: wed, now: at(16, 0, 0), calendar: calendar, travel: trip, bufferMinutes: 10)
+        let leave = plan.items.first { if case .leaveBy = $0.kind { true } else { false } }
+        #expect(leave?.at == at(16, 7, 30))
+        #expect(plan.firstPlace?.key == "Office")
+        let ring = plan.items.first { $0.id.hasSuffix("T07:00") }
+        #expect(ring?.conflicts == [.lateForLeave(leaveBy: at(16, 7, 30), overrunMinutes: 5)])
+        // With 5 minutes of buffer it is on time.
+        let relaxed = DayTimeline.plan(
+            state: state, day: wed, now: at(16, 0, 0), calendar: calendar, travel: trip, bufferMinutes: 5)
+        #expect(relaxed.items.first { $0.id.hasSuffix("T07:00") }?.conflicts.isEmpty == true)
+    }
+
+    @Test func anEarlierExceptionClearsTheLateFlagAndShowsTheNormalTime() {
+        let office = event("Office", at(16, 8, 30), at(16, 9, 30), location: "1 Main St")
+        let trip = ["Office": TravelEstimate(seconds: 60 * 60, origin: .home)]
+        let base = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        let late = DayTimeline.plan(state: base, day: wed, now: at(16, 0, 0), calendar: calendar, travel: trip)
+        guard case .ring(let routine, let cycle, _) = late.items.first(where: { $0.id.hasSuffix("T07:00") })!.kind
+        else {
+            Issue.record("no ring")
+            return
+        }
+        let fix = DayTimeline.earlier(routine, cycle, by: 5, calendar: calendar)
+        #expect(fix.from == "2026-12-16" && fix.to == "2026-12-16" && fix.hour == 6 && fix.minute == 55)
+        let fixed = AlertsState(configured: true, alerts: [office], routines: [wake([fix])])
+        let plan = DayTimeline.plan(state: fixed, day: wed, now: at(16, 0, 0), calendar: calendar, travel: trip)
+        let ring = plan.items.first { $0.id.hasSuffix("T07:00") }
+        #expect(ring?.at == at(16, 6, 55))
+        #expect(ring?.conflicts.isEmpty == true)
+        if case .ring(_, _, let normal) = ring!.kind { #expect(normal == at(16, 7, 0)) }
+    }
+
+    @Test func anOffDateShowsOneOffRowAndNoRings() {
+        let state = AlertsState(configured: true, routines: [wake([.off(from: "2026-12-16", to: "2026-12-16")])])
+        let plan = DayTimeline.plan(state: state, day: wed, now: at(16, 0, 0), calendar: calendar)
+        #expect(titles(plan) == ["off Get ready"])
+    }
+
+    @Test func aNightRoutinesStepAfterMidnightShowsOnTheNextDay() {
+        let night = Routine(
+            id: wakeID, label: "Night", hour: 23, minute: 50, days: [1, 2, 3, 4, 5, 6, 7],
+            steps: [RoutineStep(id: shower.id, label: "Floss", offsetMinutes: 20)])
+        let plan = DayTimeline.plan(
+            state: AlertsState(configured: true, routines: [night]), day: wed, now: at(16, 0, 0), calendar: calendar)
+        #expect(titles(plan) == ["step Floss", "ring Night"])
+        #expect(plan.items.first?.at == at(16, 0, 10))
+    }
+
+    @Test func theDelayThatClearsAMeetingCountsToItsEndAndIsHeldToSevenDays() {
+        let meeting = event("Sync", at(16, 7, 0), at(16, 8, 0))
+        #expect(DayTimeline.delayToClear(at(16, 7, 10), meeting: meeting) == 50)
+        #expect(DayTimeline.delayToClear(at(16, 7, 10), meeting: meeting, delayedAlready: 15) == 65)
+        let long = event("Trip", at(16, 7, 0), at(30, 8, 0))
+        #expect(DayTimeline.delayToClear(at(16, 7, 10), meeting: long) == RoutineDelay.minutes.upperBound)
+    }
+
+    @Test func daysListsEachDateFromTheFirst() {
+        let plans = DayTimeline.days(
+            state: AlertsState(configured: true, routines: [wake()]), from: wed, count: 3, now: at(16, 0, 0),
+            calendar: calendar)
+        #expect(plans.map(\.day.iso) == ["2026-12-16", "2026-12-17", "2026-12-18"])
+        #expect(TravelEstimate(seconds: 65 * 60, origin: .here).text == "1 h 5 min")
+        #expect(TravelEstimate(seconds: 40 * 60, origin: .here).text == "40 min")
+    }
+
+    @Test func theDelayForAStepClearsTheWholeRingAndNeverPushesTheRingIntoTheMeeting() {
+        // Ring 07:20, Shower 07:30, Dress 07:45, meeting 07:30 to 07:40.
+        let meeting = event("Sync", at(16, 7, 30), at(16, 7, 40))
+        let times = [at(16, 7, 20), at(16, 7, 30), at(16, 7, 45)]
+        // 10 minutes clears Shower but puts the ring at 07:30. 20 clears all three.
+        #expect(DayTimeline.delayToClear(times, meeting: meeting) == 20)
+        #expect(DayTimeline.delayToClear([at(16, 7, 30)], meeting: meeting) == 10)
+        #expect(DayTimeline.delayToClear(times, meeting: meeting, delayedAlready: 5) == 25)
+    }
+}

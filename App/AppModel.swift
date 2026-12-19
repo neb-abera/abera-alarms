@@ -35,9 +35,20 @@ final class AppModel {
     var blocked: Bool { paired && checks.contains { $0.severity == .blocking } }
 
     private let dependencies: Dependencies
+    /// The trips to each day's first event with a place, from Maps.
+    let travel: TravelModel
 
     init(dependencies: Dependencies = .shared) {
         self.dependencies = dependencies
+        travel = TravelModel(estimator: dependencies.travel)
+    }
+
+    /// One day of the Day tab: rings, steps, and events, with the changes
+    /// tapped on this phone already in place, and when to leave.
+    func dayPlan(_ day: CivilDate, now: Date) -> DayPlan {
+        DayTimeline.plan(
+            state: sending.shown(state) ?? AlertsState(), day: day, now: now, calendar: .current,
+            travel: travel.estimates, bufferMinutes: phone.leaveBufferMinutes)
     }
 
     /// All events, or only the ones that ring on this phone.
@@ -556,6 +567,22 @@ final class AppModel {
             shown.at.timeIntervalSince(now) <= Self.markAhead || shown.delay(in: routine) != nil
         else { return nil }
         return .mark(shown)
+    }
+
+    /// Adds or replaces one exception of an alarm. The rings move at once,
+    /// offline too, and abera.tech hears of it as of any edit.
+    @discardableResult
+    func saveException(_ routine: Routine, _ exception: RoutineException) async -> Bool {
+        var draft = routine.draft
+        draft.exceptions = RoutineException.saving(exception, in: routine.exceptions)
+        return await saveRoutine(id: routine.id, draft)
+    }
+
+    /// Takes one exception off an alarm: the normal time comes back.
+    func deleteException(_ routine: Routine, id: UUID) async {
+        var draft = routine.draft
+        draft.exceptions = routine.exceptions.filter { $0.id != id }
+        _ = await saveRoutine(id: routine.id, draft)
     }
 
     /// Marks one ring of an alarm Done or Skipped. Its alarm goes at once, offline too.

@@ -9,6 +9,7 @@ struct CountdownsView: View {
     @State private var adding = false
     @State private var editing: Countdown?
     @State private var deleting: Countdown?
+    @State private var calculating = false
     var onScreen = true
 
     var body: some View {
@@ -39,6 +40,17 @@ struct CountdownsView: View {
             .navigationTitle("Countdowns")
             .refreshable { await model.sync() }
             .toolbar {
+                // The date calculator was a tab of its own until the Day tab
+                // came first on 2026-12-16: a sixth tab put Countdowns and
+                // Dates under More, two taps away.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        calculating = true
+                    } label: {
+                        Label("Date calculator", systemImage: "calendar.badge.clock")
+                    }
+                    .accessibilityIdentifier("date-calculator")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         adding = true
@@ -50,6 +62,9 @@ struct CountdownsView: View {
             }
             .sheet(isPresented: $adding) {
                 CountdownEditor(model: model, countdown: nil)
+            }
+            .sheet(isPresented: $calculating) {
+                DateCalculatorView(close: { calculating = false })
             }
             .sheet(item: $editing) { countdown in
                 CountdownEditor(model: model, countdown: countdown)
