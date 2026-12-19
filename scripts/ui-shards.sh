@@ -64,8 +64,8 @@ WARM_UP=WarmUpUITests
 # they run with the system shard's rings.
 SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/3 StepsUITests:1/2
 mixed only AlarmsUITests:2/3 DecimalHoursUITests LargeTextUITests WidgetUITests
-system only DayUITests LockScreenUITests DelayRingUITests
-steps skip AlarmsUITests:1/3 AlarmsUITests:2/3 StepsUITests:1/2 DecimalHoursUITests LargeTextUITests WidgetUITests DayUITests LockScreenUITests DelayRingUITests}"
+system only DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests
+steps skip AlarmsUITests:1/3 AlarmsUITests:2/3 StepsUITests:1/2 DecimalHoursUITests LargeTextUITests WidgetUITests DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3
