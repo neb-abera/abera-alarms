@@ -252,6 +252,31 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(problem.label.contains("No time to leave"), problem.label)
     }
 
+    /// A step that rests today says so on the Day tab, and an alarm a
+    /// change turns off opens that change from its Change button.
+    func testTheDayShowsARestingStepAndOpensTheChangeThatTurnedAnAlarmOff() {
+        executionTimeAllowance = 300
+        let app = launch("-demo-alternate", "-demo-exception", tab: "Day")
+        let resting = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-resting-'")
+        ).firstMatch
+        var seen = resting.waitForExistence(timeout: 5)
+        if !seen {
+            show(day(1), in: app)
+            seen = resting.waitForExistence(timeout: 5)
+        }
+        if !seen { scrollTo(resting, in: app) }
+        XCTAssertTrue(resting.exists, app.debugDescription)
+        XCTAssertTrue(resting.label.contains("rests today"), resting.label)
+
+        show(day(4), in: app)
+        XCTAssertTrue(any(app, "day-off-Run-\(day(4))").waitForExistence(timeout: 5), app.debugDescription)
+        let change = app.buttons["day-off-change-Run"]
+        scrollTo(change, in: app)
+        change.tap()
+        XCTAssertTrue(any(app, "exception-preview").waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testWithLocationOffTheDayAsksForAHomeAddressAndThenUsesIt() {
         executionTimeAllowance = 300
         let launched = Date()
