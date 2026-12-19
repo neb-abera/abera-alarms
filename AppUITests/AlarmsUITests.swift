@@ -448,10 +448,11 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(
             app.buttons["edit-length-unit"].firstMatch.label.contains("hours"),
             app.buttons["edit-length-unit"].firstMatch.label)
-        XCTAssertEqual(app.textFields["event-lead-amount"].value as? String, "3")
+        // The editor lists the reminder as the first of the event's reminders.
+        XCTAssertEqual(app.textFields["event-lead-0-amount"].value as? String, "3")
         XCTAssertTrue(
-            app.buttons["event-lead-unit"].firstMatch.label.contains("hours"),
-            app.buttons["event-lead-unit"].firstMatch.label)
+            app.buttons["event-lead-0-unit"].firstMatch.label.contains("hours"),
+            app.buttons["event-lead-0-unit"].firstMatch.label)
     }
 
     /// The Rings picker and the unit menus open in Edit Event as they do

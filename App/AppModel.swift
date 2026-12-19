@@ -197,6 +197,25 @@ final class AppModel {
     func sync() async {
         await run { await self.dependencies.sync.sync() }
         heldOrder = nil
+        await refreshTrips()
+    }
+
+    /// Asks Maps for the trip to each event in person in the next day that
+    /// rings its time to leave, whatever tab is open, and sets the alarms
+    /// from it. Until now only the Agenda tab asked.
+    func refreshTrips() async {
+        guard let state else { return }
+        for event in Self.tripsNeeded(state, now: Date()) { await travel.refresh(event, settings: phone) }
+        await updateLeaveTimes()
+    }
+
+    /// The events whose trip sets an alarm in the next 24 hours.
+    nonisolated static func tripsNeeded(_ state: AlertsState, now: Date) -> [PlannedAlert] {
+        state.alerts.filter { event in
+            event.type != AlertType.none && !event.skipped && event.leaveBy && event.effectiveMode == .inPerson
+                && event.startsAt > now && event.startsAt < now.addingTimeInterval(86_400)
+                && !(event.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+        }
     }
 
     func pair(link: String) async {
@@ -246,6 +265,71 @@ final class AppModel {
         await edit("The unskip of \(alert.title)", { state in Self.changing(key, in: state) { $0.skipped = false } }) {
             client throws(APIError) in try await client.unskip(key: key)
         }
+    }
+
+    /// Sets the get-ready and leave alarms from the trips Maps has worked
+    /// out. Neb asked on 2026-12-17 for an event in person to say when to
+    /// get ready and when to leave the house.
+    func updateLeaveTimes() async {
+        let trips = travel.estimates.mapValues(\.seconds)
+        if let result = await dependencies.sync.setTrips(trips) {
+            report = result
+            if let state = result.state { show(state) }
+        }
+    }
+
+    /// In person or virtual for this event, from one tap on its row. Saved
+    /// on abera.tech for the whole series, as the type is.
+    func setMode(_ alert: PlannedAlert, _ mode: EventMode) async {
+        let key = alert.key
+        let change = EventEdit(
+            key: key, scope: alert.recurring ? .series : .occurrence, title: alert.title, startsAt: alert.startsAt,
+            durationMinutes: alert.durationMinutes, location: alert.location, leadMinutes: nil, mode: mode.rawValue)
+        await edit(
+            "In person or virtual for \(alert.title)", { state in Self.changing(key, in: state) { $0.mode = mode } }
+        ) {
+            client throws(APIError) in try await client.updateEvent(change)
+        }
+    }
+
+    /// Done on one reminder of an event: it does not ring. Neb asked on
+    /// 2026-12-17 for Done, Delay, and Skip on each reminder, as on an alarm.
+    func done(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("Done on \(alert.title)", { state in Self.noting(key, in: state) { $0.acknowledged = true } }) {
+            client throws(APIError) in try await client.acknowledge(key: key)
+        }
+    }
+
+    func skip(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("The skip of \(alert.title)", { state in Self.noting(key, in: state) { $0.skipped = true } }) {
+            client throws(APIError) in try await client.skip(key: key)
+        }
+    }
+
+    func unskip(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("The unskip of \(alert.title)", { state in Self.noting(key, in: state) { $0.skipped = false } }) {
+            client throws(APIError) in try await client.unskip(key: key)
+        }
+    }
+
+    /// The reminder rings again `minutes` after it would have.
+    func delay(_ note: EventNotification, of alert: PlannedAlert, minutes: Int) async {
+        let key = note.key
+        let to = max(Date(), note.ringsAt).addingTimeInterval(TimeInterval(minutes * 60))
+        await edit("The delay of \(alert.title)", { state in Self.noting(key, in: state) { $0.delayedTo = to } }) {
+            client throws(APIError) in try await client.delayNotification(key: key, minutes: minutes, until: to)
+        }
+    }
+
+    private static func noting(_ key: String, in state: AlertsState, _ change: (inout EventNotification) -> Void)
+        -> AlertsState
+    {
+        var state = state
+        state.alerts = state.alerts.map { $0.noting(key, change) }
+        return state
     }
 
     /// The event's own row shows the type at once. Following the calendar
@@ -807,7 +891,19 @@ final class AppModel {
 
     nonisolated static func backgroundRefresh() async {
         scheduleRefresh()
-        _ = await Dependencies.shared.sync.sync()
+        let report = await Dependencies.shared.sync.sync()
+        // The trips too, so the get-ready and leave alarms follow traffic
+        // while the app is closed.
+        if let state = report.state {
+            let travel = await MainActor.run { TravelModel(estimator: Dependencies.shared.travel) }
+            let settings = state.phone
+            var trips: [String: TimeInterval] = [:]
+            for event in tripsNeeded(state, now: Date()) {
+                await travel.refresh(event, settings: settings)
+                if let trip = await travel.estimates[event.key] { trips[event.key] = trip.seconds }
+            }
+            _ = await Dependencies.shared.sync.setTrips(trips)
+        }
         await WidgetFeed.publish()
     }
 

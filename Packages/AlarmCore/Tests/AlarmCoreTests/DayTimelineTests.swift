@@ -25,6 +25,7 @@ import Testing
         everyDays: 2,
         startsOn: "2026-12-15")
     let wed = CivilDate(year: 2026, month: 12, day: 16)!
+    let thu = CivilDate(year: 2026, month: 12, day: 17)!
 
     func at(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
         calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
@@ -50,6 +51,7 @@ import Testing
             case .resting(_, _, let step): "resting \(step.label)"
             case .off(let routine, _, _): "off \(routine.label)"
             case .event(let event, _): "event \(event.title)"
+            case .notification(let event, let note): "note \(event.title) \(note.text)"
             case .leaveBy: "leave"
             }
         }
@@ -60,8 +62,16 @@ import Testing
             configured: true, alerts: [event("Standup", at(16, 9, 0), at(16, 9, 30))], routines: [wake()])
         let plan = DayTimeline.plan(state: state, day: wed, now: at(16, 0, 0), calendar: calendar)
         // Vitamin C rings on the 15th and 17th: the 16th rests it.
-        #expect(titles(plan) == ["ring Get ready", "resting Vitamin C", "step Shower", "step Dress", "event Standup"])
-        #expect(plan.items.map(\.at) == [at(16, 7, 0), at(16, 7, 0), at(16, 7, 10), at(16, 7, 25), at(16, 9, 0)])
+        // The event's reminder sits at the time it rings, before the event.
+        #expect(
+            titles(plan) == [
+                "ring Get ready", "resting Vitamin C", "step Shower", "step Dress", "note Standup 15 min before",
+                "event Standup",
+            ])
+        #expect(
+            plan.items.map(\.at) == [
+                at(16, 7, 0), at(16, 7, 0), at(16, 7, 10), at(16, 7, 25), at(16, 8, 45), at(16, 9, 0),
+            ])
         #expect(!plan.items[1].sounds)
     }
 
@@ -128,7 +138,9 @@ import Testing
 
     @Test func leaveByIsTheFirstPlacesStartLessTheTripAndALateRoutineIsFlagged() {
         let office = event("Office", at(16, 8, 30), at(16, 9, 30), location: "1 Main St")
-        let state = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        var state = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        // No time to arrive early: ArrivalBufferTests covers that.
+        state.phone.arrivalBufferMinutes = 0
         let trip = ["Office": TravelEstimate(seconds: 60 * 60, origin: .here)]
         // Leave by 07:30. Dress ends at 07:25, 10 minutes of buffer needs 07:20: 5 minutes over.
         let plan = DayTimeline.plan(
@@ -147,7 +159,8 @@ import Testing
     @Test func anEarlierExceptionClearsTheLateFlagAndShowsTheNormalTime() {
         let office = event("Office", at(16, 8, 30), at(16, 9, 30), location: "1 Main St")
         let trip = ["Office": TravelEstimate(seconds: 60 * 60, origin: .home)]
-        let base = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        var base = AlertsState(configured: true, alerts: [office], routines: [wake()])
+        base.phone.arrivalBufferMinutes = 0
         let late = DayTimeline.plan(state: base, day: wed, now: at(16, 0, 0), calendar: calendar, travel: trip)
         guard case .ring(let routine, let cycle, _) = late.items.first(where: { $0.id.hasSuffix("T07:00") })!.kind
         else {
@@ -156,7 +169,8 @@ import Testing
         }
         let fix = DayTimeline.earlier(routine, cycle, by: 5, calendar: calendar)
         #expect(fix.from == "2026-12-16" && fix.to == "2026-12-16" && fix.hour == 6 && fix.minute == 55)
-        let fixed = AlertsState(configured: true, alerts: [office], routines: [wake([fix])])
+        var fixed = AlertsState(configured: true, alerts: [office], routines: [wake([fix])])
+        fixed.phone.arrivalBufferMinutes = 0
         let plan = DayTimeline.plan(state: fixed, day: wed, now: at(16, 0, 0), calendar: calendar, travel: trip)
         let ring = plan.items.first { $0.id.hasSuffix("T07:00") }
         #expect(ring?.at == at(16, 6, 55))
@@ -205,5 +219,166 @@ import Testing
         #expect(DayTimeline.delayToClear(times, meeting: meeting) == 20)
         #expect(DayTimeline.delayToClear([at(16, 7, 30)], meeting: meeting) == 10)
         #expect(DayTimeline.delayToClear(times, meeting: meeting, delayedAlready: 5) == 25)
+    }
+}
+
+/// Several reminders on one event, each on the day and at the time it
+/// rings, with Done, Skip, and Delay of its own. Neb asked on 2026-12-17.
+@Suite struct EventNotificationTimelineTests {
+    let base = DayTimelineTests()
+
+    func dentist(_ notes: [EventNotification]) -> PlannedAlert {
+        PlannedAlert(
+            key: "dentist", title: "Dentist", location: "1 Main St", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 0), endsAt: base.at(17, 11, 0), notifications: notes, leaveBy: false)
+    }
+
+    @Test func eachReminderIsARowInTheOrderItRings() {
+        let notes = [
+            EventNotification(key: "dentist#15", leadMinutes: 15, alertAt: base.at(17, 9, 45)),
+            EventNotification(key: "dentist#60", leadMinutes: 60, alertAt: base.at(17, 9, 0)),
+        ]
+        let state = AlertsState(configured: true, alerts: [dentist(notes)], routines: [])
+        let plan = DayTimeline.plan(state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar)
+        #expect(base.titles(plan) == ["note Dentist 1 h before", "note Dentist 15 min before", "event Dentist"])
+        #expect(plan.items.allSatisfy { $0.sounds })
+    }
+
+    @Test func aDelayedReminderMovesAndADoneOneStaysListedSilent() {
+        let notes = [
+            EventNotification(key: "dentist#60", leadMinutes: 60, alertAt: base.at(17, 9, 0), acknowledged: true),
+            EventNotification(
+                key: "dentist#15", leadMinutes: 15, alertAt: base.at(17, 9, 45), delayedTo: base.at(17, 9, 50)),
+        ]
+        let state = AlertsState(configured: true, alerts: [dentist(notes)], routines: [])
+        let plan = DayTimeline.plan(state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar)
+        #expect(plan.items.map(\.at) == [base.at(17, 9, 0), base.at(17, 9, 50), base.at(17, 10, 0)])
+        #expect(plan.items.map(\.sounds) == [false, true, true])
+    }
+
+    @Test func aReminderADayAheadIsOnTheDayBefore() {
+        let notes = [EventNotification(key: "dentist#1440", leadMinutes: 1440, alertAt: base.at(16, 10, 0))]
+        let state = AlertsState(configured: true, alerts: [dentist(notes)], routines: [])
+        let before = DayTimeline.plan(state: state, day: base.wed, now: base.at(16, 0, 0), calendar: base.calendar)
+        #expect(base.titles(before) == ["note Dentist 1 day before"])
+        let day = DayTimeline.plan(state: state, day: base.thu, now: base.at(16, 0, 0), calendar: base.calendar)
+        #expect(base.titles(day) == ["event Dentist"])
+    }
+
+    @Test func anEventWithNoAlertHasNoReminderRows() {
+        var event = dentist([])
+        event.type = AlertType.none
+        let state = AlertsState(configured: true, alerts: [event], routines: [])
+        let plan = DayTimeline.plan(state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar)
+        #expect(base.titles(plan) == ["event Dentist"])
+    }
+
+    @Test func anOlderServerGivesOneReminderUnderTheEventsKey() {
+        let event = dentist([])
+        #expect(event.allNotifications.map(\.key) == ["dentist"])
+        #expect(event.leads == [60])
+        #expect(EventNotification.leadText(90) == "1 h 30 min before")
+        #expect(EventEdit.leadProblems([60, 15, 0, 5, 10, 30]).contains("An event holds at most 5 reminders."))
+        #expect(EventEdit.leadProblems([15, 15]) == ["Two reminders are at the same time."])
+    }
+}
+
+/// Time to leave for each event that rings it, not only the first with a place.
+@Suite struct LeaveByEveryEventTests {
+    let base = DayTimelineTests()
+
+    @Test func aLaterEventThatRingsItsTimeToLeaveGetsItsOwnRow() {
+        let office = PlannedAlert(
+            key: "office", title: "Office", location: "1 Main St", startsAt: base.at(17, 9, 0),
+            alertAt: base.at(17, 8, 45), type: AlertType.none, endsAt: base.at(17, 10, 0))
+        let dentist = PlannedAlert(
+            key: "dentist", title: "Dentist", location: "2 Oak Ave", startsAt: base.at(17, 14, 0),
+            alertAt: base.at(17, 13, 45), type: AlertType.notification, endsAt: base.at(17, 15, 0), leaveBy: true)
+        var state = AlertsState(configured: true, alerts: [office, dentist], routines: [])
+        state.phone.arrivalBufferMinutes = 0
+        let travel = [
+            "office": TravelEstimate(seconds: 1800, origin: .here),
+            "dentist": TravelEstimate(seconds: 1200, origin: .here),
+        ]
+        let plan = DayTimeline.plan(
+            state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar, travel: travel)
+        #expect(plan.places.map(\.key) == ["office", "dentist"])
+        let leaves = plan.items.filter { if case .leaveBy = $0.kind { true } else { false } }
+        #expect(leaves.map(\.at) == [base.at(17, 8, 30), base.at(17, 13, 40)])
+        // The first rings only when its event says so. The dentist's does.
+        #expect(leaves.map(\.sounds) == [false, true])
+    }
+}
+
+/// Neb's rule for an event in person, 2026-12-17: arrive 15 minutes early,
+/// leave by the trip before that, and get ready 30 minutes before leaving.
+/// A virtual event rings 10 and 2 minutes before. Each is on the Agenda.
+@Suite struct ArrivalBufferTests {
+    let base = DayTimelineTests()
+
+    @Test func anEventInPersonGetsReadyAndLeavesFromTheArrivalBufferAndTheTrip() {
+        let clinic = PlannedAlert(
+            key: "clinic", title: "Clinic", location: "2 Oak Ave", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 50), type: AlertType.alarm, endsAt: base.at(17, 11, 0), remindersSet: false)
+        #expect(clinic.effectiveMode == .inPerson)
+        let state = AlertsState(configured: true, alerts: [clinic], routines: [])
+        let plan = DayTimeline.plan(
+            state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar,
+            travel: ["clinic": TravelEstimate(seconds: 25 * 60, origin: .here)])
+        // 10:00 less 15 to arrive early, less a 25 minute trip: leave 09:20, get ready 08:50.
+        // Its own reminder, 10 minutes before, stays: Pushover sends it too.
+        #expect(base.titles(plan) == ["note Clinic Get ready", "leave", "note Clinic 10 min before", "event Clinic"])
+        #expect(
+            plan.items.map(\.at) == [base.at(17, 8, 50), base.at(17, 9, 20), base.at(17, 9, 50), base.at(17, 10, 0)])
+        #expect(plan.items.prefix(2).allSatisfy { $0.sounds })
+    }
+
+    @Test func aVirtualEventRingsTenAndTwoMinutesBeforeAndSaysItIsVirtual() {
+        let call = PlannedAlert(
+            key: "call", title: "Call", location: "Microsoft Teams Meeting", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 50), type: AlertType.notification, endsAt: base.at(17, 10, 30),
+            remindersSet: false)
+        #expect(call.effectiveMode == .virtual)
+        let state = AlertsState(configured: true, alerts: [call], routines: [])
+        let plan = DayTimeline.plan(state: state, day: base.thu, now: base.at(17, 0, 0), calendar: base.calendar)
+        #expect(base.titles(plan) == ["note Call 10 min before", "note Call 2 min before", "event Call"])
+        // A Teams meeting is never the first place to leave for.
+        #expect(plan.firstPlace == nil)
+    }
+
+    @Test func theOwnersChoiceOfModeWinsOverTheLocation() {
+        var room = PlannedAlert(
+            key: "room", title: "Room", location: "Conference room B", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 50), remindersSet: false)
+        #expect(room.effectiveMode == .inPerson)
+        room.mode = .virtual
+        #expect(room.allNotifications.map(\.key) == ["room#10", "room#2"])
+        #expect(!room.leaveBy)
+        var link = PlannedAlert(
+            key: "l", title: "L", location: nil, startsAt: base.at(17, 10, 0), alertAt: base.at(17, 9, 50),
+            meetingLink: true)
+        #expect(link.detectedMode == .virtual)
+        link.meetingLink = false
+        #expect(link.detectedMode == .virtual)
+        #expect(EventMode.isMeetingLink("https://us02web.zoom.us/j/123"))
+        #expect(!EventMode.isMeetingLink("1 Main St"))
+    }
+
+    @Test func remindersTheOwnerSetReplaceTheDefaults() {
+        let call = PlannedAlert(
+            key: "call", title: "Call", location: "zoom.us/j/1", startsAt: base.at(17, 10, 0),
+            alertAt: base.at(17, 9, 30),
+            notifications: [EventNotification(key: "call#30", leadMinutes: 30, alertAt: base.at(17, 9, 30))],
+            remindersSet: true)
+        #expect(call.allNotifications.map(\.key) == ["call#30"])
+    }
+
+    @Test func theArrivalBufferAndGetReadyLeadAreSettingsWithBounds() throws {
+        let json = #"{"phoneSound":"default","arrivalBufferMinutes":500,"getReadyMinutes":-3}"#
+        let settings = try JSONDecoder().decode(PhoneSettings.self, from: Data(json.utf8))
+        #expect(settings.arrivalBufferMinutes == PhoneSettings.maxArrivalBufferMinutes)
+        #expect(settings.getReadyMinutes == 0)
+        let old = try JSONDecoder().decode(PhoneSettings.self, from: Data(#"{"phoneSound":"default"}"#.utf8))
+        #expect(old.arrivalBufferMinutes == 15 && old.getReadyMinutes == 30)
     }
 }

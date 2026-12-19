@@ -145,12 +145,18 @@ class AlarmsUITestCase: XCTestCase {
     /// first, then back up it. `above` looks up the form first, for a
     /// control known to be over the rows on screen.
     func reach(_ element: XCUIElement, in app: XCUIApplication, above: Bool = false) {
-        for _ in 0..<(above ? 10 : 6) {
-            if element.exists && element.isHittable { return }
+        // Ten down: the alarm editor gained Change on each step and the Changes
+        // section on 2026-12-17, and six quarter screens no longer reach its end.
+        // Clear of the bottom edge, where a tap on the last row of the
+        // editor landed on nothing (simulator, 2026-12-17).
+        let bottom = app.windows.firstMatch.frame.maxY - 80
+        func reached() -> Bool { element.exists && element.isHittable && element.frame.maxY < bottom }
+        for _ in 0..<10 {
+            if reached() { return }
             nudge(app, up: !above)
         }
         for _ in 0..<(above ? 6 : 10) {
-            if element.exists && element.isHittable { return }
+            if reached() { return }
             nudge(app, up: above)
         }
     }

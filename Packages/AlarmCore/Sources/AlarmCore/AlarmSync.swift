@@ -37,6 +37,42 @@ public actor AlarmSync {
     /// The phone's calendar and zone. Routines ring in it, and every request
     /// names its zone.
     let calendar: Calendar
+    /// The trip to each event in seconds, from Maps on this phone: it sets
+    /// the times to get ready and to leave. Set by the app.
+    /// Kept in a file, so an alarm set again after a relaunch, or in the
+    /// background, keeps the trip and does not fall back to no trip.
+    var trips: [String: TimeInterval] = [:]
+    private var tripsLoaded = false
+    static let tripsName = "trips.json"
+
+    /// The trips, read from their file the first time.
+    func currentTrips() async -> [String: TimeInterval] {
+        if !tripsLoaded {
+            tripsLoaded = true
+            if let data = try? await documents.load(Self.tripsName),
+                let saved = try? JSONDecoder().decode([String: TimeInterval].self, from: data)
+            {
+                trips = saved.merging(trips) { _, new in new }
+            }
+        }
+        return trips
+    }
+
+    /// New trips: the alarms are set again from the last state, with no
+    /// request to abera.tech.
+    public func setTrips(_ times: [String: TimeInterval]) async -> SyncReport? {
+        let known = await currentTrips()
+        // A trip Maps could not work out this time keeps the last one known.
+        let merged = known.merging(times) { _, new in new }
+        guard merged != known else { return nil }
+        trips = merged
+        if let data = try? JSONEncoder().encode(merged) { try? await documents.save(data, as: Self.tripsName) }
+        guard await lastServerState() != nil else { return nil }
+        return await oneAtATime {
+            guard let state = await self.lastServerState() else { return nil }
+            return await self.apply(state, keep: false)
+        }
+    }
 
     public init(
         credentials: any CredentialStore,
@@ -591,7 +627,8 @@ public actor AlarmSync {
             system = try await alarms.scheduledIDs()
         } catch {
             let desired = Reconciler.desired(
-                from: state, now: at, acknowledgedHere: Set(await pending()), calendar: calendar)
+                from: state, now: at, acknowledgedHere: Set(await pending()), calendar: calendar,
+                trips: await currentTrips())
             return report(error: nil, state: state, refused: desired.map(\.key))
         }
 
@@ -601,7 +638,9 @@ public actor AlarmSync {
         // A phone that cannot say what is ringing stops nothing.
         var ringing = (try? await alarms.ringingIDs()) ?? []
         let desired =
-            Reconciler.desired(from: state, now: at, acknowledgedHere: answered, calendar: calendar)
+            Reconciler.desired(
+                from: state, now: at, acknowledgedHere: answered, calendar: calendar, trips: await currentTrips()
+            )
             .filter { !off.contains($0.id) }
             + Reconciler.stillRinging(state, ringing: ringing, ledger: ledger, acknowledgedHere: answered)
 

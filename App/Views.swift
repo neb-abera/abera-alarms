@@ -22,7 +22,7 @@ struct RootView: View {
                 ProgressView()
             } else if model.paired {
                 TabView(selection: $tab) {
-                    Tab("Day", systemImage: "calendar.day.timeline.left", value: AppTab.day) {
+                    Tab("Agenda", systemImage: "list.bullet.rectangle", value: AppTab.day) {
                         DayView(model: model, onScreen: tab == .day)
                     }
                     Tab("Alarms", systemImage: "alarm", value: AppTab.alarms) {
@@ -591,6 +591,10 @@ struct EventEditor: View {
     @State private var alerts: Bool
     @State private var type: String
     @State private var lead: TimeSpan
+    @State private var leads: [EditableLead]
+    @State private var leaveBy: Bool
+    /// Nil follows the event.
+    @State private var mode: EventMode?
     @State private var scope = EditScope.occurrence
     @State private var confirmingDelete = false
     @FocusState private var leadFocused: Bool
@@ -609,6 +613,13 @@ struct EventEditor: View {
         _alerts = State(initialValue: alert.type != AlertType.none)
         _type = State(initialValue: alert.type == AlertType.notification ? AlertType.notification : AlertType.alarm)
         _lead = State(initialValue: TimeSpan(minutes: alert.leadMinutes))
+        // Until he sets his own, the defaults for its mode: 10 and 2 minutes
+        // before a virtual event, none before one in person.
+        _leads = State(
+            initialValue: alert.allNotifications.filter { $0.kind == .before }.compactMap(\.leadMinutes)
+                .sorted(by: >).map { EditableLead(span: TimeSpan(minutes: $0)) })
+        _leaveBy = State(initialValue: alert.leaveBy)
+        _mode = State(initialValue: alert.mode)
         if asksLead {
             _alerts = State(initialValue: true)
             _type = State(initialValue: AlertType.alarm)
@@ -628,7 +639,23 @@ struct EventEditor: View {
                     }
                     TextField("Location", text: $location)
                 }
-                AlertFields(on: $alerts, type: $type, lead: $lead, series: alert.recurring, leadFocus: $leadFocused)
+                Section {
+                    Picker("Where", selection: $mode) {
+                        Text("Found from the event: \(alert.detectedMode.name)").tag(EventMode?.none)
+                        Text("In person").tag(EventMode?.some(.inPerson))
+                        Text("Virtual").tag(EventMode?.some(.virtual))
+                    }
+                    .accessibilityIdentifier("event-mode")
+                } footer: {
+                    Text(
+                        (mode ?? alert.detectedMode) == .inPerson
+                            ? "In person: get ready \(model.phone.getReadyMinutes) min before leaving, and leave to arrive \(model.phone.arrivalBufferMinutes) min early."
+                            : "Virtual: reminders 10 and 2 min before, until you set your own.")
+                }
+                NotificationsSection(
+                    on: $alerts, type: $type, leads: $leads, leaveBy: $leaveBy,
+                    hasPlace: !location.trimmingCharacters(in: .whitespaces).isEmpty, series: alert.recurring,
+                    leadFocus: $leadFocused)
                 if alert.recurring {
                     Section {
                         Picker("Change", selection: $scope) {
@@ -696,11 +723,121 @@ struct EventEditor: View {
             key: alert.key, scope: alert.recurring ? scope : .occurrence,
             title: title.trimmingCharacters(in: .whitespacesAndNewlines), startsAt: startsAt,
             durationMinutes: alert.durationMinutes == nil ? nil : length.minutes,
-            location: location.isEmpty ? nil : location, leadMinutes: alerts ? lead.minutes : nil)
+            location: location.isEmpty ? nil : location,
+            leadMinutes: alerts && leadsChanged ? (leads.map(\.span.minutes).max() ?? lead.minutes) : nil,
+            // Sent only when changed: until then the reminders follow the mode.
+            leads: alerts && leadsChanged ? leads.map(\.span.minutes) : nil,
+            leaveBy: alerts && leaveBy != alert.leaveBy ? leaveBy : nil,
+            mode: mode == alert.mode ? nil : mode?.rawValue ?? "auto")
+    }
+
+    private var leadsChanged: Bool {
+        leads.map(\.span.minutes).sorted(by: >)
+            != alert.allNotifications.filter { $0.kind == .before }.compactMap(\.leadMinutes).sorted(by: >)
     }
 
     private var problems: [String] {
         edit.problems(now: Date(), listedStart: alert.startsAt)
+    }
+}
+
+/// One reminder in the editor, before it is saved.
+struct EditableLead: Identifiable, Equatable {
+    var id = UUID()
+    var span: TimeSpan
+}
+
+/// An event's reminders: how they ring, each time before the start, and the
+/// time to leave. Laid out as an alarm's steps are: one row each, a visible
+/// delete, and Add. Neb asked on 2026-12-17 for several reminders on one
+/// event and for alarms and events to work the same way.
+struct NotificationsSection: View {
+    @Binding var on: Bool
+    @Binding var type: String
+    @Binding var leads: [EditableLead]
+    @Binding var leaveBy: Bool
+    var hasPlace = false
+    var series = false
+    /// The cursor in the first "Before the start". Neb asked on 2026-12-15
+    /// for it to go there the moment the alert becomes an alarm.
+    var leadFocus: FocusState<Bool>.Binding?
+
+    var body: some View {
+        Section {
+            Toggle("Remind me", isOn: $on)
+                .accessibilityIdentifier("event-alert")
+            if on {
+                Picker("Rings", selection: $type) {
+                    Text("Until stopped").tag(AlertType.alarm)
+                    Text("Once").tag(AlertType.notification)
+                }
+                .accessibilityIdentifier("event-type")
+                ForEach(Array($leads.enumerated()), id: \.element.id) { index, $lead in
+                    HStack {
+                        SpanField(
+                            title: "Before", span: $lead.span, id: "event-lead-\(index)",
+                            focus: index == 0 ? leadFocus : nil)
+                        Button(role: .destructive) {
+                            let id = lead.id
+                            leads.removeAll { $0.id == id }
+                        } label: {
+                            Image(systemName: "minus.circle.fill").font(.title3)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Delete the reminder \(EventNotification.leadText(lead.span.minutes))")
+                        .accessibilityIdentifier("delete-lead-\(index)")
+                    }
+                }
+                Button {
+                    let next = (leads.map(\.span.minutes).min() ?? 30)
+                    leads.append(EditableLead(span: TimeSpan(minutes: next >= 10 ? next / 2 : 0)))
+                } label: {
+                    Label("Add Reminder", systemImage: "plus.circle")
+                }
+                .disabled(leads.count >= EventNotification.maxBefore)
+                .accessibilityIdentifier("add-lead")
+                Toggle("Get ready and time to leave", isOn: $leaveBy)
+                    .disabled(!hasPlace)
+                    .accessibilityIdentifier("event-leave-by")
+                ForEach(EventEdit.leadProblems(leads.map(\.span.minutes)), id: \.self) { problem in
+                    Text(problem).foregroundStyle(.red)
+                }
+            }
+        } header: {
+            Text("Reminders")
+        } footer: {
+            Text(footer)
+        }
+        .onChange(of: on) { was, now in
+            if LeadPrompt.opens(wasOn: was, wasType: type, isOn: now, isType: type) { askLead() }
+        }
+        .onChange(of: type) { was, now in
+            if LeadPrompt.opens(wasOn: on, wasType: was, isOn: on, isType: now) { askLead() }
+        }
+    }
+
+    /// The field appears with the switch, so the cursor goes in once it is there.
+    private func askLead() {
+        guard let leadFocus else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            leadFocus.wrappedValue = true
+        }
+    }
+
+    private var footer: String {
+        guard on else { return "No reminder. The event is on Google Calendar." }
+        let times = leads.map(\.span.minutes).sorted(by: >).map { EventNotification.leadText($0).lowercased() }
+        let how = type == AlertType.alarm ? "rings until you stop it" : "rings once"
+        var text =
+            times.isEmpty
+            ? "No reminder before the start."
+            : "Each reminder \(how): \(times.joined(separator: ", ")). Each has Done, Delay, and Skip on the Agenda."
+        text +=
+            hasPlace
+            ? " Get ready and time to leave ring as alarms, from the trip Maps works out."
+            : " Time to leave needs a location."
+        return series ? text + " The reminders cover every event in the series." : text
     }
 }
 
