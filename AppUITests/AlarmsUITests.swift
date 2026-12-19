@@ -89,6 +89,10 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(type.waitForExistence(timeout: 5))
         type.tap()
         app.buttons["Ring until stopped"].tap()
+        // The editor asks how long before the start. Cancel keeps the alarm.
+        let cancel = app.navigationBars["Edit Event"].buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        cancel.tap()
         XCTAssertTrue(waitFor(type, labelContaining: "Ring until stopped"))
 
         show("Alarms", in: app)
