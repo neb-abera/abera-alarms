@@ -99,8 +99,9 @@ final class DelayRingUITests: AlarmsUITestCase {
         XCTAssertTrue(springboard.debugDescription.contains("Gym"), springboard.debugDescription)
         stopRings(springboard)
         XCTAssertTrue(poll(15) { !stop.exists }, "Stop did not end the delayed ring")
-        app.activate()
-        XCTAssertTrue(waitFor(gymClock(app), labelContaining: " and again at "), gymClock(app).label)
+        // Stop settles Gym, whose one step rang with it, so the alarm moves
+        // to tomorrow's ring. DelayWordsTests checks "and again at" while a
+        // step is still to go.
     }
 
     /// A delay saved before the ring cancels the planned ring: Gym does not

@@ -1,10 +1,10 @@
 import XCTest
 
-/// Every tab's last line shows above the floating tab bar, and the first
-/// header below the navigation bar. On 2026-12-19 Neb's iPhone showed the
-/// Day tab's "Today, Sat 19 Dec" faded behind the navigation bar and row
-/// text ("from here") under the tab bar. The Timer tab's last paragraph sat
-/// under the tab bar at the default text size, where no scroll reached it.
+/// Every tab's last line shows above the floating tab bar, and no row shows
+/// through the bars. On 2026-12-19 Neb's iPhone showed the Day tab's
+/// "Today, Sat 19 Dec" faded behind the navigation bar and row text ("from
+/// here") under the tab bar. The Timer tab's last line sat under the tab
+/// bar at the default text size, out of reach of any scroll.
 @MainActor
 final class TabLayoutUITests: AlarmsUITestCase {
     override func setUp() {
@@ -12,30 +12,38 @@ final class TabLayoutUITests: AlarmsUITestCase {
         executionTimeAllowance = 300
     }
 
-    /// The texts on screen that the tab bar covers once the tab is
-    /// scrolled to its end.
-    private func coveredTexts(_ app: XCUIApplication) -> [String] {
+    /// The tab bar's frame. iOS 26 lists it as a group named Tab Bar.
+    private func tabBar(_ app: XCUIApplication) -> CGRect {
         let bar = app.tabBars.firstMatch
-        guard bar.exists else { return ["no tab bar"] }
-        let top = bar.frame.minY
-        let window = app.windows.firstMatch.frame
-        return app.staticTexts.allElementsBoundByIndex.compactMap { text in
-            let frame = text.frame
-            guard !frame.isEmpty, frame.minY < window.maxY, frame.maxY > top + 1, frame.minY < bar.frame.maxY,
-                !bar.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) || frame.maxY <= bar.frame.maxY,
-                // The tab bar's own labels.
-                !bar.staticTexts[text.label].exists
-            else { return nil }
-            return "\(text.label) at y \(Int(frame.minY))-\(Int(frame.maxY)), bar from \(Int(top))"
-        }
+        if bar.exists, !bar.frame.isEmpty { return bar.frame }
+        return app.otherElements["Tab Bar"].firstMatch.frame
     }
 
-    /// Scrolls the tab's list to its end.
+    /// Swipes the tab's content up from just above the tab bar until it
+    /// stops moving.
     private func scrollToEnd(_ app: XCUIApplication) {
-        let list = app.collectionViews.firstMatch
-        guard list.exists else { return }
-        for _ in 0..<8 { list.swipeUp(velocity: .fast) }
+        let window = app.windows.firstMatch
+        let bar = tabBar(app)
+        let from = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: window.frame.midX, dy: bar.minY - 40))
+        let to = from.withOffset(CGVector(dx: 0, dy: -200))
+        for _ in 0..<10 { from.press(forDuration: 0.05, thenDragTo: to) }
         RunLoop.current.run(until: Date().addingTimeInterval(1))
+    }
+
+    /// The text that reaches lowest on screen, out of the tab bar's own.
+    private func lowestText(_ app: XCUIApplication) -> XCUIElement? {
+        let bar = tabBar(app)
+        let window = app.windows.firstMatch.frame
+        return app.staticTexts.allElementsBoundByIndex
+            .filter { text in
+                let frame = text.frame
+                let tabLabel =
+                    ["Day", "Alarms", "Timer", "Calendar", "Countdowns"].contains(text.label)
+                    && bar.contains(CGPoint(x: frame.midX, y: frame.midY))
+                return !frame.isEmpty && frame.minY < window.maxY && frame.maxY > 0 && !tabLabel
+            }
+            .max { $0.frame.maxY < $1.frame.maxY }
     }
 
     func testEveryTabsLastLineShowsAboveTheTabBar() {
@@ -43,17 +51,65 @@ final class TabLayoutUITests: AlarmsUITestCase {
         for tab in ["Day", "Alarms", "Timer", "Calendar", "Countdowns"] {
             open(tab, in: app)
             scrollToEnd(app)
-            let covered = coveredTexts(app)
-            XCTAssertTrue(covered.isEmpty, "\(tab): the tab bar covers \(covered)")
+            let bar = tabBar(app)
+            guard let last = lowestText(app) else { continue }
+            XCTAssertLessThanOrEqual(
+                last.frame.maxY, bar.minY + 1,
+                "\(tab): \"\(last.label)\" ends at y \(Int(last.frame.maxY)), under the tab bar from \(Int(bar.minY))")
         }
     }
 
-    /// The Day tab's day heading sits below the navigation bar, scrolled or not.
-    func testTheDayHeadingSitsBelowTheNavigationBar() {
+    /// The Timer tab at XXXL, the largest size below the accessibility
+    /// sizes, where its panel left the list below it a sliver. Its last
+    /// line scrolls into view above the tab bar.
+    func testTheTimersLastLineScrollsAboveTheTabBarAtLargeText() {
+        let app = launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL", tab: "Timer")
+        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Each press of a Lock Screen")).firstMatch
+        scrollToEnd(app)
+        XCTAssertTrue(footer.waitForExistence(timeout: 5), "the Timer's last line never came into view")
+        let bar = tabBar(app)
+        XCTAssertLessThanOrEqual(footer.frame.maxY, bar.minY + 1, "the Timer's last line ends under the tab bar")
+        XCTAssertGreaterThan(footer.frame.minY, 0, "the Timer's last line is above the screen")
+    }
+
+    /// Pixels in `rect` of the screen, in points, that stand out from the
+    /// rect's middle color: the marks of a row showing through a bar.
+    private func marks(in rect: CGRect, of shot: XCUIScreenshot, window: CGRect) -> Int {
+        guard let image = shot.image.cgImage, let data = image.dataProvider?.data,
+            let bytes = CFDataGetBytePtr(data)
+        else { return -1 }
+        let scale = CGFloat(image.width) / window.width
+        let step = image.bitsPerPixel / 8
+        var pixels: [(Int, Int, Int)] = []
+        for y in stride(from: Int(rect.minY * scale), to: Int(rect.maxY * scale), by: 2) {
+            for x in stride(from: Int(rect.minX * scale), to: Int(rect.maxX * scale), by: 2) {
+                guard x >= 0, y >= 0, x < image.width, y < image.height else { continue }
+                let at = y * image.bytesPerRow + x * step
+                pixels.append((Int(bytes[at]), Int(bytes[at + 1]), Int(bytes[at + 2])))
+            }
+        }
+        guard !pixels.isEmpty else { return -1 }
+        let middle = pixels.sorted { $0.0 + $0.1 + $0.2 < $1.0 + $1.1 + $1.2 }[pixels.count / 2]
+        return pixels.filter { max(abs($0.0 - middle.0), abs($0.1 - middle.1), abs($0.2 - middle.2)) > 25 }.count
+    }
+
+    /// Scrolled partway, the Day tab shows no row under the tab bar and none
+    /// behind the navigation bar's buttons.
+    func testNoDayRowShowsThroughTheBars() {
         let app = launch("-demo-day", tab: "Day")
-        let heading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Today, ")).firstMatch
-        XCTAssertTrue(heading.waitForExistence(timeout: 10), app.debugDescription)
-        let bar = app.navigationBars.firstMatch
-        XCTAssertGreaterThanOrEqual(heading.frame.minY, bar.frame.maxY - 1, "the heading starts under the navigation bar")
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        let window = app.windows.firstMatch.frame
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        let bar = tabBar(app)
+        let nav = app.navigationBars.firstMatch.frame
+        let shot = XCUIScreen.main.screenshot()
+        // Below the floating tab bar, clear of the screen's round corners.
+        let below = CGRect(x: 30, y: bar.maxY + 4, width: window.width - 60, height: window.maxY - bar.maxY - 12)
+        XCTAssertEqual(marks(in: below, of: shot, window: window), 0, "a row shows under the tab bar")
+        // The band at the foot of the navigation bar, between the back button and the title.
+        let behind = CGRect(x: window.width * 0.17, y: nav.maxY - 26, width: window.width * 0.27, height: 18)
+        XCTAssertEqual(marks(in: behind, of: shot, window: window), 0, "a row shows behind the navigation bar")
     }
 }
