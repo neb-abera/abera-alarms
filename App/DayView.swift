@@ -19,7 +19,6 @@ struct DayView: View {
 
     enum DaySheet: Identifiable {
         case edit(Routine)
-        case event(PlannedAlert)
         case delay(RoutinesView.Delaying)
         case step(RoutinesView.StepOpened)
         case travel
@@ -28,7 +27,6 @@ struct DayView: View {
         var id: String {
             switch self {
             case .edit(let routine): "edit-" + routine.id.uuidString
-            case .event(let alert): "event-" + alert.key
             case .delay(let delaying): "delay-" + delaying.id
             case .step(let opened): "step-" + opened.id
             case .travel: "travel"
@@ -112,8 +110,6 @@ struct DayView: View {
                 switch sheet {
                 case .edit(let routine):
                     RoutineEditor(model: model, routine: routine)
-                case .event(let alert):
-                    EventEditor(model: model, alert: alert)
                 case .delay(let delaying):
                     if let routine = model.routines.first(where: { $0.id == delaying.routineID }) {
                         DelaySheet(model: model, routine: routine, cycle: delaying.cycle)
@@ -157,10 +153,14 @@ struct DayView: View {
             )
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("day-off-\(routine.label)-\(day.iso)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { sheet = .edit(routine) }
             .contentShape(Rectangle())
             .onTapGesture { sheet = .edit(routine) }
         case .notification(let event, let note):
-            NotificationRow(model: model, event: event, note: note, now: now) { sheet = .event(event) }
+            NotificationRow(model: model, event: event, note: note, now: now) {
+                sheet = .event(EditRequest(alert: event, asksLead: false))
+            }
         case .event(let event, let allDay):
             // The trip to the day's first event with a place, when Maps cannot work it out, sits above that event.
             if plan.firstPlace?.key == event.key, model.travel.estimates[event.key] == nil,
@@ -169,7 +169,7 @@ struct DayView: View {
                 TravelProblemRow(problem: problem, event: event) { sheet = .travel }
             }
             VStack(alignment: .leading, spacing: 6) {
-                AgendaEventRow(model: model, event: event, allDay: allDay) { sheet = .event(event) }
+                AgendaEventRow(model: model, event: event, allDay: allDay) { sheet = .event($0) }
                 ForEach(item.conflicts, id: \.self) { conflict in
                     if case .ringsInside(let count) = conflict {
                         Label(
@@ -194,7 +194,7 @@ struct DayView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("leave-by")
                 .contentShape(Rectangle())
-                .onTapGesture { sheet = .event(leave.event) }
+                .onTapGesture { sheet = .event(EditRequest(alert: leave.event, asksLead: false)) }
                 if let note = leave.note {
                     if note.pending {
                         GoOffButtons(
@@ -477,7 +477,9 @@ struct AgendaEventRow: View {
     @Bindable var model: AppModel
     let event: PlannedAlert
     let allDay: Bool
-    let open: () -> Void
+    /// Opens the editor, with the cursor in the first reminder after Ring
+    /// until stopped.
+    let open: (EditRequest) -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -487,20 +489,43 @@ struct AgendaEventRow: View {
             )
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("day-event-\(event.key)")
+            // VoiceOver's double tap opens the editor through this action,
+            // not through a touch on the row's center (simulator pass of
+            // 2026-12-19).
+            .accessibilityAddTraits(event.isPending ? [] : .isButton)
+            .accessibilityAction { openEditor() }
             .contentShape(Rectangle())
-            .onTapGesture { if !event.isPending { open() } }
+            .onTapGesture { openEditor() }
             if !event.isPending {
                 // An all-day event has no trip and no reminders to set by it.
                 if !allDay { ModeButton(model: model, event: event) }
-                TypeMenu(model: model, alert: event, idPrefix: "day-event-type")
+                // Ring until stopped opens the editor with the cursor in the
+                // first reminder: one tap, then the number.
+                TypeMenu(model: model, alert: event, idPrefix: "day-event-type") {
+                    // A sheet asked for while the menu is still closing is
+                    // dropped, so it opens once the menu has gone.
+                    let request = EditRequest(alert: event, asksLead: true)
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        open(request)
+                    }
+                }
             }
         }
+    }
+
+    private func openEditor() {
+        if !event.isPending { open(EditRequest(alert: event, asksLead: false)) }
     }
 
     /// "Event until 11:00, 1 Main St, 2 reminders".
     private var detail: String {
         var parts: [String] = []
-        if !allDay, let end = event.endsAt { parts.append("Event until \(DayText.time(end))") } else { parts.append("Event") }
+        if !allDay, let end = event.endsAt {
+            parts.append("Event until \(DayText.time(end))")
+        } else {
+            parts.append("Event")
+        }
         if let location = event.location, !location.isEmpty { parts.append(location) }
         let count = event.allNotifications.count
         parts.append(count == 0 ? "no reminder" : count == 1 ? "1 reminder" : "\(count) reminders")
@@ -553,7 +578,8 @@ struct ConflictBox: View {
                 Button {
                     Task { await model.saveException(routine, earlier) }
                 } label: {
-                    Text("Ring at \(RoutineText.time(hour: earlier.hour ?? 0, minute: earlier.minute ?? 0)) This Day").fontWeight(.semibold).lineLimit(1).fixedSize()
+                    Text("Ring at \(RoutineText.time(hour: earlier.hour ?? 0, minute: earlier.minute ?? 0)) This Day")
+                        .fontWeight(.semibold).lineLimit(1).fixedSize()
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("fix-earlier-\(id)")
@@ -861,7 +887,9 @@ struct ModeButton: View {
                 .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel("\(mode.name)\(event.mode == nil ? ", found from the event" : ""). Switch to \(mode == .inPerson ? "virtual" : "in person")")
+        .accessibilityLabel(
+            "\(mode.name)\(event.mode == nil ? ", found from the event" : ""). Switch to \(mode == .inPerson ? "virtual" : "in person")"
+        )
         .accessibilityIdentifier("day-event-mode-\(event.key)")
     }
 }

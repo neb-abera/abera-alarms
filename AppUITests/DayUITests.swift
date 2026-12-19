@@ -133,7 +133,11 @@ final class DayUITests: AlarmsUITestCase {
         scrollTo(hour, in: app)
         XCTAssertTrue(hour.label.contains("Reminder 1 h before"), hour.label)
         scrollTo(quarter, in: app)
-        XCTAssertTrue(dentist.exists || { scrollTo(dentist, in: app); return dentist.exists }(), app.debugDescription)
+        XCTAssertTrue(
+            dentist.exists
+                || {
+                    scrollTo(dentist, in: app); return dentist.exists
+                }(), app.debugDescription)
         scrollTo(quarter, in: app)
         if dentist.exists { XCTAssertLessThan(quarter.frame.minY, dentist.frame.minY) }
         XCTAssertTrue(quarter.label.contains("Reminder 15 min before"), quarter.label)
@@ -342,6 +346,65 @@ final class DayUITests: AlarmsUITestCase {
         let leave = any(app, "leave-by")
         scrollTo(leave, in: app)
         XCTAssertTrue(waitFor(leave, labelContaining: "from home", timeout: 10), app.debugDescription)
+    }
+
+    /// A tap on an event's title opens its editor.
+    func testTappingAnEventOnTheAgendaOpensItsEditor() {
+        let app = launch(tab: "Agenda")
+        let row = any(app, "day-event-lunch")
+        scrollTo(row, in: app, swipes: 20)
+        XCTAssertTrue(row.exists, app.debugDescription)
+        // A touch on the row's title, as a finger gives it. XCUITest's tap
+        // on this row's element opened nothing in 6 runs of 6, where touches
+        // at the same point opened the editor every time (simulator pass of
+        // 2026-12-19).
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).tap()
+        let title = app.textFields["edit-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(title.value as? String, "Lunch")
+    }
+
+    /// Ring until stopped from the type menu opens the editor with the
+    /// first reminder ready for its number.
+    func testRingUntilStoppedOnTheAgendaAsksForTheFirstReminder() {
+        let app = launch(tab: "Agenda")
+        let menu = app.buttons["day-event-type-lunch"]
+        scrollTo(menu, in: app, swipes: 20)
+        XCTAssertTrue(menu.exists, app.debugDescription)
+        menu.tap()
+        let ring = app.buttons["Ring until stopped"]
+        XCTAssertTrue(ring.waitForExistence(timeout: 5))
+        ring.tap()
+        XCTAssertTrue(app.textFields["event-lead-0-amount"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    /// Maps has no origin: the event's row says it has no time to leave.
+    func testWithLocationOffTheEventSaysItHasNoTimeToLeave() {
+        let app = launch("-demo-day", "-demo-location-denied", tab: "Agenda")
+        let problem = any(app, "travel-problem")
+        scrollTo(problem, in: app)
+        XCTAssertTrue(problem.waitForExistence(timeout: 10), app.debugDescription)
+        // Icon and words read as one line.
+        XCTAssertTrue(problem.label.contains("No time to leave"), problem.label)
+    }
+
+    /// A step that rests today says so, and the day a change turns an alarm
+    /// off opens that alarm, with its changes, on a tap.
+    func testTheAgendaShowsARestingStepAndAnOffDayOpensTheAlarm() {
+        let app = launch("-demo-alternate", "-demo-exception", tab: "Agenda")
+        let resting = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-resting-'")
+        ).firstMatch
+        scrollTo(resting, in: app, swipes: 20)
+        XCTAssertTrue(resting.exists, app.debugDescription)
+        XCTAssertTrue(resting.label.contains("rests today"), resting.label)
+        let off = any(app, "day-off-Run-\(day(4))")
+        scrollTo(off, in: app, swipes: 25)
+        XCTAssertTrue(off.exists, app.debugDescription)
+        off.tap()
+        let add = app.buttons["add-exception"]
+        reach(add, in: app)
+        XCTAssertTrue(add.exists, app.debugDescription)
     }
 
     func testTheEndOfTheListSaysWhichEventsAreNotLoaded() {

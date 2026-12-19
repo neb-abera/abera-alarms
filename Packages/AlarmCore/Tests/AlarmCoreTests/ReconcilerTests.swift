@@ -157,7 +157,8 @@ import Testing
         return alert
     }
 
-    func note(_ lead: Int, acknowledged: Bool = false, skipped: Bool = false, delayed: Int? = nil) -> EventNotification {
+    func note(_ lead: Int, acknowledged: Bool = false, skipped: Bool = false, delayed: Int? = nil) -> EventNotification
+    {
         let start = now.addingTimeInterval(120 * 60)
         return EventNotification(
             key: EventNotification.key(event: "dentist", lead: lead), leadMinutes: lead,
@@ -200,7 +201,8 @@ import Testing
         var off = alert
         off.leaveBy = false
         #expect(
-            Reconciler.desired(from: Fixtures.state([off]), now: now, acknowledgedHere: []).map(\.key) == ["dentist#15"])
+            Reconciler.desired(from: Fixtures.state([off]), now: now, acknowledgedHere: []).map(\.key) == ["dentist#15"]
+        )
         #expect(
             !Reconciler.desired(from: state, now: now, acknowledgedHere: ["dentist#ready"]).map(\.key)
                 .contains("dentist#ready"))

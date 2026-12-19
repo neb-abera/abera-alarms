@@ -627,7 +627,8 @@ public actor AlarmSync {
             system = try await alarms.scheduledIDs()
         } catch {
             let desired = Reconciler.desired(
-                from: state, now: at, acknowledgedHere: Set(await pending()), calendar: calendar, trips: await currentTrips())
+                from: state, now: at, acknowledgedHere: Set(await pending()), calendar: calendar,
+                trips: await currentTrips())
             return report(error: nil, state: state, refused: desired.map(\.key))
         }
 
@@ -638,7 +639,8 @@ public actor AlarmSync {
         var ringing = (try? await alarms.ringingIDs()) ?? []
         let desired =
             Reconciler.desired(
-                from: state, now: at, acknowledgedHere: answered, calendar: calendar, trips: await currentTrips())
+                from: state, now: at, acknowledgedHere: answered, calendar: calendar, trips: await currentTrips()
+            )
             .filter { !off.contains($0.id) }
             + Reconciler.stillRinging(state, ringing: ringing, ledger: ledger, acknowledgedHere: answered)
 

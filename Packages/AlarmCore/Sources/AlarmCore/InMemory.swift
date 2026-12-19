@@ -512,9 +512,10 @@ public actor FakeAlertsServer: HTTPTransport {
             if let owner = state.alerts.firstIndex(where: { delay.key.hasPrefix($0.key + "#") }) {
                 state.alerts[owner] = state.alerts[owner].noting(delay.key) { _ in }
             }
-            guard let (index, at) = state.alerts.indices.lazy.compactMap({ index in
-                self.state.alerts[index].notifications.firstIndex { $0.key == delay.key }.map { (index, $0) }
-            }).first
+            guard
+                let (index, at) = state.alerts.indices.lazy.compactMap({ index in
+                    self.state.alerts[index].notifications.firstIndex { $0.key == delay.key }.map { (index, $0) }
+                }).first
             else { return respond(request, 404, Data()) }
             let note = state.alerts[index].notifications[at]
             state.alerts[index].notifications[at].delayedTo =
@@ -610,7 +611,9 @@ public actor FakeAlertsServer: HTTPTransport {
                             key: EventNotification.key(event: key, lead: lead), leadMinutes: lead,
                             alertAt: start.addingTimeInterval(-Double(lead) * 60))
                     }
-                    if let earliest = leads.max() { state.alerts[i].alertAt = start.addingTimeInterval(-Double(earliest) * 60) }
+                    if let earliest = leads.max() {
+                        state.alerts[i].alertAt = start.addingTimeInterval(-Double(earliest) * 60)
+                    }
                 } else {
                     for n in state.alerts[i].notifications.indices {
                         let lead = Double(state.alerts[i].notifications[n].leadMinutes ?? 0) * 60

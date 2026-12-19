@@ -209,7 +209,8 @@ struct ExceptionSheet: View {
     /// The last date the change covers, from how long it lasts.
     private var last: CivilDate? {
         switch lasts {
-        case .next: schedule.lastDate(of: .init(count: count, unit: unit), from: first, after: Date(), calendar: .current)
+        case .next:
+            schedule.lastDate(of: .init(count: count, unit: unit), from: first, after: Date(), calendar: .current)
         case .until, .dates: CivilDate(max(from, to), in: .current)
         }
     }
@@ -257,7 +258,8 @@ struct ExceptionSheet: View {
         }
         let normal =
             step == nil ? "at \(RoutineText.time(hour: schedule.hour, minute: schedule.minute))" : "at its normal time"
-        return "\(what) \(exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()), then rings \(normal) again."
+        return
+            "\(what) \(exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()), then rings \(normal) again."
     }
 
     var body: some View {

@@ -726,7 +726,8 @@ struct RoutineEditor: View {
             .sheet(item: $editingException) { editing in
                 ExceptionSheet(
                     editing: editing, schedule: draft.schedule, routineDays: days.sorted(), steps: changeTargets,
-                    others: exceptions, save: { exception in exceptions = RoutineException.saving(exception, in: exceptions) },
+                    others: exceptions,
+                    save: { exception in exceptions = RoutineException.saving(exception, in: exceptions) },
                     delete: { id in exceptions.removeAll { $0.id == id } })
             }
             .onAppear { model.clearRoutineError() }

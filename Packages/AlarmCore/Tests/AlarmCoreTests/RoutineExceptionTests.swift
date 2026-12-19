@@ -340,7 +340,9 @@ import Testing
         let routine = base.wake([change])
         let changed = cycle(routine, 17)
         #expect(changed.steps.map(\.step.id) == [base.beauty.id])
-        #expect(changed.steps.first?.key == RoutineCycle.stepKey(routineID: routine.id, stamp: changed.stamp, stepID: base.beauty.id))
+        #expect(
+            changed.steps.first?.key
+                == RoutineCycle.stepKey(routineID: routine.id, stamp: changed.stamp, stepID: base.beauty.id))
         #expect(cycle(routine, 18).steps.count == 2)
     }
 
@@ -371,10 +373,12 @@ import Testing
         // Weekdays only: three rings from Thursday reach Monday.
         var weekdays = daily
         weekdays.days = [1, 2, 3, 4, 5]
-        #expect(weekdays.lastDate(of: .init(count: 3, unit: .rings), from: first, calendar: calendar)?.iso == "2026-12-21")
+        #expect(
+            weekdays.lastDate(of: .init(count: 3, unit: .rings), from: first, calendar: calendar)?.iso == "2026-12-21")
         // Today's 06:45 has rung by noon: the next ring is tomorrow's.
         #expect(
-            daily.lastDate(of: .init(count: 1, unit: .rings), from: first, after: base.at(17, 12, 0), calendar: calendar)?
+            daily.lastDate(
+                of: .init(count: 1, unit: .rings), from: first, after: base.at(17, 12, 0), calendar: calendar)?
                 .iso == "2026-12-18")
         var change = base.range(17, 21, 5, 30)
         change.span = .init(count: 3, unit: .rings)
@@ -401,10 +405,16 @@ import Testing
         var change = RoutineException(from: "2026-12-19", to: "2026-12-19", hour: 8, minute: 0, days: [6])
         change.untilTime = "06:00"
         routine.exceptions = [change]
-        #expect(routine.schedule.addedRings(routine.exceptions, from: base.at(18, 0, 0), through: base.at(20, 0, 0), calendar: calendar).isEmpty)
+        #expect(
+            routine.schedule.addedRings(
+                routine.exceptions, from: base.at(18, 0, 0), through: base.at(20, 0, 0), calendar: calendar
+            ).isEmpty)
         change.untilTime = "07:00"
         routine.exceptions = [change]
-        #expect(routine.schedule.addedRings(routine.exceptions, from: base.at(18, 0, 0), through: base.at(20, 0, 0), calendar: calendar).count == 1)
+        #expect(
+            routine.schedule.addedRings(
+                routine.exceptions, from: base.at(18, 0, 0), through: base.at(20, 0, 0), calendar: calendar
+            ).count == 1)
     }
 
     @Test func aChangeToAStepTheAlarmLostIsAProblem() {
@@ -418,10 +428,12 @@ import Testing
             span: .init(count: 3, unit: .days))
         let data = try JSONEncoder().encode(change)
         #expect(try JSONDecoder().decode(RoutineException.self, from: data) == change)
-        let old = #"{"id":"E1E10000-0000-4000-8000-000000000001","from":"2026-12-17","to":"2026-12-17","hour":5,"minute":30}"#
+        let old =
+            #"{"id":"E1E10000-0000-4000-8000-000000000001","from":"2026-12-17","to":"2026-12-17","hour":5,"minute":30}"#
         let read = try JSONDecoder().decode(RoutineException.self, from: Data(old.utf8))
         #expect(read.isWhole && !read.off && read.hour == 5)
-        let offStep = #"{"id":"E1E10000-0000-4000-8000-000000000001","from":"2026-12-17","to":"2026-12-17","stepId":"5A1E0000-0000-4000-8000-000000000001"}"#
+        let offStep =
+            #"{"id":"E1E10000-0000-4000-8000-000000000001","from":"2026-12-17","to":"2026-12-17","stepId":"5A1E0000-0000-4000-8000-000000000001"}"#
         #expect(try JSONDecoder().decode(RoutineException.self, from: Data(offStep.utf8)).off)
     }
 }

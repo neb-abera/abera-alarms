@@ -285,7 +285,9 @@ final class AppModel {
         let change = EventEdit(
             key: key, scope: alert.recurring ? .series : .occurrence, title: alert.title, startsAt: alert.startsAt,
             durationMinutes: alert.durationMinutes, location: alert.location, leadMinutes: nil, mode: mode.rawValue)
-        await edit("In person or virtual for \(alert.title)", { state in Self.changing(key, in: state) { $0.mode = mode } }) {
+        await edit(
+            "In person or virtual for \(alert.title)", { state in Self.changing(key, in: state) { $0.mode = mode } }
+        ) {
             client throws(APIError) in try await client.updateEvent(change)
         }
     }

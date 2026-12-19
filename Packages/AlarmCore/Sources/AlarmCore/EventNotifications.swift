@@ -171,7 +171,8 @@ extension PlannedAlert {
             return EventNotification.virtualLeads.map { lead in
                 let key = EventNotification.key(event: key, lead: lead)
                 return notifications.first { $0.key == key }
-                    ?? EventNotification(key: key, leadMinutes: lead, alertAt: start.addingTimeInterval(-Double(lead) * 60))
+                    ?? EventNotification(
+                        key: key, leadMinutes: lead, alertAt: start.addingTimeInterval(-Double(lead) * 60))
             }
         }
         // A stored get-ready or leave notification is not a reminder list.
@@ -198,7 +199,9 @@ extension PlannedAlert {
         guard type != AlertType.none, leaveBy else { return all }
         let leave = leaveAt(trip: trip, settings: settings)
         func stored(_ key: String, _ kind: EventNotification.Kind, _ at: Date) -> EventNotification {
-            var note = notifications.first { $0.key == key } ?? EventNotification(key: key, kind: kind, leadMinutes: nil, alertAt: at)
+            var note =
+                notifications.first { $0.key == key }
+                ?? EventNotification(key: key, kind: kind, leadMinutes: nil, alertAt: at)
             note.kind = kind
             note.alertAt = at
             return note

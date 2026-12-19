@@ -267,7 +267,8 @@ public enum Reconciler {
                 rings.append((alert, note.key, note.ringsAt, note.kind))
             }
         }
-        return rings
+        return
+            rings
             .filter { $0.at > now && !mutedAt($0.at, until: state.mutedUntil) }
             .sorted { ($0.at, $0.key) < ($1.at, $1.key) }
             .compactMap { ring in

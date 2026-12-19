@@ -200,7 +200,9 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
     public var lastsText: String {
         guard let start, let end else { return rangeText }
         if let span { return "For \(span.text), through \(Self.dayText(end))" }
-        if let untilTime { return "Until \(Self.dayText(end)) \(untilTime)" + (start == end ? "" : ", from \(Self.dayText(start))") }
+        if let untilTime {
+            return "Until \(Self.dayText(end)) \(untilTime)" + (start == end ? "" : ", from \(Self.dayText(start))")
+        }
         return rangeText
     }
 
@@ -321,7 +323,9 @@ extension RoutineSchedule {
         let zone = calendar.timeZone
         let first = CivilDate(from, in: zone)
         let last = CivilDate(through, in: zone)
-        return exceptions.flatMap { $0.addedDates(from: first, through: last, hour: hour, minute: minute) }.compactMap { instant(of: $0, in: zone) }
+        return exceptions.flatMap { $0.addedDates(from: first, through: last, hour: hour, minute: minute) }.compactMap {
+            instant(of: $0, in: zone)
+        }
     }
 
     /// When the ring the schedule plans at `planned` sounds once the ranges
@@ -393,7 +397,10 @@ extension Routine {
         let clock = String(stamp.dropFirst(11)).split(separator: ":").compactMap { Int($0) }
         let (hour, minute) = (clock.first ?? self.hour, clock.dropFirst().first ?? self.minute)
         return steps.compactMap { step in
-            guard let change = changes.first(where: { $0.stepID == step.id && $0.applies(day, hour: hour, minute: minute) })
+            guard
+                let change = changes.first(where: {
+                    $0.stepID == step.id && $0.applies(day, hour: hour, minute: minute)
+                })
             else { return step }
             if change.off { return nil }
             var moved = step
