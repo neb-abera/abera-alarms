@@ -293,8 +293,13 @@ extension RingControlRow {
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .wholeWords(whole)
-            if let minutes = cycle.delay(in: routine) {
-                Text("Delayed \(RoutineDelay.words(minutes))")
+            // A delayed ring names the time it was planned for, and whether
+            // that time rang. On 2026-12-19 "Delayed 30 min" alone left Neb
+            // thinking one alarm had rung twice for no reason.
+            if let words = cycle.delayText(
+                in: routine, state: model.state ?? AlertsState(), now: Date(), calendar: .current)
+            {
+                Text(words)
                     .font(.caption)
                     .foregroundStyle(.blue)
                     .wholeWords(whole)
@@ -451,6 +456,8 @@ struct StepRows: View {
     let open: (RoutineCycle, RoutineCycle.StepRing) -> Void
     /// Opens the editor that sets the step's own time and repeat as an alarm.
     var separate: (RoutineStep) -> Void = { _ in }
+    /// The step whose name is a text field on its row, if any.
+    @State private var renaming: UUID?
 
     /// Each step is its own row, so each swipes on its own. Only the time
     /// line under a step ticks. The rows are in the alarm's own order,
@@ -541,8 +548,12 @@ struct StepRows: View {
             .accessibilityIdentifier("check-\(ring.step.label)-\(cycle.stamp)")
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ring.step.label)
-                        .strikethrough(done != nil)
+                    StepNameText(
+                        label: ring.step.label, struck: done != nil,
+                        renaming: renamingBinding(ring.step), id: "\(ring.step.label)-\(cycle.stamp)"
+                    ) { name in
+                        Task { await model.renameStep(ring.step, in: routine, to: name) }
+                    }
                     TimelineView(Ticking.schedule(ticking)) { context in
                         let status = StepText.status(ring, done: done, now: context.date)
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -553,12 +564,17 @@ struct StepRows: View {
                         }
                     }
                 }
-                .accessibilityElement(children: .combine)
+                // The field stays its own element while it is open, so
+                // VoiceOver and a UI test reach it.
+                .accessibilityElement(children: renaming == ring.step.id ? .contain : .combine)
                 .accessibilityIdentifier("step-\(ring.step.label)-\(cycle.stamp)")
                 Spacer()
             }
             .contentShape(Rectangle())
-            .onTapGesture { open(cycle, ring) }
+            .onTapGesture { if renaming != ring.step.id { open(cycle, ring) } }
+            RenameStepButton(label: ring.step.label, id: "\(ring.step.label)-\(cycle.stamp)") {
+                renaming = ring.step.id
+            }
             // In view on the row: Neb could not find the swipe or the long
             // press that separate and delete a step (2026-12-02).
             Menu {
@@ -589,6 +605,10 @@ struct StepRows: View {
         }
         // No long-press menu: holding a step lifts it to drag. The button
         // at the end of the row holds every item that menu held.
+    }
+
+    private func renamingBinding(_ step: RoutineStep) -> Binding<Bool> {
+        Binding(get: { renaming == step.id }, set: { renaming = $0 ? step.id : nil })
     }
 
     /// Move Up and Move Down, offered only where the step can go. Neb
@@ -1355,5 +1375,61 @@ private struct StepButtonLabel: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text)
+    }
+}
+
+/// A step's name on its row, or the field that renames it in place. Neb
+/// asked on 2026-12-19: a tap on a step opened its check-off sheet, which
+/// has no name field, and he wanted to rename without opening the step.
+/// Return or a tap away saves. A blank name keeps the old one.
+struct StepNameText: View {
+    let label: String
+    let struck: Bool
+    @Binding var renaming: Bool
+    /// "<label>-<stamp>", as the row's other controls name it.
+    let id: String
+    let save: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if renaming {
+            TextField("Step name", text: $text)
+                .submitLabel(.done)
+                .focused($focused)
+                .onAppear {
+                    text = label
+                    focused = true
+                }
+                .onSubmit(finish)
+                .onChange(of: focused) { _, now in if !now { finish() } }
+                .accessibilityLabel("Name of \(label)")
+                .accessibilityIdentifier("rename-field-\(id)")
+        } else {
+            Text(label).strikethrough(struck)
+        }
+    }
+
+    private func finish() {
+        guard renaming else { return }
+        renaming = false
+        save(text)
+    }
+}
+
+/// The pencil on a step's row: one tap makes the name a field.
+struct RenameStepButton: View {
+    let label: String
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "pencil")
+                .font(.title3)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Rename \(label)")
+        .accessibilityIdentifier("rename-step-\(id)")
     }
 }

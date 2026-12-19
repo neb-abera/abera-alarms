@@ -545,6 +545,16 @@ final class AppModel {
         await saveRoutine(id: parent.id, draft)
     }
 
+    /// Renames a step in place on its row (Neb, 2026-12-19). A blank or
+    /// unchanged name sends nothing.
+    func renameStep(_ step: RoutineStep, in parent: Routine, to name: String) async {
+        let parent = routines.first { $0.id == parent.id } ?? parent
+        guard let steps = StepRename.renamed(parent.steps, id: step.id, to: name) else { return }
+        var draft = parent.draft
+        draft.steps = steps
+        await saveRoutine(id: parent.id, draft)
+    }
+
     /// Deletes one step. The step after it keeps its time.
     func deleteStep(_ step: RoutineStep, from parent: Routine) async {
         var draft = parent.draft
