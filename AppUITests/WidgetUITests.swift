@@ -87,6 +87,17 @@ final class WidgetUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
         XCTAssertTrue(title.exists && title.isHittable, "no \(name) widget:\n\(springboard.debugDescription)")
+        #if arch(x86_64)
+        // On an Intel Mac the iOS 26.5 simulator's SpringBoard crashes in
+        // -[SBHRippleSimulation clear] when Add Widget places a widget: it
+        // builds the ripple on an empty grid. A drop skips the ripple
+        // under Reduce Motion, which scripts/test-app.sh turns on there, so
+        // the widget is dragged from the gallery onto the Home Screen.
+        let top = title.frame.maxY / springboard.frame.height
+        let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: (top + 0.88) / 2))
+        let to = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06))
+        from.press(forDuration: 2.0, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 2.0)
+        #else
         // The gallery's Add Widget runs in another process, which the query
         // often cannot read (kAXErrorServerNotFound in CI on 2026-11-15).
         // The run's recording shows it centered, 90% down the screen.
@@ -96,6 +107,7 @@ final class WidgetUITests: XCTestCase {
         } else {
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.904)).tap()
         }
+        #endif
         let done = springboard.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 5) { done.tap() }
     }
