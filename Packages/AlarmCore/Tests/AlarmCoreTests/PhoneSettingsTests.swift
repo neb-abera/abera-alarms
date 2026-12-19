@@ -84,4 +84,10 @@ import Testing
         #expect(AlarmSound.file("klaxon") == "siren.caf")
         #expect(AlarmSound.file("chime") == "chime.caf")
     }
+
+    @Test func aPhoneAlwaysPlaysTheFileAndOnlyTheIOS26SimulatorDoesNot() {
+        for major in 26...28 { #expect(AlarmSound.playsFile(simulator: false, iosMajor: major)) }
+        #expect(!AlarmSound.playsFile(simulator: true, iosMajor: 26))
+        #expect(AlarmSound.playsFile(simulator: true, iosMajor: 27))
+    }
 }
