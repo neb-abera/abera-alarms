@@ -164,18 +164,9 @@ final class RestModel {
     private func ring() async {
         try? AlarmManager.shared.cancel(id: Self.alarmID)
         guard let endsAt = rest.endsAt, endsAt > Date() else { return }
-        let alert = AlarmPresentation.Alert(title: "Rest over", secondaryButton: nil, secondaryButtonBehavior: nil)
-        let attributes = AlarmAttributes<AlarmInfo>(
-            presentation: AlarmPresentation(alert: alert, countdown: nil, paused: nil),
-            metadata: AlarmInfo(key: "rest"),
-            tintColor: .indigo)
-        let configuration = AlarmManager.AlarmConfiguration<AlarmInfo>(
-            countdownDuration: nil,
-            schedule: .fixed(endsAt),
-            attributes: attributes,
-            stopIntent: nil,
-            secondaryIntent: nil,
-            sound: AlarmKitScheduler.sound(PhoneSettings.defaultSound))
-        _ = try? await AlarmManager.shared.schedule(id: Self.alarmID, configuration: configuration)
+        // His chosen sound, as every alarm plays. Until 2026-12-19 the rest
+        // played the default whatever he chose.
+        let sound = await Dependencies.shared.sync.lastState()?.phone.sound ?? PhoneSettings.defaultSound
+        try? await Ringer.schedule(.rest(id: Self.alarmID, endsAt: endsAt, sound: sound))
     }
 }
