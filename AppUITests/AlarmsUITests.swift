@@ -97,6 +97,26 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(dinner, labelContaining: "Set on this phone"))
     }
 
+    /// A new rule cannot be saved blank. In build 335 a new rule looked at
+    /// the organizer, where blank matches every event that has one, and
+    /// rang until stopped, so one Save made every such event ring
+    /// (2026-12-15).
+    func testABlankNewRuleCannotBeSaved() {
+        let app = launch()
+        XCTAssertTrue(row(app, "standup").waitForExistence(timeout: 10))
+        app.buttons["menu"].tap()
+        app.buttons["Rules"].tap()
+        let add = app.buttons["add-rule"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.buttons["rule-1-field"].firstMatch.label.contains("Title contains"), app.debugDescription)
+        XCTAssertFalse(app.buttons["save-rules"].isEnabled, "a blank rule could be saved")
+        let text = app.textFields["rule-1-text"]
+        text.tap()
+        text.typeText("Flight")
+        XCTAssertTrue(app.buttons["save-rules"].isEnabled)
+    }
+
     func testARuleMakesAnEventAnAlarmOnThePhone() {
         let app = launch()
         XCTAssertTrue(row(app, "standup").waitForExistence(timeout: 10))
@@ -428,6 +448,30 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(
             app.buttons["event-lead-unit"].firstMatch.label.contains("hours"),
             app.buttons["event-lead-unit"].firstMatch.label)
+    }
+
+    /// The Rings picker and the unit menus open in Edit Event as they do
+    /// in New event. In build 335 neither opened on an alarm the phone
+    /// held, whose row redraws its countdown every second (2026-12-15).
+    func testTheEditorsMenusOpenOnAHeldAlarm() {
+        let app = launch()
+        let standup = row(app, "standup")
+        XCTAssertTrue(standup.waitForExistence(timeout: 10))
+        XCTAssertTrue(poll(10) { standup.label.contains("Set on this phone") }, standup.label)
+        standup.tap()
+        let rings = app.buttons["event-type"].firstMatch
+        XCTAssertTrue(rings.waitForExistence(timeout: 5), app.debugDescription)
+        // Past a second, so the row has redrawn at least once.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        rings.tap()
+        let once = app.buttons["Once"].firstMatch
+        XCTAssertTrue(once.waitForExistence(timeout: 5), "the Rings picker did not open\n\(app.debugDescription)")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertTrue(once.exists, "the Rings picker closed by itself")
+        once.tap()
+        XCTAssertTrue(waitFor(rings, labelContaining: "Once"), rings.label)
+        choose("hours", from: "event-lead-unit", in: app)
+        XCTAssertTrue(waitFor(app.buttons["event-lead-unit"].firstMatch, labelContaining: "hours"))
     }
 
     func testTurningAnEventsAlertOffInTheEditor() {
@@ -1071,6 +1115,48 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(waitForChange(home, from: first), "the clock did not tick: \(first)")
     }
 
+    /// The confirm button of a delete dialog sits at the button that opened
+    /// it. Hung on the whole form, iOS 26 floated the countdown's dialog
+    /// 421 pt and the event's 470 pt above their buttons, over the date
+    /// (pass of 2026-12-18).
+    private func assertDialogAtItsButton(
+        _ app: XCUIApplication, confirm label: String, trigger: XCUIElement, line: UInt = #line
+    ) {
+        let confirm = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+            .first { $0.frame != trigger.frame && $0.isHittable }
+        guard let confirm else { return XCTFail(app.debugDescription, line: line) }
+        let gap = abs(confirm.frame.midY - trigger.frame.midY)
+        XCTAssertLessThan(gap, 200, "the dialog opened \(Int(gap)) pt from its button", line: line)
+    }
+
+    func testTheCountdownEditorAsksBeforeDeletingAtItsButton() {
+        let app = launch(tab: "Countdowns")
+        let home = countdown(app, "Home")
+        XCTAssertTrue(home.waitForExistence(timeout: 10), app.debugDescription)
+        home.tap()
+        let delete = app.buttons["delete-countdown"]
+        reach(delete, in: app)
+        delete.tap()
+        XCTAssertTrue(app.staticTexts["Delete Home?"].waitForExistence(timeout: 5), app.debugDescription)
+        assertDialogAtItsButton(app, confirm: "Delete Countdown", trigger: delete)
+        app.buttons.matching(NSPredicate(format: "label == 'Delete Countdown'")).allElementsBoundByIndex
+            .first { $0.frame != delete.frame && $0.isHittable }?.tap()
+        XCTAssertTrue(waitForGone(home), "Home is still listed")
+    }
+
+    func testTheEventEditorAsksBeforeDeletingAtItsButton() {
+        let app = launch()
+        let standup = row(app, "standup")
+        XCTAssertTrue(standup.waitForExistence(timeout: 10))
+        standup.tap()
+        let delete = app.buttons["delete-event"]
+        reach(delete, in: app)
+        delete.tap()
+        let title = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Delete '")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        assertDialogAtItsButton(app, confirm: "Delete Event", trigger: delete)
+    }
+
     func testEditingACountdownKeepsItsZone() {
         let app = launch(tab: "Countdowns")
         let home = countdown(app, "Home")
@@ -1176,19 +1262,24 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(countdown(app, "Arrived").exists)
     }
 
-    /// The editor closes on Save. With no connection the countdown comes
-    /// back off the list, and one line says why.
-    func testACountdownChangeOfflineSaysItNeedsAConnection() {
+    /// With no connection the editor closes on Save, then opens again with
+    /// what was typed and why. Build 335 closed it, refused the save, and
+    /// the countdown was gone (2026-12-15).
+    func testARefusedCountdownOpensAgainWithWhatWasTyped() {
         let app = launch("-demo-offline", tab: "Countdowns")
         app.buttons["add-countdown"].tap()
         let save = app.buttons["save-countdown"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
+        let label = app.textFields["countdown-label"]
+        label.tap()
+        label.typeText("Dentist")
         save.tap()
-        XCTAssertTrue(waitForGone(save))
-        let error = app.descendants(matching: .any)["countdown-error"].firstMatch
+        let error = app.descendants(matching: .any)["countdown-sheet-error"].firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(error.label.contains("Countdown was not saved. No connection"), error.label)
-        XCTAssertTrue(poll(5) { !countdown(app, "Countdown").exists }, app.debugDescription)
+        XCTAssertTrue(error.label.contains("Dentist was not saved. No connection"), error.label)
+        XCTAssertTrue(save.exists, "the editor did not open again")
+        XCTAssertEqual(app.textFields["countdown-label"].value as? String, "Dentist")
+        XCTAssertFalse(countdown(app, "Dentist").exists)
     }
 
     /// A countdown added or deleted shows on the tap while abera.tech holds it.
@@ -1255,6 +1346,18 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertEqual(workoutClock(app).label, "0:00")
         XCTAssertTrue(waitForGone(done))
         XCTAssertTrue(waitFor(app.buttons["workout-start"], labelContaining: "Start"))
+    }
+
+    /// The app builds no audio engine at launch. Built in WorkoutVoice.init,
+    /// it opened the audio hardware at launch, and a late answer from the
+    /// audio server aborted the app (two crashes on 2026-12-15).
+    func testTheAppBuildsNoAudioEngineAtLaunch() {
+        let app = launch(tab: "Timer")
+        let probe = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'audio-engines-'")
+        ).firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(probe.identifier, "audio-engines-0")
     }
 
     func testResetEverythingSaysTheTimeEveryThirtySecondsAgain() {
@@ -1329,7 +1432,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
         // The alert is an hour after launch.
-        XCTAssertTrue(waitFor(standup, labelContaining: "Rings in 0 days 0"), standup.label)
+        XCTAssertTrue(waitFor(standup, labelContaining: "Rings in 00:"), standup.label)
         let first = standup.label
         XCTAssertTrue(waitForChange(standup, from: first), "the clock did not tick: \(first)")
         let brief = row(app, "brief")

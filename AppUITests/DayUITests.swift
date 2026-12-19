@@ -44,7 +44,21 @@ final class DayUITests: AlarmsUITestCase {
             for _ in 0..<8 where !chip.exists { list.swipeDown() }
         }
         XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        // The strip scrolls sideways, and a chip past its edge takes no tap.
+        // On CI in UTC on 2026-12-19 Wed 23 sat at x 370 to 447 in a strip
+        // ending at 370, and its tap left Sun 20 showing.
+        let strip = app.scrollViews.containing(.button, identifier: "day-chip-\(isoDay)").firstMatch
+        for _ in 0..<6 {
+            let inside = strip.frame.insetBy(dx: 4, dy: 0)
+            if chip.frame.minX >= inside.minX && chip.frame.maxX <= inside.maxX { break }
+            if chip.frame.maxX > inside.maxX {
+                strip.swipeLeft(velocity: .slow)
+            } else {
+                strip.swipeRight(velocity: .slow)
+            }
+        }
         chip.tap()
+        XCTAssertTrue(poll(5) { chip.isSelected }, app.debugDescription)
     }
 
     /// Scrolls the day's list until the element can be tapped.
@@ -235,6 +249,46 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(app.buttons["day-event-type-lunch"], labelContaining: "Off"))
         open("Calendar", in: app)
         XCTAssertTrue(waitFor(app.buttons["type-lunch"], labelContaining: "Off"))
+    }
+
+    /// Maps has no origin: the event's row says it has no time to leave.
+    func testWithLocationOffTheEventSaysItHasNoTimeToLeave() {
+        executionTimeAllowance = 300
+        let launched = Date()
+        let app = launch("-demo-day", "-demo-location-denied", tab: "Day")
+        demoDay(app, launched: launched)
+        let home = app.buttons["set-home-address"]
+        scrollTo(home, in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10), app.debugDescription)
+        let problem = any(app, "travel-problem")
+        XCTAssertTrue(problem.waitForExistence(timeout: 10), app.debugDescription)
+        // Icon and words read as one line.
+        XCTAssertTrue(problem.label.contains("No time to leave"), problem.label)
+    }
+
+    /// A step that rests today says so on the Day tab, and an alarm a
+    /// change turns off opens that change from its Change button.
+    func testTheDayShowsARestingStepAndOpensTheChangeThatTurnedAnAlarmOff() {
+        executionTimeAllowance = 300
+        let app = launch("-demo-alternate", "-demo-exception", tab: "Day")
+        let resting = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-resting-'")
+        ).firstMatch
+        var seen = resting.waitForExistence(timeout: 5)
+        if !seen {
+            show(day(1), in: app)
+            seen = resting.waitForExistence(timeout: 5)
+        }
+        if !seen { scrollTo(resting, in: app) }
+        XCTAssertTrue(resting.exists, app.debugDescription)
+        XCTAssertTrue(resting.label.contains("rests today"), resting.label)
+
+        show(day(4), in: app)
+        XCTAssertTrue(any(app, "day-off-Run-\(day(4))").waitForExistence(timeout: 5), app.debugDescription)
+        let change = app.buttons["day-off-change-Run"]
+        scrollTo(change, in: app)
+        change.tap()
+        XCTAssertTrue(any(app, "exception-preview").waitForExistence(timeout: 5), app.debugDescription)
     }
 
     func testWithLocationOffTheDayAsksForAHomeAddressAndThenUsesIt() {

@@ -22,6 +22,7 @@ struct DayView: View {
         case delay(RoutinesView.Delaying)
         case step(RoutinesView.StepOpened)
         case travel
+        case event(PlannedAlert)
 
         var id: String {
             switch self {
@@ -30,6 +31,7 @@ struct DayView: View {
             case .delay(let delaying): "delay-" + delaying.id
             case .step(let opened): "step-" + opened.id
             case .travel: "travel"
+            case .event(let alert): "event-" + alert.key
             }
         }
     }
@@ -133,6 +135,8 @@ struct DayView: View {
                     CompletionSheet(model: model, routine: opened.routine, cycle: opened.cycle, ring: opened.ring)
                 case .travel:
                     TravelSettingsView(model: model)
+                case .event(let alert):
+                    EventEditor(model: model, alert: alert)
                 }
             }
             // A new day at midnight moves the strip with it.
@@ -192,7 +196,7 @@ struct DayView: View {
                 if allDay {
                     Text("All day").font(.caption).foregroundStyle(.secondary)
                 }
-                EventRow(model: model, alert: event, ticking: onScreen, idPrefix: "day-event")
+                EventRow(model: model, alert: event, ticking: onScreen, idPrefix: "day-event") { sheet = .event($0) }
                 ForEach(item.conflicts, id: \.self) { conflict in
                     if case .ringsInside(let count) = conflict {
                         Label(
@@ -498,6 +502,7 @@ struct TravelProblemRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("No time to leave for \(event.title)", systemImage: "location.slash")
                 .font(.headline)
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("travel-problem")
             Text(problem.text).font(.subheadline).foregroundStyle(.secondary)
             HStack {

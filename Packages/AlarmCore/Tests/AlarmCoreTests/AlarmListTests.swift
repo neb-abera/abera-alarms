@@ -120,4 +120,13 @@ import Testing
         #expect(RingDay.word(at(21, 31, day: 24), now: now, calendar: calendar) == "Tue 24 Nov")
         #expect(RingDay.time(at(7, 5, day: 23), now: now, calendar: calendar) == "tomorrow, Mon 23 Nov at 07:05")
     }
+
+    /// One way to write a date across the app, with the year only when it
+    /// is not this one.
+    @Test func aDateIsWrittenOneWay() {
+        let now = at(21, 36, day: 22)
+        #expect(RingDay.date(at(9, 0, day: 19), now: now, calendar: calendar) == "Thu 19 Nov")
+        let next = calendar.date(byAdding: .year, value: 1, to: at(9, 0, day: 19))!
+        #expect(RingDay.date(next, now: now, calendar: calendar) == "Fri 19 Nov 2027")
+    }
 }

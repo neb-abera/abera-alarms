@@ -66,7 +66,9 @@ struct RoutinesView: View {
                             .disabled(selected.isEmpty)
                             .accessibilityIdentifier("delete-selected-routines")
                             Spacer()
-                            Button("Delete All", role: .destructive) {
+                            // Plain until its dialog, which is red. It looked
+                            // armed in red with nothing selected (2026-12-15).
+                            Button("Delete All") {
                                 confirmingDelete = Set(model.routines.map(\.id))
                             }
                             .buttonStyle(.borderless)
@@ -202,6 +204,14 @@ struct RoutinesView: View {
                 }
             }
             .navigationTitle("Alarms")
+            // A hard edge under the floating buttons, so the top alarm's
+            // lines do not show through them (2026-12-15).
+            .scrollEdgeEffectStyle(.hard, for: .top)
+            .safeAreaInset(edge: .bottom) {
+                if let deleted = model.deleted {
+                    UndoDeleteBar(model: model, deleted: deleted)
+                }
+            }
             .refreshable { await model.sync() }
             .toolbar {
                 // Scrolled, the title squeezed between the buttons read "Al..."
@@ -805,7 +815,8 @@ struct EveryRow<Trailing: View>: View {
         TextField("Every", text: $text, prompt: Text("1"))
             .keyboardType(.numberPad)
             .multilineTextAlignment(.trailing)
-            .textFieldStyle(.roundedBorder)
+            // Plain, as every other number field in the editor. The bordered
+            // box drew solid black in dark mode with a dim number (2026-12-15).
             .frame(width: fieldWidth)
             .accessibilityIdentifier("\(id)-amount")
             .onChange(of: text) { _, typed in
@@ -823,6 +834,13 @@ struct DayButtons: View {
     var idPrefix = "day"
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
     private static let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    /// The circle grows with the text up to 44 pt, the most seven circles
+    /// can take in a row on an iPhone. The letter stops growing at
+    /// Accessibility M, where it still fits the circle. At Accessibility
+    /// XXXL the letters ran past 36 pt circles (2026-12-15). VoiceOver
+    /// reads each day's full name.
+    @ScaledMetric(relativeTo: .headline) private var scaledSide: CGFloat = 36
+    private var side: CGFloat { min(scaledSide, 44) }
 
     var body: some View {
         HStack {
@@ -833,7 +851,8 @@ struct DayButtons: View {
                 } label: {
                     Text(Self.letters[day - 1])
                         .font(.headline)
-                        .frame(width: 36, height: 36)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .frame(width: side, height: side)
                         .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: Circle())
                         .foregroundStyle(on ? Color.white : Color.primary)
                 }
@@ -843,6 +862,39 @@ struct DayButtons: View {
                 .accessibilityIdentifier("\(idPrefix)-\(day)")
                 if day < 7 { Spacer(minLength: 0) }
             }
+        }
+    }
+}
+
+/// "Deleted Wake" and Undo, above the tab bar for 10 seconds after a
+/// delete. Undo makes the alarm again with its steps.
+struct UndoDeleteBar: View {
+    @Bindable var model: AppModel
+    let deleted: AppModel.Deleted
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(deleted.text)
+                .foregroundStyle(.white)
+                .accessibilityIdentifier("deleted-text")
+            Spacer(minLength: 0)
+            Button {
+                Task { await model.undoDelete() }
+            } label: {
+                Text("Undo").fontWeight(.semibold).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(.borderless)
+            .tint(.yellow)
+            .accessibilityIdentifier("undo-delete")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.black.opacity(0.85), in: Capsule())
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+        .task(id: deleted.at) {
+            try? await Task.sleep(for: .seconds(AppModel.undoSeconds))
+            model.forgetDeleted(deleted)
         }
     }
 }

@@ -23,7 +23,13 @@ struct RulesView: View {
                     }
                     .onDelete { rules.remove(atOffsets: $0) }
                     .onMove { rules.move(fromOffsets: $0, toOffset: $1) }
-                    Button("Add Rule") { rules.append(TypeRule()) }
+                    // A new rule looks at the title, which needs a word, so a
+                    // blank new rule cannot be saved. It looked at the
+                    // organizer, where blank matches every event that has
+                    // one, and rang until stopped: one Save made every such
+                    // event an alarm (build 335, 2026-12-15). Blank for any
+                    // organizer stays one menu pick away.
+                    Button("Add Rule") { rules.append(TypeRule(field: TypeRule.title)) }
                         .disabled(rules.count >= TypeRule.maxRules)
                         .accessibilityIdentifier("add-rule")
                 } footer: {

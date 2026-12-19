@@ -41,7 +41,7 @@ public actor MemoryAlarms: AlarmScheduling {
     var ringingUnreadable = false
     var systemUnreadable = false
 
-    public init() {}
+    public init(refusing: Set<String> = []) { self.refusing = refusing }
 
     public func scheduledIDs() throws -> Set<UUID> {
         if systemUnreadable { throw AlarmSystemError() }
@@ -146,6 +146,14 @@ public actor FakeAlertsServer: HTTPTransport {
     public var calendarWriteFailure: String?
     /// A 409 detail for new events, as when no calendar has edit access.
     public var createRefusal: String?
+    /// A 409 detail for every change to an alarm, a step check-off or a
+    /// countdown, as when abera.tech refuses one. Nil accepts them.
+    public var changeRefusal: String?
+    /// The history read fails with a 500, as when abera.tech is down.
+    public var historyFailure = false
+    /// Changes to an alarm, a check-off or a countdown find no connection,
+    /// while reads still answer. The change waits on the phone.
+    public var changesOffline = false
     /// The server's clock, for the bounds an edit is checked against.
     private let now: @Sendable () -> Date
 
@@ -184,6 +192,9 @@ public actor FakeAlertsServer: HTTPTransport {
     public func revoke() { token = "" }
     public func failCalendarWrites(_ reason: String?) { calendarWriteFailure = reason }
     public func refuseNewEvents(_ reason: String?) { createRefusal = reason }
+    public func refuseChanges(_ reason: String?) { changeRefusal = reason }
+    public func failHistory() { historyFailure = true }
+    public func takeChangesOffline() { changesOffline = true }
 
     /// A routine body checked as abera.tech checks it. A field of the
     /// repeat that a PUT leaves out keeps the value `stored` holds, so an
@@ -297,7 +308,7 @@ public actor FakeAlertsServer: HTTPTransport {
                 state.routineRings[index].acknowledged = false
             }
         }
-        return respond(request, 200, (try? ServerDates.encoder().encode(state)) ?? Data())
+        return respond(request, 200, stateBody())
     }
 
     /// PUT or DELETE `routines/{id}/cycles/{cycle}/outcome`.
@@ -318,7 +329,7 @@ public actor FakeAlertsServer: HTTPTransport {
                 RoutineOutcome(
                     routineId: routineId, cycle: cycle, status: status, at: body.at ?? now(), note: body.note))
         }
-        return respond(request, 200, (try? ServerDates.encoder().encode(state)) ?? Data())
+        return respond(request, 200, stateBody())
     }
 
     /// PUT or DELETE `routines/{id}/steps/{stepId}/cycles/{cycle}/completion`.
@@ -357,8 +368,13 @@ public actor FakeAlertsServer: HTTPTransport {
             if let existing { completions[existing] = stored } else { completions.append(stored) }
         }
         publishCompletions()
-        return respond(request, 200, (try? ServerDates.encoder().encode(state)) ?? Data())
+        return respond(request, 200, stateBody())
     }
+
+    /// When each routine made through this server was made. abera.tech
+    /// keeps CreatedAt and lists no history before it. A routine the test
+    /// or the demo set up has none and lists two weeks.
+    private var createdAt: [UUID: Date] = [:]
 
     /// Two weeks of cycles of the routines with steps, newest first.
     func history() -> RoutineHistory {
@@ -369,7 +385,7 @@ public actor FakeAlertsServer: HTTPTransport {
             uniquingKeysWith: { first, _ in first })
         var cycles: [RoutineHistory.Cycle] = []
         for routine in state.routines where !routine.steps.isEmpty {
-            var ring = routine.schedule.nextFire(after: from, calendar: calendar)
+            var ring = routine.schedule.nextFire(after: max(from, createdAt[routine.id] ?? from), calendar: calendar)
             while let time = ring, time <= at {
                 guard let cycle = RoutineCycle.ringing(routine, at: time, calendar: calendar) else {
                     // A day an exception turns off has no cycle.
@@ -443,6 +459,19 @@ public actor FakeAlertsServer: HTTPTransport {
 
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)", !token.isEmpty else {
             return respond(request, 401, Data())
+        }
+
+        if historyFailure, method == "GET", path == "/api/alerts/history" {
+            return respond(request, 500, Data())
+        }
+        let changesData =
+            method != "GET"
+            && ["/api/alerts/routines", "/api/alerts/completions", "/api/alerts/countdowns"].contains(where: {
+                path.hasPrefix($0)
+            })
+        if changesData, changesOffline { throw URLError(.notConnectedToInternet) }
+        if changesData, let refusal = changeRefusal {
+            return respond(request, 409, Data(#"{"detail":"\#(refusal)"}"#.utf8))
         }
 
         let body = request.httpBody.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
@@ -577,14 +606,16 @@ public actor FakeAlertsServer: HTTPTransport {
             guard state.routines.count < RoutineDraft.maxRoutines else {
                 return respond(request, 409, Data(#"{"detail":"At most 50 routine alarms."}"#.utf8))
             }
+            let id = UUID()
+            createdAt[id] = now()
             state.routines.append(
                 Routine(
-                    id: UUID(), label: draft.sentLabel, hour: draft.hour, minute: draft.minute, days: draft.days,
+                    id: id, label: draft.sentLabel, hour: draft.hour, minute: draft.minute, days: draft.days,
                     enabled: draft.enabled, snoozeMinutes: draft.snoozeMinutes, steps: draft.steps.map(\.sent),
                     updatedAt: now(), repeatMode: draft.repeatMode, every: draft.every, unit: draft.unit,
                     startsOn: draft.startsOn, exceptions: draft.exceptions ?? []))
             sortRoutines()
-            return respond(request, 201, (try? ServerDates.encoder().encode(state)) ?? Data())
+            return respond(request, 201, stateBody())
         case ("PUT", _) where path.hasPrefix("/api/alerts/routines/"):
             guard let index = routineIndex(path) else { return respond(request, 404, Data()) }
             guard let draft = routineDraft(request, stored: state.routines[index]) else {
@@ -623,7 +654,7 @@ public actor FakeAlertsServer: HTTPTransport {
                     updatedAt: Date(), alarm: draft.alarm, onCalendar: true, repeats: draft.repeats,
                     repeatEvery: draft.repeatEvery))
             sortCountdowns()
-            return respond(request, 201, (try? ServerDates.encoder().encode(state)) ?? Data())
+            return respond(request, 201, stateBody())
         case ("PUT", _) where path.hasPrefix("/api/alerts/countdowns/"):
             guard let index = countdownIndex(path) else { return respond(request, 404, Data()) }
             let (draft, problem) = countdownDraft(request)
@@ -683,11 +714,34 @@ public actor FakeAlertsServer: HTTPTransport {
                     endsAt: event.startsAt.addingTimeInterval(Double(event.durationMinutes) * 60)))
             state.alerts.sort { $0.alertAt < $1.alertAt }
             state.calendarWrite = calendarWriteFailure
-            return respond(request, 201, (try? ServerDates.encoder().encode(state)) ?? Data())
+            return respond(request, 201, stateBody())
         default:
             return respond(request, 404, Data())
         }
-        return respond(request, 200, (try? ServerDates.encoder().encode(state)) ?? Data())
+        return respond(request, 200, stateBody())
+    }
+
+    /// The Pushover sound abera.tech keeps beside the phone's. The real
+    /// server sends it as `settings.sound`, next to `settings.phoneSound`.
+    public private(set) var pushoverSound = "pushover"
+    public func setPushoverSound(_ sound: String) { pushoverSound = sound }
+
+    /// The state as abera.tech sends it: the phone's sound and snooze and
+    /// the stop window inside `settings`, beside the Pushover sound. The
+    /// server never sends the phone's own `phone` copy (AlertsEndpoints.cs,
+    /// SettingsView).
+    private func stateBody() -> Data {
+        guard let data = try? ServerDates.encoder().encode(state),
+            var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return Data() }
+        object["phone"] = nil
+        object["stopAfterMinutes"] = nil
+        object["settings"] = [
+            "sound": pushoverSound, "stopAfterMinutes": state.stopAfterMinutes, "phoneSound": state.phone.sound,
+            "phoneSnoozeMinutes": state.phone.snoozeMinutes, "leaveBufferMinutes": state.phone.leaveBufferMinutes,
+            "travelMode": state.phone.travelMode, "homeAddress": state.phone.homeAddress ?? NSNull(),
+        ]
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
     }
 
     private func respond(_ request: URLRequest, _ status: Int, _ data: Data) -> (Data, HTTPURLResponse) {

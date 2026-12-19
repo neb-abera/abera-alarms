@@ -205,7 +205,7 @@ import Testing
         let routine = wake([range(16, 16, 5, 30)])
         let state = AlertsState(configured: true, routines: [routine])
         #expect(Reconciler.nextRing(of: routine, in: state, now: at(15, 12, 0), calendar: calendar) == at(16, 5, 30))
-        #expect(RingClock.text(for: routine, at: at(16, 5, 0), calendar: calendar) == "Rings in 0 days 00:30:00")
+        #expect(RingClock.text(for: routine, at: at(16, 5, 0), calendar: calendar) == "Rings in 00:30:00")
     }
 
     // MARK: A change made on the phone

@@ -214,7 +214,7 @@ import Testing
         #expect(shown?.stamp == "2026-11-25T21:00")
         #expect(
             RingClock.text(for: water, in: state, at: Self.start, calendar: Self.newYork)
-                == "Rings in 0 days 01:00:00, today, Wed 25 Nov at 21:00")
+                == "Rings in 01:00:00, today, Wed 25 Nov at 21:00")
         // After 21:00 rings, the list moves to 22:37.
         let later = at("2026-11-25T21:10:00-05:00")
         #expect(
