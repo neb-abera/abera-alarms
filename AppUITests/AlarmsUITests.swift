@@ -1115,6 +1115,48 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(waitForChange(home, from: first), "the clock did not tick: \(first)")
     }
 
+    /// The confirm button of a delete dialog sits at the button that opened
+    /// it. Hung on the whole form, iOS 26 floated the countdown's dialog
+    /// 421 pt and the event's 470 pt above their buttons, over the date
+    /// (pass of 2026-12-18).
+    private func assertDialogAtItsButton(
+        _ app: XCUIApplication, confirm label: String, trigger: XCUIElement, line: UInt = #line
+    ) {
+        let confirm = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+            .first { $0.frame != trigger.frame && $0.isHittable }
+        guard let confirm else { return XCTFail(app.debugDescription, line: line) }
+        let gap = abs(confirm.frame.midY - trigger.frame.midY)
+        XCTAssertLessThan(gap, 200, "the dialog opened \(Int(gap)) pt from its button", line: line)
+    }
+
+    func testTheCountdownEditorAsksBeforeDeletingAtItsButton() {
+        let app = launch(tab: "Countdowns")
+        let home = countdown(app, "Home")
+        XCTAssertTrue(home.waitForExistence(timeout: 10), app.debugDescription)
+        home.tap()
+        let delete = app.buttons["delete-countdown"]
+        reach(delete, in: app)
+        delete.tap()
+        XCTAssertTrue(app.staticTexts["Delete Home?"].waitForExistence(timeout: 5), app.debugDescription)
+        assertDialogAtItsButton(app, confirm: "Delete Countdown", trigger: delete)
+        app.buttons.matching(NSPredicate(format: "label == 'Delete Countdown'")).allElementsBoundByIndex
+            .first { $0.frame != delete.frame && $0.isHittable }?.tap()
+        XCTAssertTrue(waitForGone(home), "Home is still listed")
+    }
+
+    func testTheEventEditorAsksBeforeDeletingAtItsButton() {
+        let app = launch()
+        let standup = row(app, "standup")
+        XCTAssertTrue(standup.waitForExistence(timeout: 10))
+        standup.tap()
+        let delete = app.buttons["delete-event"]
+        reach(delete, in: app)
+        delete.tap()
+        let title = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Delete '")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        assertDialogAtItsButton(app, confirm: "Delete Event", trigger: delete)
+    }
+
     func testEditingACountdownKeepsItsZone() {
         let app = launch(tab: "Countdowns")
         let home = countdown(app, "Home")

@@ -252,8 +252,12 @@ struct CountdownEditor: View {
                 }
                 if let countdown {
                     Section {
+                        // The dialog hangs on the button, so iOS shows it there.
+                        // On the form it opened 421 pt above, over the date
+                        // (pass of 2026-12-18).
                         Button("Delete Countdown", role: .destructive) { deleting = countdown }
                             .accessibilityIdentifier("delete-countdown")
+                            .confirmDelete($deleting, model: model) { dismiss() }
                     }
                 }
             }
@@ -275,7 +279,6 @@ struct CountdownEditor: View {
                     .accessibilityIdentifier("save-countdown")
                 }
             }
-            .confirmDelete($deleting, model: model) { dismiss() }
             .onChange(of: zone) { old, new in target = CountdownDraft.sameWallClock(target, from: old, to: new) }
         }
     }

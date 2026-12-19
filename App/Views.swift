@@ -528,8 +528,17 @@ struct EventEditor: View {
                     Text(problem).foregroundStyle(.red)
                 }
                 Section {
+                    // The dialog hangs on the button, so iOS shows it there.
+                    // On the form it opened 470 pt above (pass of 2026-12-18).
                     Button("Delete Event", role: .destructive) { confirmingDelete = true }
                         .accessibilityIdentifier("delete-event")
+                        .confirmationDialog(
+                            "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
+                        ) {
+                            DeleteChoices(model: model, alert: alert) { dismiss() }
+                        } message: {
+                            Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
+                        }
                 }
             }
             .navigationTitle("Edit Event")
@@ -549,13 +558,6 @@ struct EventEditor: View {
                     .disabled(!problems.isEmpty)
                     .accessibilityIdentifier("save-event")
                 }
-            }
-            .confirmationDialog(
-                "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
-            ) {
-                DeleteChoices(model: model, alert: alert) { dismiss() }
-            } message: {
-                Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
             }
         }
     }
