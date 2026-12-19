@@ -65,11 +65,10 @@ struct SoundSettingsView: View {
         }
     }
 
-    /// Plays two seconds of the chosen sound. The iPhone default has no
-    /// file to play here.
+    /// Plays two seconds of the chosen sound. Default plays Siren.
     private func preview(_ name: String) {
         player?.stop()
-        guard name != "default", let url = Bundle.main.url(forResource: name, withExtension: "caf") else { return }
+        guard let url = Bundle.main.url(forResource: AlarmSound.file(name), withExtension: nil) else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         player = try? AVAudioPlayer(contentsOf: url)
         player?.play()

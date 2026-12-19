@@ -72,4 +72,22 @@ import Testing
         let ledger = try ServerDates.decoder().decode([DesiredAlarm].self, from: Data(json.utf8))
         #expect(ledger.first?.sound == "default")
     }
+
+    /// No alarm plays AlarmKit's `.default`: on 2026-12-16 two alarms set
+    /// to "default" made no sound Neb heard in his car.
+    @Test func everySoundNamePlaysABundledFile() {
+        for (name, _) in PhoneSettings.sounds {
+            #expect(AlarmSound.file(name).hasSuffix(".caf"), "\(name)")
+            #expect(AlarmSound.file(name) != "default.caf", "\(name)")
+        }
+        #expect(AlarmSound.file("default") == "siren.caf")
+        #expect(AlarmSound.file("klaxon") == "siren.caf")
+        #expect(AlarmSound.file("chime") == "chime.caf")
+    }
+
+    @Test func aPhoneAlwaysPlaysTheFileAndOnlyTheIOS26SimulatorDoesNot() {
+        for major in 26...28 { #expect(AlarmSound.playsFile(simulator: false, iosMajor: major)) }
+        #expect(!AlarmSound.playsFile(simulator: true, iosMajor: 26))
+        #expect(AlarmSound.playsFile(simulator: true, iosMajor: 27))
+    }
 }
