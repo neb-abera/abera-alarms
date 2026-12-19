@@ -922,21 +922,8 @@ struct SystemDevice: DeviceChecks {
 
     func startTimer(seconds: Int, label: String, sound: String) async -> Date? {
         try? AlarmManager.shared.cancel(id: Self.timerID)
-        let alert = AlarmPresentation.Alert(title: "\(label)", secondaryButton: nil, secondaryButtonBehavior: nil)
-        let countdown = AlarmPresentation.Countdown(title: "\(label)", pauseButton: nil)
-        let attributes = AlarmAttributes<AlarmInfo>(
-            presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: nil),
-            metadata: AlarmInfo(key: "timer"),
-            tintColor: .accentColor)
-        let configuration = AlarmManager.AlarmConfiguration<AlarmInfo>(
-            countdownDuration: .init(preAlert: TimeInterval(seconds), postAlert: nil),
-            schedule: nil,
-            attributes: attributes,
-            stopIntent: nil,
-            secondaryIntent: nil,
-            sound: AlarmKitScheduler.sound(sound))
         do {
-            _ = try await AlarmManager.shared.schedule(id: Self.timerID, configuration: configuration)
+            try await Ringer.schedule(.timer(id: Self.timerID, seconds: seconds, label: label, sound: sound))
             let endsAt = Date().addingTimeInterval(TimeInterval(seconds))
             UserDefaults.standard.set(endsAt, forKey: Self.timerKey)
             UserDefaults.standard.set(label, forKey: Self.timerLabelKey)
@@ -982,20 +969,8 @@ struct SystemDevice: DeviceChecks {
 
     func ringTest(sound: String) async -> Bool {
         try? AlarmManager.shared.cancel(id: Self.testAlarmID)
-        let alert = AlarmPresentation.Alert(title: "Test alarm", secondaryButton: nil, secondaryButtonBehavior: nil)
-        let attributes = AlarmAttributes<AlarmInfo>(
-            presentation: AlarmPresentation(alert: alert, countdown: nil, paused: nil),
-            metadata: AlarmInfo(key: "test"),
-            tintColor: .accentColor)
-        let configuration = AlarmManager.AlarmConfiguration<AlarmInfo>(
-            countdownDuration: nil,
-            schedule: .fixed(Date().addingTimeInterval(10)),
-            attributes: attributes,
-            stopIntent: nil,
-            secondaryIntent: nil,
-            sound: AlarmKitScheduler.sound(sound))
         do {
-            _ = try await AlarmManager.shared.schedule(id: Self.testAlarmID, configuration: configuration)
+            try await Ringer.schedule(.test(id: Self.testAlarmID, now: Date(), sound: sound))
             return true
         } catch {
             return false
