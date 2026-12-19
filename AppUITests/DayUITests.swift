@@ -44,7 +44,17 @@ final class DayUITests: AlarmsUITestCase {
             for _ in 0..<8 where !chip.exists { list.swipeDown() }
         }
         XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        // The strip scrolls sideways, and a chip past its edge takes no tap.
+        // On CI in UTC on 2026-12-19 Wed 23 sat at x 370 to 447 in a strip
+        // ending at 370, and its tap left Sun 20 showing.
+        let strip = app.scrollViews.containing(.button, identifier: "day-chip-\(isoDay)").firstMatch
+        for _ in 0..<6 {
+            let inside = strip.frame.insetBy(dx: 4, dy: 0)
+            if chip.frame.minX >= inside.minX && chip.frame.maxX <= inside.maxX { break }
+            if chip.frame.maxX > inside.maxX { strip.swipeLeft(velocity: .slow) } else { strip.swipeRight(velocity: .slow) }
+        }
         chip.tap()
+        XCTAssertTrue(poll(5) { chip.isSelected }, app.debugDescription)
     }
 
     /// Scrolls the day's list until the element can be tapped.
