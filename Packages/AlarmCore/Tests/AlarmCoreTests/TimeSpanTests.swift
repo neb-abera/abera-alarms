@@ -14,7 +14,10 @@ import Testing
 
     @Test func aStoredLengthShowsInTheLargestWholeUnit() {
         #expect(TimeSpan(minutes: 0) == TimeSpan(0, .minutes))
-        #expect(TimeSpan(minutes: 90) == TimeSpan(90, .minutes))
+        #expect(TimeSpan(minutes: 45) == TimeSpan(45, .minutes))
+        #expect(TimeSpan(minutes: 90) == TimeSpan(1.5, .hours))
+        #expect(TimeSpan(minutes: 97) == TimeSpan(97, .minutes))
+        #expect(TimeSpan(minutes: 30) == TimeSpan(30, .minutes))
         #expect(TimeSpan(minutes: 120) == TimeSpan(2, .hours))
         #expect(TimeSpan(minutes: 1440) == TimeSpan(1, .days))
         #expect(TimeSpan(minutes: 1500) == TimeSpan(25, .hours))

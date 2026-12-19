@@ -22,7 +22,7 @@ struct DayView: View {
         case delay(RoutinesView.Delaying)
         case step(RoutinesView.StepOpened)
         case travel
-        case event(PlannedAlert)
+        case event(EditRequest)
 
         var id: String {
             switch self {
@@ -31,7 +31,7 @@ struct DayView: View {
             case .delay(let delaying): "delay-" + delaying.id
             case .step(let opened): "step-" + opened.id
             case .travel: "travel"
-            case .event(let alert): "event-" + alert.key
+            case .event(let request): "event-" + request.id
             }
         }
     }
@@ -135,8 +135,8 @@ struct DayView: View {
                     CompletionSheet(model: model, routine: opened.routine, cycle: opened.cycle, ring: opened.ring)
                 case .travel:
                     TravelSettingsView(model: model)
-                case .event(let alert):
-                    EventEditor(model: model, alert: alert)
+                case .event(let request):
+                    EventEditor(model: model, alert: request.alert, asksLead: request.asksLead)
                 }
             }
             // A new day at midnight moves the strip with it.
