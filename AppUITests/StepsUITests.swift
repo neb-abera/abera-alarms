@@ -859,6 +859,57 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertFalse(stop.waitForExistence(timeout: 10), springboard.debugDescription)
     }
 
+    /// One tap on the pencil makes a step's name a field on its row, and
+    /// Return saves it. The tap on the step still opens its check-off sheet
+    /// as before. The name reaches abera.tech and holds across a relaunch.
+    /// Neb asked on 2026-12-19, when the step's sheet had no name field.
+    func testAStepIsRenamedOnItsRowInOneTapAndKeepsTheName() {
+        let app = launch("-demo-ring-soon", "-demo-keep-fresh", tab: nil)
+        let pencil = first(app, "rename-step-Stretch-")
+        XCTAssertTrue(pencil.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(pencil, in: app)
+        pencil.tap()
+        let field = first(app, "rename-field-Stretch-")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+        // That one tap put the keyboard up on the field, with the old name in it.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field took no focus")
+        XCTAssertEqual(field.value as? String, "Stretch")
+        erase(field, thenType: "Stretch calves\n")
+        let renamed = first(app, "step-Stretch calves-")
+        XCTAssertTrue(renamed.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(waitForGone(app.keyboards.firstMatch))
+        XCTAssertFalse(first(app, "step-Stretch-").exists, app.debugDescription)
+
+        // The tap on the step opens its sheet as before.
+        renamed.tap()
+        XCTAssertTrue(app.buttons["Check Off"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Cancel"].tap()
+
+        // abera.tech has the name: it comes back after a relaunch.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        app.terminate()
+        app.launchArguments = ["-demo", "-demo-keep"]
+        app.launch()
+        open("Alarms", in: app)
+        XCTAssertTrue(routine(app, "Gym").waitForExistence(timeout: 15), app.debugDescription)
+        openSteps(app, "Gym")
+        XCTAssertTrue(first(app, "step-Stretch calves-").waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// A blank name keeps the old one and sends nothing.
+    func testABlankNameKeepsTheStepsName() {
+        let app = launch("-demo-ring-soon", tab: nil)
+        let pencil = first(app, "rename-step-Stretch-")
+        XCTAssertTrue(pencil.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(pencil, in: app)
+        pencil.tap()
+        let field = first(app, "rename-field-Stretch-")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field took no focus")
+        erase(field, thenType: "\n")
+        XCTAssertTrue(first(app, "step-Stretch-").waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     /// Each step says Rang, Coming, or Done, in orange, blue, or green, and
     /// an alarm that has rung with steps left says Rang in orange. Neb
     /// asked on 2026-11-23 to tell rung from coming at a glance.

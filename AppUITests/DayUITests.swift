@@ -121,6 +121,33 @@ final class DayUITests: AlarmsUITestCase {
         }
     }
 
+    /// A step on the Day tab is renamed on its row: one tap on the pencil,
+    /// the new name, Return. The name reaches abera.tech and holds across a
+    /// relaunch. Neb asked on 2026-12-19.
+    func testAStepIsRenamedOnItsDayRowInOneTap() {
+        let launched = Date()
+        let app = launch("-demo-day", "-demo-keep-fresh", tab: "Day")
+        demoDay(app, launched: launched)
+        let pencil = starting(app, "rename-step-day-Shower-")
+        scrollTo(starting(app, "day-step-Shower-"), in: app)
+        XCTAssertTrue(pencil.waitForExistence(timeout: 10), app.debugDescription)
+        pencil.tap()
+        let field = starting(app, "rename-field-day-Shower-")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field took no focus")
+        erase(field, thenType: "Cold shower\n")
+        XCTAssertTrue(starting(app, "day-step-Cold shower-").waitForExistence(timeout: 5), app.debugDescription)
+
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        app.terminate()
+        app.launchArguments = ["-demo", "-demo-keep"]
+        app.launch()
+        demoDay(app, launched: launched)
+        let kept = starting(app, "day-step-Cold shower-")
+        scrollTo(kept, in: app)
+        XCTAssertTrue(kept.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testRingsStepsEventsAndTheTimeToLeaveShowInTimeOrder() {
         let launched = Date()
         let app = launch("-demo-day", tab: "Day")
