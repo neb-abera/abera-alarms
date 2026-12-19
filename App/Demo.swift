@@ -44,6 +44,14 @@
     /// `-demo-exception` adds Run every day at 05:30 with Stretch 10 minutes
     /// after, at 04:45 for the next 3 days from tomorrow, off the day after,
     /// and a change that ended yesterday, which no longer applies.
+    /// `-demo-empty` starts with no events, alarms, or countdowns.
+    /// `-demo-refused` refuses every change to an alarm, a check-off, or a
+    /// countdown, and the history read fails. `-demo-calendar-refused`
+    /// saves events on abera.tech while Google refuses the write.
+    /// `-demo-changes-offline` leaves every change on the phone, waiting
+    /// for a connection, while reads still answer.
+    /// `-demo-unasked` has not asked for permission to set alarms.
+    /// `-demo-alarm-refused` has iOS refuse the Standup alarm.
     /// `-demo-location-denied` makes Maps refuse the phone's location, so the
     /// Day tab asks for a home address. `-demo-home` sets one too.
     enum Demo {
@@ -79,6 +87,12 @@
                 initial.routines.append(commute(now: Date()))
             }
             if arguments.contains("-demo-home") { initial.phone.homeAddress = "10 Home Rd" }
+            if arguments.contains("-demo-empty") {
+                initial.alerts = []
+                initial.routines = []
+                initial.countdowns = []
+            }
+            if arguments.contains("-demo-calendar-refused") { initial.calendarWrite = "Google refused the write." }
             initial.horizon = Date().addingTimeInterval(48 * 3600)
             let server = FakeAlertsServer(
                 state: initial, token: token,
@@ -86,6 +100,15 @@
                 latency: arguments.contains("-demo-slow") ? .seconds(8) : .zero)
             if arguments.contains("-demo-held") {
                 Task { await server.holdChanges(for: .seconds(600)) }
+            }
+            if arguments.contains("-demo-changes-offline") {
+                Task { await server.takeChangesOffline() }
+            }
+            if arguments.contains("-demo-refused") {
+                Task {
+                    await server.refuseChanges("abera.tech refused the change.")
+                    await server.failHistory()
+                }
             }
             if arguments.contains("-demo-invited") {
                 Task { await server.refuseNewEvents("Only the organizer can change this event.") }
@@ -105,15 +128,16 @@
                     }
                 }
             }
+            let memory = MemoryAlarms(refusing: arguments.contains("-demo-alarm-refused") ? ["standup"] : [])
             let alarms: any AlarmScheduling =
-                arguments.contains("-demo-real-alarms") ? AuthorizingScheduler() : MemoryAlarms()
+                arguments.contains("-demo-real-alarms") ? AuthorizingScheduler() : memory
             return Dependencies(
                 sync: AlarmSync(
                     credentials: MemoryCredentials(arguments.contains("-demo-unpaired") ? nil : pairing),
                     transport: server,
                     alarms: alarms,
                     documents: MemoryDocuments()),
-                permissions: DemoPermissions(),
+                permissions: DemoPermissions(asked: !arguments.contains("-demo-unasked")),
                 allowedServers: [Pairing.production],
                 device: DemoDevice(arguments),
                 travel: DemoTravel(locationDenied: arguments.contains("-demo-location-denied")))
@@ -478,8 +502,15 @@
         }
     }
 
-    struct DemoPermissions: AlarmPermissions {
-        func current() async -> AlarmPermission { .allowed }
-        func request() async -> AlarmPermission { .allowed }
+    /// Allowed, unless `-demo-unasked`: then not asked until the first
+    /// request, which allows.
+    final class DemoPermissions: AlarmPermissions {
+        private let asked: Mutex<Bool>
+        init(asked: Bool) { self.asked = Mutex(asked) }
+        func current() async -> AlarmPermission { asked.withLock { $0 } ? .allowed : .notAsked }
+        func request() async -> AlarmPermission {
+            asked.withLock { $0 = true }
+            return .allowed
+        }
     }
 #endif

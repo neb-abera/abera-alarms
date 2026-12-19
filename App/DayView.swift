@@ -502,6 +502,7 @@ struct TravelProblemRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("No time to leave for \(event.title)", systemImage: "location.slash")
                 .font(.headline)
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("travel-problem")
             Text(problem.text).font(.subheadline).foregroundStyle(.secondary)
             HStack {

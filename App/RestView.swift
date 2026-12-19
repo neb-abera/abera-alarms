@@ -98,7 +98,9 @@ final class RestModel {
     private init() {
         let demo = ProcessInfo.processInfo.arguments.contains("-demo")
         store = demo ? nil : .standard
-        system = !demo
+        // `-demo-lock-screen` puts the rest on the Lock Screen as on the
+        // phone, as it does the workout, so a test sees its problem.
+        system = !demo || ProcessInfo.processInfo.arguments.contains("-demo-lock-screen")
         rest = store?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Rest.self, from: $0) } ?? Rest()
         onLockScreen = !demo && !Activity<RestAttributes>.activities.isEmpty
     }

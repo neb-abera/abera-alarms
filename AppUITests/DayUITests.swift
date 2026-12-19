@@ -237,6 +237,21 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(app.buttons["type-lunch"], labelContaining: "Off"))
     }
 
+    /// Maps has no origin: the event's row says it has no time to leave.
+    func testWithLocationOffTheEventSaysItHasNoTimeToLeave() {
+        executionTimeAllowance = 300
+        let launched = Date()
+        let app = launch("-demo-day", "-demo-location-denied", tab: "Day")
+        demoDay(app, launched: launched)
+        let home = app.buttons["set-home-address"]
+        scrollTo(home, in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10), app.debugDescription)
+        let problem = any(app, "travel-problem")
+        XCTAssertTrue(problem.waitForExistence(timeout: 10), app.debugDescription)
+        // Icon and words read as one line.
+        XCTAssertTrue(problem.label.contains("No time to leave"), problem.label)
+    }
+
     func testWithLocationOffTheDayAsksForAHomeAddressAndThenUsesIt() {
         executionTimeAllowance = 300
         let launched = Date()

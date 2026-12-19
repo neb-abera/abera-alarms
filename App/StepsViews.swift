@@ -648,6 +648,7 @@ struct ChecklistView: View {
                     if let error = model.stepError {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.red)
+                            .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("step-error")
                     }
                 } else {
@@ -980,6 +981,7 @@ struct HistoryView: View {
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
+                        .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("history-error")
                 }
                 if let history {

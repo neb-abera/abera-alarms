@@ -1494,4 +1494,180 @@ final class StepsUITests: AlarmsUITestCase {
                 "a title sits in the toolbar's row: \(title.frame) against \(row)")
         }
     }
+
+    // MARK: States the fake server reaches (pass of 2026-12-18)
+
+    /// No events, alarms, or countdowns: each tab says so.
+    func testAnEmptyAccountSaysSoOnEachTab() {
+        let app = launch("-demo-empty", tab: "Calendar")
+        XCTAssertTrue(app.staticTexts["no-alarms"].waitForExistence(timeout: 10), app.debugDescription)
+        open("Countdowns", in: app)
+        XCTAssertTrue(app.staticTexts["no-countdowns"].waitForExistence(timeout: 10), app.debugDescription)
+        open("Day", in: app)
+        XCTAssertTrue(app.staticTexts["day-empty"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// An alarm made now, with a step, has no history yet.
+    func testANewAlarmsHistorySaysNothingRangYet() {
+        let app = launch("-demo-empty", tab: nil)
+        let add = app.buttons["add-routine"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
+        add.tap()
+        let save = app.buttons["save-routine"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        let addStep = app.buttons["add-step"]
+        reach(addStep, in: app)
+        addStep.tap()
+        let label = app.textFields["step-label-0"]
+        reach(label, in: app)
+        XCTAssertTrue(label.waitForExistence(timeout: 5), app.debugDescription)
+        label.tap()
+        label.typeText("Stretch")
+        save.tap()
+        let history = app.buttons["steps-history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 10), app.debugDescription)
+        history.tap()
+        XCTAssertTrue(app.staticTexts["history-empty"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// abera.tech refuses: the alarm, the check-off and the history each say so.
+    func testARefusalShowsOnTheAlarmTheCheckOffAndTheHistory() {
+        executionTimeAllowance = 240
+        let app = launch("-demo-steps", "-demo-refused", tab: nil)
+        let toggle = app.switches["routine-switch-Wake"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        toggle.switches.firstMatch.tap()
+        let routineError = app.descendants(matching: .any)["routine-error"].firstMatch
+        XCTAssertTrue(routineError.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(routineError.label.contains("refused"), routineError.label)
+
+        openSteps(app, "Morning")
+        let line = first(app, "step-Take medication-")
+        XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(line, in: app)
+        line.tap()
+        XCTAssertTrue(app.buttons["save-completion"].waitForExistence(timeout: 5))
+        app.buttons["save-completion"].tap()
+        // The checklist holds the step's error.
+        routine(app, "Morning").press(forDuration: 1.2)
+        let open = app.buttons["open-checklist"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5), app.debugDescription)
+        open.tap()
+        let stepError = app.descendants(matching: .any)["step-error"].firstMatch
+        XCTAssertTrue(stepError.waitForExistence(timeout: 10), app.debugDescription)
+        // Icon and words read as one line. The icon alone read "Warning".
+        XCTAssertTrue(stepError.label.contains("refused"), stepError.label)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let history = app.buttons["steps-history"]
+        reach(history, in: app, above: true)
+        history.tap()
+        let historyError = app.descendants(matching: .any)["history-error"].firstMatch
+        XCTAssertTrue(historyError.waitForExistence(timeout: 10), app.debugDescription)
+        // Icon and words read as one line, as the alarm's error does.
+        XCTAssertNotEqual(historyError.label, "Warning")
+    }
+
+    /// A check-off abera.tech has not taken yet is counted as waiting.
+    func testACheckOffNotYetTakenIsCountedAsWaiting() {
+        executionTimeAllowance = 240
+        let app = launch("-demo-steps", "-demo-changes-offline", tab: nil)
+        openSteps(app, "Morning")
+        let line = first(app, "step-Take medication-")
+        XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(line, in: app)
+        line.tap()
+        XCTAssertTrue(app.buttons["save-completion"].waitForExistence(timeout: 5))
+        app.buttons["save-completion"].tap()
+        XCTAssertTrue(waitFor(line, labelContaining: "Done today, "), line.label)
+        routine(app, "Morning").press(forDuration: 1.2)
+        let open = app.buttons["open-checklist"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5), app.debugDescription)
+        open.tap()
+        let waiting = app.descendants(matching: .any)["completions-waiting"].firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(waiting.label.hasPrefix("1 check-off"), waiting.label)
+    }
+
+    /// Google refused a write: the Calendar tab says the event is on abera.tech only.
+    func testAGoogleRefusalShowsOnTheCalendarTab() {
+        let app = launch("-demo-calendar-refused", tab: "Calendar")
+        let write = app.descendants(matching: .any)["calendar-write"].firstMatch
+        XCTAssertTrue(write.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(write.label.contains("Google refused the write."), write.label)
+    }
+
+    /// Permission not asked: Allow alarms asks, and the check clears.
+    func testAllowAlarmsAsksAndTheCheckClears() {
+        let app = launch("-demo-unasked", tab: "Calendar")
+        let allow = app.buttons["allow-alarms"]
+        reach(allow, in: app)
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), app.debugDescription)
+        allow.tap()
+        XCTAssertTrue(waitForGone(allow), "Allow alarms stayed")
+    }
+
+    /// iOS refused an alarm: Sync now is offered and runs.
+    func testAnAlarmIOSRefusedOffersSyncNow() {
+        let app = launch("-demo-alarm-refused", tab: "Calendar")
+        let sync = app.buttons["sync-now"]
+        reach(sync, in: app)
+        XCTAssertTrue(sync.waitForExistence(timeout: 10), app.debugDescription)
+        sync.tap()
+        XCTAssertTrue(sync.waitForExistence(timeout: 10), "iOS still refuses it, so the check stays")
+    }
+
+    /// The countdown editor spells out the date in the countdown's zone.
+    func testTheCountdownEditorSpellsOutItsDate() {
+        let app = launch(tab: "Countdowns")
+        let home = app.descendants(matching: .any)["countdown-Home"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10), app.debugDescription)
+        home.tap()
+        let text = app.staticTexts["countdown-target-text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(text.label.contains("Asia/Amman"), text.label)
+    }
+
+    /// An interval alarm cannot take an existing alarm by its time, and an
+    /// alarm made a step of one has no time of its own.
+    func testAnIntervalAlarmSaysWhatItCannotChain() {
+        let app = launch("-demo-interval-soon", tab: nil)
+        let water = routine(app, "Water")
+        XCTAssertTrue(water.waitForExistence(timeout: 10), app.debugDescription)
+        water.tap()
+        let blocked = app.descendants(matching: .any)["add-existing-blocked"].firstMatch
+        reach(blocked, in: app)
+        XCTAssertTrue(blocked.exists, app.debugDescription)
+        app.buttons["Cancel"].firstMatch.tap()
+
+        let weekend = routine(app, "Weekend")
+        XCTAssertTrue(weekend.waitForExistence(timeout: 10))
+        weekend.tap()
+        let makeStep = app.buttons["editor-make-step-of"]
+        reach(makeStep, in: app)
+        makeStep.tap()
+        let parent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Water,'")).firstMatch
+        XCTAssertTrue(parent.waitForExistence(timeout: 5), app.debugDescription)
+        parent.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["make-step-no-own-time"].firstMatch.waitForExistence(timeout: 10),
+            app.debugDescription)
+    }
+
+    /// A finished set shows the session total. The Lock Screen log lists
+    /// what its buttons sent.
+    func testTheTimerShowsItsTotalAndTheLockScreenLog() {
+        let app = launch("-lockScreenLog", "20:00 Next set", tab: "Timer")
+        app.buttons["workout-start"].firstMatch.tap()
+        let next = app.buttons["workout-next-set"]
+        XCTAssertTrue(poll(10) { next.isEnabled }, app.debugDescription)
+        next.tap()
+        let total = app.descendants(matching: .any)["workout-total"].firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(total.label.hasPrefix("Total "), total.label)
+        let log = app.staticTexts["lock-screen-log-entries"]
+        reach(log, in: app)
+        XCTAssertTrue(log.exists, app.debugDescription)
+        XCTAssertTrue(log.label.contains("Next set"), log.label)
+    }
 }

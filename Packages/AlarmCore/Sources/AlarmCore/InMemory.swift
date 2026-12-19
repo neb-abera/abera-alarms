@@ -41,7 +41,7 @@ public actor MemoryAlarms: AlarmScheduling {
     var ringingUnreadable = false
     var systemUnreadable = false
 
-    public init() {}
+    public init(refusing: Set<String> = []) { self.refusing = refusing }
 
     public func scheduledIDs() throws -> Set<UUID> {
         if systemUnreadable { throw AlarmSystemError() }
@@ -146,6 +146,14 @@ public actor FakeAlertsServer: HTTPTransport {
     public var calendarWriteFailure: String?
     /// A 409 detail for new events, as when no calendar has edit access.
     public var createRefusal: String?
+    /// A 409 detail for every change to an alarm, a step check-off or a
+    /// countdown, as when abera.tech refuses one. Nil accepts them.
+    public var changeRefusal: String?
+    /// The history read fails with a 500, as when abera.tech is down.
+    public var historyFailure = false
+    /// Changes to an alarm, a check-off or a countdown find no connection,
+    /// while reads still answer. The change waits on the phone.
+    public var changesOffline = false
     /// The server's clock, for the bounds an edit is checked against.
     private let now: @Sendable () -> Date
 
@@ -184,6 +192,9 @@ public actor FakeAlertsServer: HTTPTransport {
     public func revoke() { token = "" }
     public func failCalendarWrites(_ reason: String?) { calendarWriteFailure = reason }
     public func refuseNewEvents(_ reason: String?) { createRefusal = reason }
+    public func refuseChanges(_ reason: String?) { changeRefusal = reason }
+    public func failHistory() { historyFailure = true }
+    public func takeChangesOffline() { changesOffline = true }
 
     /// A routine body checked as abera.tech checks it. A field of the
     /// repeat that a PUT leaves out keeps the value `stored` holds, so an
@@ -448,6 +459,19 @@ public actor FakeAlertsServer: HTTPTransport {
 
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)", !token.isEmpty else {
             return respond(request, 401, Data())
+        }
+
+        if historyFailure, method == "GET", path == "/api/alerts/history" {
+            return respond(request, 500, Data())
+        }
+        let changesData =
+            method != "GET"
+            && ["/api/alerts/routines", "/api/alerts/completions", "/api/alerts/countdowns"].contains(where: {
+                path.hasPrefix($0)
+            })
+        if changesData, changesOffline { throw URLError(.notConnectedToInternet) }
+        if changesData, let refusal = changeRefusal {
+            return respond(request, 409, Data(#"{"detail":"\#(refusal)"}"#.utf8))
         }
 
         let body = request.httpBody.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
