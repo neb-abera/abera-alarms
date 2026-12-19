@@ -145,7 +145,7 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
     }
 
     /// True when one date of both ranges is a weekday both cover.
-    func overlaps(_ other: RoutineException) -> Bool {
+    public func overlaps(_ other: RoutineException) -> Bool {
         guard let a = start, let b = other.start, let c = end, let d = other.end else { return false }
         let first = max(a, b)
         let last = min(c, d)
