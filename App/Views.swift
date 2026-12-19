@@ -38,6 +38,12 @@ struct RootView: View {
                         CountdownsView(model: model, onScreen: tab == .countdowns)
                     }
                 }
+                // A hard edge under the navigation bar and over the floating
+                // tab bar on every tab, so no line shows faded through
+                // either. On 2026-12-19 the Day tab's heading showed behind
+                // the navigation bar and its rows under the tab bar. Alarms
+                // and Calendar had the top edge alone.
+                .scrollEdgeEffectStyle(.hard, for: .all)
             } else {
                 PairView(model: model)
             }

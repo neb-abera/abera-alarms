@@ -1,3 +1,5 @@
+import Foundation
+
 /// Moves a step in its alarm's list: a place up or down from a button, or
 /// to any place by a drag. Neb asked on 2026-12-03 to put steps in any
 /// order, and on 2026-12-13 to drag a step by holding it.
@@ -33,5 +35,21 @@ public enum StepOrder {
         guard target != source else { return false }
         items.insert(items.remove(at: source), at: target)
         return true
+    }
+}
+
+/// A step renamed in place on its row. Neb asked on 2026-12-19, when a tap
+/// on a step opened its check-off sheet, which has no name field.
+public enum StepRename {
+    /// The steps with step `id` named `name`, trimmed and cut to
+    /// `RoutineStep.maxLabelLength`. Nil when the name is blank, unchanged,
+    /// or no step has that id: the row keeps the old name and nothing is sent.
+    public static func renamed(_ steps: [RoutineStep], id: UUID, to name: String) -> [RoutineStep]? {
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(RoutineStep.maxLabelLength))
+        guard !trimmed.isEmpty, let at = steps.firstIndex(where: { $0.id == id }), steps[at].label != trimmed
+        else { return nil }
+        var steps = steps
+        steps[at].label = trimmed
+        return steps
     }
 }
