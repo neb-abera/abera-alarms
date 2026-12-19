@@ -84,14 +84,19 @@ final class AppModel {
     }
 
     var emptyMessage: String {
-        if showAll { return "No events in the next 48 hours. Tap + to add one." }
+        // The listed window is abera.tech's look-ahead setting, not always
+        // 48 hours, and the new event button is a calendar icon. Build 335
+        // counted 4 events "in 48 hours" where 2 were, and said "tap +"
+        // (2026-12-15).
+        let add = "The calendar button at the top right adds an event."
+        if showAll { return "No events listed. \(add)" }
         let now = Date()
         let others = (state?.alerts ?? []).filter { !$0.isAlarm && $0.isListed(at: now) }.count
         let hint =
-            "Show All events and set one to Ring until stopped with the icon beside it, add #critical to it in Google Calendar, or tap + for a new alarm."
+            "Show All events and pick Ring until stopped from the icon beside one, or add #critical to it in Google Calendar. \(add)"
         return others == 0
-            ? "No alarms in the next 48 hours."
-            : "No alarms in the next 48 hours. \(others) other event(s) are not alarms. \(hint)"
+            ? "No alarms listed. \(add)"
+            : "No alarms listed. \(others == 1 ? "1 listed event is" : "\(others) listed events are") not an alarm. \(hint)"
     }
 
     /// How many listed alerts go to Pushover alone.
@@ -191,6 +196,7 @@ final class AppModel {
 
     func sync() async {
         await run { await self.dependencies.sync.sync() }
+        heldOrder = nil
     }
 
     func pair(link: String) async {
@@ -364,13 +370,43 @@ final class AppModel {
     }
 
     func deleteRoutine(_ routine: Routine) async {
+        deleted = Deleted(routines: [routine], at: Date())
         await changeRoutines([.delete(id: routine.id)])
     }
 
     /// Deletes every alarm picked, all off the list on the tap. Each one
     /// works offline like a single delete.
     func deleteRoutines(_ ids: Set<UUID>) async {
-        await changeRoutines(routines.filter { ids.contains($0.id) }.map { .delete(id: $0.id) }, stopOnRefusal: false)
+        let gone = routines.filter { ids.contains($0.id) }
+        deleted = Deleted(routines: gone, at: Date())
+        await changeRoutines(gone.map { .delete(id: $0.id) }, stopOnRefusal: false)
+    }
+
+    /// The alarms the last delete took, with their steps, for Undo. A
+    /// delete is one tap with no dialog (Neb's rule). In build 335 a swipe
+    /// took an alarm and its step with no way back (2026-12-15).
+    struct Deleted: Equatable {
+        var routines: [Routine]
+        var at: Date
+        var text: String {
+            routines.count == 1 ? "Deleted \(routines[0].label)" : "Deleted \(routines.count) alarms"
+        }
+    }
+    private(set) var deleted: Deleted?
+
+    /// How long Undo stays offered.
+    static let undoSeconds = 10
+
+    func forgetDeleted(_ shown: Deleted) {
+        if deleted == shown { deleted = nil }
+    }
+
+    /// Makes the deleted alarms again, each with its steps, its times, and
+    /// its repeat. Works offline like any alarm change.
+    func undoDelete() async {
+        guard let back = deleted else { return }
+        deleted = nil
+        await changeRoutines(back.routines.map { .create(local: UUID(), draft: $0.draft) }, stopOnRefusal: false)
     }
 
     /// The changes one tap makes, all on the list at once, then sent in
@@ -587,6 +623,7 @@ final class AppModel {
 
     /// Marks one ring of an alarm Done or Skipped. Its alarm goes at once, offline too.
     func mark(_ routine: Routine, cycle: RoutineCycle, _ status: RoutineOutcome.Status) async {
+        holdOrder()
         let draft = OutcomeDraft(routineId: routine.id, cycle: cycle.stamp, status: status, at: Date())
         await tapStep(.outcome(draft)) { await self.dependencies.sync.setOutcome(draft) }
     }
@@ -605,6 +642,7 @@ final class AppModel {
     }
 
     func unmark(_ routine: Routine, cycle: RoutineCycle) async {
+        holdOrder()
         await tapStep(.clearOutcome(routineId: routine.id, cycle: cycle.stamp)) {
             await self.dependencies.sync.clearOutcome(routineId: routine.id, cycle: cycle.stamp)
         }
@@ -629,7 +667,24 @@ final class AppModel {
 
     /// The alarms in the order they next ring. Switched-off ones last.
     func orderedRoutines(at now: Date) -> [Routine] {
-        AlarmList.ordered(routines, in: state ?? AlertsState(), now: now, calendar: .current)
+        let ordered = AlarmList.ordered(routines, in: state ?? AlertsState(), now: now, calendar: .current)
+        guard let held = heldOrder else { return ordered }
+        let place = Dictionary(held.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        // Stable: an alarm not in the held order keeps its place after them.
+        return ordered.enumerated()
+            .sorted {
+                (place[$0.element.id] ?? held.count + $0.offset) < (place[$1.element.id] ?? held.count + $1.offset)
+            }
+            .map(\.element)
+    }
+
+    /// The list's order when Done, Skip, or Undo was tapped, kept until the
+    /// next sync. Done moved the alarm below the ones that ring before its
+    /// next ring, out of view with its Undo (build 335, 2026-12-15).
+    private(set) var heldOrder: [UUID]?
+
+    private func holdOrder() {
+        if heldOrder == nil { heldOrder = orderedRoutines(at: Date()).map(\.id) }
     }
 
     /// Whether an alarm shows its steps: his choice for this ring, else open
@@ -680,7 +735,23 @@ final class AppModel {
                 try await client.createCountdown(draft)
             }
         }
+        if let reason = countdownError {
+            refusedCountdown = RefusedCountdown(countdownId: id, draft: draft, reason: reason)
+        }
     }
+
+    /// A countdown save abera.tech refused, with what was typed, for the
+    /// editor to open again. Build 335 closed the editor, refused the save,
+    /// and the typed countdown was gone (2026-12-15).
+    struct RefusedCountdown: Identifiable, Equatable {
+        let id = UUID()
+        var countdownId: UUID?
+        var draft: CountdownDraft
+        var reason: String
+    }
+    private(set) var refusedCountdown: RefusedCountdown?
+
+    func takeRefusedCountdown() { refusedCountdown = nil }
 
     /// The countdown goes from the list on the tap.
     func deleteCountdown(_ countdown: Countdown) async {

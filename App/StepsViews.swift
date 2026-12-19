@@ -28,10 +28,17 @@ struct StepsEditorSection: View {
                     EveryDaysField(step: $step, id: "step-every-\(index(of: step))")
                     // Each in view and one tap: delete (Neb, 2026-12-02), and
                     // move a place up or down (Neb, 2026-12-03). Side by side,
-                    // or one per line when the text is large.
+                    // then the moves on one line and Delete below, then one
+                    // per line. A word never breaks: build 335 wrapped them at
+                    // the default size and showed "M / ove / Up" at
+                    // Accessibility XXXL (2026-12-15).
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 16) { stepButtons(step) }
-                        VStack(alignment: .leading, spacing: 8) { stepButtons(step) }
+                        HStack(spacing: 16) { stepButtons(step, whole: true) }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 16) { moveButtons(step, whole: true) }
+                            deleteButton(step, whole: true)
+                        }
+                        VStack(alignment: .leading, spacing: 8) { stepButtons(step, whole: false) }
                     }
                     .buttonStyle(.borderless)
                 }
@@ -80,20 +87,41 @@ struct StepsEditorSection: View {
         }
     }
 
+    /// The three buttons. `whole` keeps each on one line at its own width,
+    /// so a layout that cannot hold them gives way to the next one.
     @ViewBuilder
-    private func stepButtons(_ step: EditableStep) -> some View {
+    private func stepButtons(_ step: EditableStep, whole: Bool) -> some View {
+        moveButtons(step, whole: whole)
+        deleteButton(step, whole: whole)
+    }
+
+    @ViewBuilder
+    private func moveButtons(_ step: EditableStep, whole: Bool) -> some View {
         let at = index(of: step)
-        Button("Move Up", systemImage: "arrow.up") { move(step, .up) }
-            .disabled(!StepOrder.canMove(at: at, .up, count: steps.count))
-            .accessibilityIdentifier("move-step-up-\(at)")
-        Button("Move Down", systemImage: "arrow.down") { move(step, .down) }
-            .disabled(!StepOrder.canMove(at: at, .down, count: steps.count))
-            .accessibilityIdentifier("move-step-down-\(at)")
-        Button("Delete Step", systemImage: "trash", role: .destructive) {
+        Button {
+            move(step, .up)
+        } label: {
+            StepButtonLabel(text: "Move Up", symbol: "arrow.up", whole: whole)
+        }
+        .disabled(!StepOrder.canMove(at: at, .up, count: steps.count))
+        .accessibilityIdentifier("move-step-up-\(at)")
+        Button {
+            move(step, .down)
+        } label: {
+            StepButtonLabel(text: "Move Down", symbol: "arrow.down", whole: whole)
+        }
+        .disabled(!StepOrder.canMove(at: at, .down, count: steps.count))
+        .accessibilityIdentifier("move-step-down-\(at)")
+    }
+
+    private func deleteButton(_ step: EditableStep, whole: Bool) -> some View {
+        Button(role: .destructive) {
             let id = step.id
             steps.removeAll { $0.id == id }
+        } label: {
+            StepButtonLabel(text: "Delete Step", symbol: "trash", whole: whole)
         }
-        .accessibilityIdentifier("delete-step-\(at)")
+        .accessibilityIdentifier("delete-step-\(index(of: step))")
     }
 
     private func move(_ step: EditableStep, _ direction: StepOrder.Direction) {
@@ -200,23 +228,32 @@ struct RingControlRow: View {
             // (2026-11-21), where the text is larger than the simulator's.
             // Delay takes its own line when three buttons do not fit. At
             // Neb's text size Delay ran past the screen's edge (2026-11-23).
+            // The time shows whole: beside the buttons only when it fits on
+            // one line there, else above them on as many lines as it takes.
+            // At Accessibility XXXL it read "Wed, Dec 16…" and Skip ran past
+            // the edge (2026-12-15), so the last layout stacks every button.
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    time(cycle)
+                    time(cycle, whole: true)
                     Spacer()
                     markButtons(cycle)
                     delayButton(cycle)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    time(cycle)
+                    time(cycle, whole: false)
                     HStack {
                         markButtons(cycle)
                         delayButton(cycle)
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    time(cycle)
+                    time(cycle, whole: false)
                     HStack { markButtons(cycle) }
+                    delayButton(cycle)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    time(cycle, whole: false)
+                    markButtons(cycle)
                     delayButton(cycle)
                 }
             }
@@ -248,17 +285,19 @@ struct RingControlRow: View {
 }
 
 extension RingControlRow {
-    fileprivate func time(_ cycle: RoutineCycle) -> some View {
+    /// `whole` holds each line at its full width on one line. Otherwise the
+    /// words wrap and every one shows.
+    fileprivate func time(_ cycle: RoutineCycle, whole: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(StepText.when(cycle.at))
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .wholeWords(whole)
             if let minutes = cycle.delay(in: routine) {
                 Text("Delayed \(RoutineDelay.words(minutes))")
                     .font(.caption)
                     .foregroundStyle(.blue)
-                    .lineLimit(1)
+                    .wholeWords(whole)
             }
         }
         .accessibilityElement(children: .combine)
@@ -609,6 +648,7 @@ struct ChecklistView: View {
                     if let error = model.stepError {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.red)
+                            .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("step-error")
                     }
                 } else {
@@ -702,7 +742,7 @@ enum StepText {
 
     /// "Thu 26 Nov, 6:00 AM".
     static func when(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        "\(RingDay.date(date, calendar: .current)) at \(date.formatted(date: .omitted, time: .shortened))"
     }
 
     /// The delays the menu offers. A UI test adds 2 minutes, to hear a
@@ -818,7 +858,8 @@ struct CompletionSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(done == nil ? "Done" : "Save") {
+                    // "Done" read as closing the sheet (2026-12-15).
+                    Button(done == nil ? "Check Off" : "Save") {
                         let note = note
                         let photo = photo
                         let removePhoto = removePhoto
@@ -940,6 +981,7 @@ struct HistoryView: View {
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
+                        .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("history-error")
                 }
                 if let history {
@@ -1130,7 +1172,9 @@ struct StepsToggleRow: View {
                 Image(systemName: "chevron.right")
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .foregroundStyle(.secondary)
-                Text(open ? "Hide steps" : "Show \(routine.steps.count) steps")
+                // No count beside "0 of 5 done": a step that rests this
+                // time made "Show 6 steps" read as a mismatch (2026-12-15).
+                Text(open ? "Hide steps" : "Show steps")
                     .foregroundStyle(Color.accentColor)
                     .lineLimit(1)
                 Spacer()
@@ -1207,11 +1251,8 @@ struct MakeStepSheet: View {
             "\(child.label) rings at \(time), \(after) after \(parent.label), on \(parent.label)'s days: \(parent.repeatText). \(end)"
     }
 
-    /// "5 minutes", "2 hours", or "0 minutes".
-    static func words(_ minutes: Int) -> String {
-        let span = TimeSpan(minutes: minutes)
-        return "\(span.amount) \(span.unit.name(span.amount))"
-    }
+    /// "5 min", "2 h", or "21 h 30 min". It read "1290 minutes" (2026-12-15).
+    static func words(_ minutes: Int) -> String { RoutineDelay.words(minutes) }
 
     var body: some View {
         NavigationStack {
@@ -1283,5 +1324,36 @@ struct MakeStepSheet: View {
         }
         .accessibilityAddTraits(mode == value ? .isSelected : [])
         .accessibilityIdentifier(id)
+    }
+}
+
+extension View {
+    /// `whole` keeps a control on one line at its own width, for a layout
+    /// in a `ViewThatFits` that gives way when it does not fit. Otherwise
+    /// its words wrap onto as many lines as they need, each word whole.
+    @ViewBuilder
+    func wholeWords(_ whole: Bool) -> some View {
+        if whole {
+            self.lineLimit(1).fixedSize()
+        } else {
+            self.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A step button's icon and words. A Label in a stacked layout drew the
+/// icon alone, 40 pt wide (2026-12-15), so the words are a Text of their own.
+private struct StepButtonLabel: View {
+    let text: String
+    let symbol: String
+    let whole: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol)
+            Text(text).wholeWords(whole)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
     }
 }

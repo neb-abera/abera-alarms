@@ -39,6 +39,8 @@ gates:
 	scripts/check-version.sh
 	scripts/check-concurrency.sh --self-test
 	scripts/check-concurrency.sh
+	scripts/check-alarm-sound.sh --self-test
+	scripts/check-alarm-sound.sh
 	scripts/check-responsive-edits.sh --self-test
 	scripts/check-responsive-edits.sh
 	scripts/check-required-contexts.sh --self-test
@@ -47,6 +49,7 @@ gates:
 	scripts/ui-shards.sh
 	scripts/check-prose.sh --self-test
 	scripts/check-prose.sh
+	scripts/rerun-capacity.sh --self-test
 
 check: lint coverage gates
 

@@ -15,28 +15,47 @@ public struct TimeSpan: Equatable, Hashable, Sendable {
         }
 
         /// "minute" or "minutes", for the amount shown.
-        public func name(_ amount: Int) -> String {
+        public func name(_ amount: Double) -> String {
             let plural = rawValue
             return amount == 1 ? String(plural.dropLast()) : plural
         }
     }
 
-    public var amount: Int
+    /// As typed, with any decimal: 1.5 hours.
+    public var amount: Double
     public var unit: Unit
 
     public init(_ amount: Int, _ unit: Unit) {
+        self.init(Double(amount), unit)
+    }
+
+    public init(_ amount: Double, _ unit: Unit) {
         self.amount = amount
         self.unit = unit
     }
 
-    /// The largest unit that holds the minutes whole: 90 is 90 minutes, 120 is 2 hours.
+    /// The largest unit that holds the minutes whole: 45 is 45 minutes, 120
+    /// is 2 hours. A half hour past the first hour reads in hours: 90 is 1.5
+    /// hours, as it was typed.
     public init(minutes: Int) {
-        let unit = Unit.allCases.reversed().first { minutes != 0 && minutes % $0.minutes == 0 } ?? .minutes
-        self.init(minutes / unit.minutes, unit)
+        if let unit = Unit.allCases.reversed().first(where: { minutes != 0 && minutes % $0.minutes == 0 }),
+            unit != .minutes
+        {
+            self.init(minutes / unit.minutes, unit)
+        } else if minutes > 60, minutes % 30 == 0 {
+            self.init(Double(minutes) / 60, .hours)
+        } else {
+            self.init(minutes, .minutes)
+        }
     }
 
-    public var minutes: Int {
-        amount.multipliedReportingOverflow(by: unit.minutes).overflow ? .max : amount * unit.minutes
+    /// Whole minutes, as abera.tech stores them: 1.5 hours is 90.
+    public var minutes: Int { DecimalAmount.whole(amount, times: unit.minutes) }
+
+    /// "1.5 hours", "1 hour", "45 minutes", in the region's decimal mark.
+    public func words(locale: Locale = .current) -> String {
+        let number = DecimalAmount.text(amount, locale: locale)
+        return "\(number.isEmpty ? "0" : number) \(unit.name(amount))"
     }
 
     /// The amount as typed: digits only, so a paste of "30 min" keeps 30.

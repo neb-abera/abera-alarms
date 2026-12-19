@@ -30,6 +30,10 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// When abera.tech last saved it. A ring-once routine rings at the
     /// first hour:minute after it. Nil from an older server.
     public var updatedAt: Date?
+    /// When the alarm was made, as near as the phone knows: the earlier of
+    /// the first sync that listed it and its first `updatedAt`. Kept on the
+    /// phone, never sent by abera.tech, and never moved by a later save.
+    public var madeAt: Date?
     /// This routine's rings moved later, minutes by ring stamp. Read from
     /// the state's delays, never sent with the routine.
     public var delays: [String: Int] = [:]
@@ -39,6 +43,7 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, label, hour, minute, days, enabled, snoozeMinutes, steps, updatedAt, every, unit, startsOn, exceptions
+        case madeAt
         case repeatMode = "repeat"
     }
 
@@ -74,6 +79,7 @@ public struct Routine: Codable, Equatable, Hashable, Sendable, Identifiable {
         snoozeMinutes = try container.decodeIfPresent(Int.self, forKey: .snoozeMinutes) ?? 9
         steps = try container.decodeIfPresent([RoutineStep].self, forKey: .steps) ?? []
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+        madeAt = try container.decodeIfPresent(Date.self, forKey: .madeAt)
         // An older server sends none of the four. A value this build does
         // not know reads as the default, so a newer server never breaks the list.
         repeatMode = (try? container.decodeIfPresent(RoutineRepeat.self, forKey: .repeatMode)) ?? .weekdays
@@ -462,12 +468,15 @@ public enum RoutineChange: Codable, Equatable, Sendable {
             switch change {
             case .create(let local, let draft):
                 let body = draft.body
-                state.routines.append(
-                    Routine(
-                        id: local, label: body.label, hour: body.hour, minute: body.minute, days: body.days,
-                        enabled: body.enabled, snoozeMinutes: body.snoozeMinutes, steps: body.steps,
-                        repeatMode: body.repeatMode, every: body.every, unit: body.unit, startsOn: body.startsOn,
-                        exceptions: body.exceptions ?? []))
+                var made = Routine(
+                    id: local, label: body.label, hour: body.hour, minute: body.minute, days: body.days,
+                    enabled: body.enabled, snoozeMinutes: body.snoozeMinutes, steps: body.steps,
+                    repeatMode: body.repeatMode, every: body.every, unit: body.unit, startsOn: body.startsOn,
+                    exceptions: body.exceptions ?? [])
+                // Made on this phone and not yet on abera.tech: none of its
+                // rings has come. The sync that lists it sets the time.
+                made.madeAt = .distantFuture
+                state.routines.append(made)
             case .update(let id, let draft):
                 guard let index = state.routines.firstIndex(where: { $0.id == id }) else { continue }
                 let body = draft.body

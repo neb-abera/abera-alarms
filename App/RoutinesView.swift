@@ -66,7 +66,9 @@ struct RoutinesView: View {
                             .disabled(selected.isEmpty)
                             .accessibilityIdentifier("delete-selected-routines")
                             Spacer()
-                            Button("Delete All", role: .destructive) {
+                            // Plain until its dialog, which is red. It looked
+                            // armed in red with nothing selected (2026-12-15).
+                            Button("Delete All") {
                                 confirmingDelete = Set(model.routines.map(\.id))
                             }
                             .buttonStyle(.borderless)
@@ -202,6 +204,14 @@ struct RoutinesView: View {
                 }
             }
             .navigationTitle("Alarms")
+            // A hard edge under the floating buttons, so the top alarm's
+            // lines do not show through them (2026-12-15).
+            .scrollEdgeEffectStyle(.hard, for: .top)
+            .safeAreaInset(edge: .bottom) {
+                if let deleted = model.deleted {
+                    UndoDeleteBar(model: model, deleted: deleted)
+                }
+            }
             .refreshable { await model.sync() }
             .toolbar {
                 // Scrolled, the title squeezed between the buttons read "Al..."
@@ -449,8 +459,8 @@ struct RoutineEditor: View {
     @State private var choice: RepeatChoice
     /// Weeks between ring weeks, for days of the week. 1 while the field is empty.
     @State private var weeks: Int
-    /// The N of an interval. 1 while the field is empty.
-    @State private var every: Int
+    /// The N of an interval, as typed: 1.5 hours. 1 while the field is empty.
+    @State private var every: Double
     @State private var unit: RoutineUnit
     @State private var starts: Date
     @State private var days: Set<Int>
@@ -488,8 +498,9 @@ struct RoutineEditor: View {
         let choice: RepeatChoice = interval ? .interval : (source?.days.isEmpty ?? true) ? .once : .weekdays
         _choice = State(initialValue: choice)
         _weeks = State(initialValue: interval ? 1 : max(source?.every ?? 1, 1))
-        _every = State(initialValue: interval ? source?.every ?? 1 : 1)
-        _unit = State(initialValue: interval ? source?.unit ?? .hours : .hours)
+        let shown = TypedInterval.shown(every: source?.every ?? 1, unit: source?.unit ?? .hours)
+        _every = State(initialValue: interval ? shown.amount : 1)
+        _unit = State(initialValue: interval ? shown.unit : .hours)
         _starts = State(
             initialValue: Self.date(of: source?.startsOn) ?? Calendar.current.startOfDay(for: Date()))
         _label = State(initialValue: source?.label == RoutineDraft.defaultLabel ? "" : source?.label ?? "")
@@ -539,10 +550,10 @@ struct RoutineEditor: View {
                         }
                     }
                     if choice == .interval {
-                        EveryRow(amount: $every, id: "routine-every") {
+                        EveryRow(decimal: $every, id: "routine-every") {
                             Picker("Unit", selection: $unit) {
                                 ForEach(RoutineUnit.allCases, id: \.self) { unit in
-                                    Text(unit.name(every)).tag(unit)
+                                    Text(unit.name(every == 1 ? 1 : 2)).tag(unit)
                                 }
                             }
                             .labelsHidden()
@@ -564,7 +575,7 @@ struct RoutineEditor: View {
                             }
                         }
                     }
-                    ForEach(draft.repeatProblems, id: \.self) { problem in
+                    ForEach(intervalProblem.map { [$0] } ?? draft.repeatProblems, id: \.self) { problem in
                         Text(problem).foregroundStyle(.red)
                     }
                 } header: {
@@ -739,12 +750,20 @@ struct RoutineEditor: View {
             draft.every = weeks
             draft.startsOn = weeks > 1 ? start : nil
         case .interval:
+            // 1.5 hours goes as 90 minutes. One abera.tech cannot store goes
+            // as 0, which Save refuses.
+            let typed = TypedInterval(every, unit)
             draft.repeatMode = .interval
-            draft.every = every
-            draft.unit = unit
+            draft.every = typed.problem == nil ? typed.every : 0
+            draft.unit = typed.unit
             draft.startsOn = start
         }
         return draft
+    }
+
+    /// Why the interval typed cannot be stored, such as 1.5 days.
+    private var intervalProblem: String? {
+        choice == .interval ? TypedInterval(every, unit).problem : nil
     }
 }
 
@@ -758,21 +777,43 @@ struct RoutineEditor: View {
 /// keyboard, and the digits typed next went nowhere (CI, 2026-11-30). The
 /// one-line layout also broke "hour" into "hou" and "r".
 struct EveryRow<Trailing: View>: View {
-    @Binding var amount: Int
+    @Binding var amount: Double
+    /// Takes a decimal, with the region's mark: every 1.5 hours.
+    let decimal: Bool
     let id: String
     let unit: Trailing
     /// What the field shows. Empty is 1, shown as a grey 1, so a typed
     /// number replaces it and never lands beside a 1 already there.
     @State private var text: String
-    /// Wide enough for 999 at the text size in use.
-    @ScaledMetric(relativeTo: .body) private var fieldWidth: CGFloat = 64
+    /// Wide enough for 999 at the text size in use, or 16.65.
+    @ScaledMetric(relativeTo: .body) private var wholeWidth: CGFloat = 64
+    @ScaledMetric(relativeTo: .body) private var decimalWidth: CGFloat = 84
     @Environment(\.dynamicTypeSize) private var textSize
 
+    /// Whole numbers: every 2 weeks.
     init(amount: Binding<Int>, id: String, @ViewBuilder unit: () -> Trailing) {
+        self.init(
+            amount: Binding(get: { Double(amount.wrappedValue) }, set: { amount.wrappedValue = Int($0) }),
+            decimal: false, id: id, unit: unit)
+    }
+
+    /// A decimal: every 1.5 hours.
+    init(decimal: Binding<Double>, id: String, @ViewBuilder unit: () -> Trailing) {
+        self.init(amount: decimal, decimal: true, id: id, unit: unit)
+    }
+
+    private init(amount: Binding<Double>, decimal: Bool, id: String, @ViewBuilder unit: () -> Trailing) {
         _amount = amount
-        _text = State(initialValue: amount.wrappedValue == 1 ? "" : String(amount.wrappedValue))
+        self.decimal = decimal
+        _text = State(initialValue: amount.wrappedValue == 1 ? "" : DecimalAmount.text(amount.wrappedValue))
         self.id = id
         self.unit = unit()
+    }
+
+    /// Wider only once a mark is typed. A fixed wide field squeezed the
+    /// unit at XXXL text, and "months" wrapped beside 999 (CI, 2026-12-16).
+    private var fieldWidth: CGFloat {
+        decimal && text.contains(where: { !$0.isWholeNumber }) ? decimalWidth : wholeWidth
     }
 
     var body: some View {
@@ -803,16 +844,20 @@ struct EveryRow<Trailing: View>: View {
 
     private var field: some View {
         TextField("Every", text: $text, prompt: Text("1"))
-            .keyboardType(.numberPad)
+            .keyboardType(decimal ? .decimalPad : .numberPad)
             .multilineTextAlignment(.trailing)
-            .textFieldStyle(.roundedBorder)
+            // Plain, as every other number field in the editor. The bordered
+            // box drew solid black in dark mode with a dim number (2026-12-15).
             .frame(width: fieldWidth)
             .accessibilityIdentifier("\(id)-amount")
             .onChange(of: text) { _, typed in
-                // Digits only, four at most, so a paste of "30 min" keeps 30.
-                let digits = String(typed.filter(\.isWholeNumber).prefix(4))
-                if digits != typed { text = digits }
-                amount = digits.isEmpty ? 1 : Int(digits) ?? 1
+                // Digits only, four at most, so a paste of "30 min" keeps
+                // 30. With a decimal, one mark and two places after it.
+                let kept =
+                    decimal
+                    ? DecimalAmount.clean(String(typed.prefix(8))) : String(typed.filter(\.isWholeNumber).prefix(4))
+                if kept != typed { text = kept }
+                amount = kept.isEmpty ? 1 : decimal ? DecimalAmount.value(kept) : Double(kept) ?? 1
             }
     }
 }
@@ -823,6 +868,13 @@ struct DayButtons: View {
     var idPrefix = "day"
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
     private static let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    /// The circle grows with the text up to 44 pt, the most seven circles
+    /// can take in a row on an iPhone. The letter stops growing at
+    /// Accessibility M, where it still fits the circle. At Accessibility
+    /// XXXL the letters ran past 36 pt circles (2026-12-15). VoiceOver
+    /// reads each day's full name.
+    @ScaledMetric(relativeTo: .headline) private var scaledSide: CGFloat = 36
+    private var side: CGFloat { min(scaledSide, 44) }
 
     var body: some View {
         HStack {
@@ -833,7 +885,8 @@ struct DayButtons: View {
                 } label: {
                     Text(Self.letters[day - 1])
                         .font(.headline)
-                        .frame(width: 36, height: 36)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .frame(width: side, height: side)
                         .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: Circle())
                         .foregroundStyle(on ? Color.white : Color.primary)
                 }
@@ -843,6 +896,39 @@ struct DayButtons: View {
                 .accessibilityIdentifier("\(idPrefix)-\(day)")
                 if day < 7 { Spacer(minLength: 0) }
             }
+        }
+    }
+}
+
+/// "Deleted Wake" and Undo, above the tab bar for 10 seconds after a
+/// delete. Undo makes the alarm again with its steps.
+struct UndoDeleteBar: View {
+    @Bindable var model: AppModel
+    let deleted: AppModel.Deleted
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(deleted.text)
+                .foregroundStyle(.white)
+                .accessibilityIdentifier("deleted-text")
+            Spacer(minLength: 0)
+            Button {
+                Task { await model.undoDelete() }
+            } label: {
+                Text("Undo").fontWeight(.semibold).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(.borderless)
+            .tint(.yellow)
+            .accessibilityIdentifier("undo-delete")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.black.opacity(0.85), in: Capsule())
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+        .task(id: deleted.at) {
+            try? await Task.sleep(for: .seconds(AppModel.undoSeconds))
+            model.forgetDeleted(deleted)
         }
     }
 }

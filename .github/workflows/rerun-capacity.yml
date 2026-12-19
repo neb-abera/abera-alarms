@@ -1,0 +1,49 @@
+name: Rerun on runner capacity
+# GitHub cancels a macOS job it cannot place on a hosted runner, with no
+# step run and the annotation "The job was not acquired by Runner of type
+# hosted even after multiple attempts". 91 jobs went that way from 23 Nov
+# to 17 Dec 2026, and each blocked a merge until a rerun by hand.
+# scripts/rerun-capacity.sh reruns such a run when nothing else went wrong
+# in it, up to its third attempt.
+#
+# workflow_run runs the copy of this file on main, with main's script, so
+# no pull request's code runs with the actions: write token.
+on:
+  workflow_run:
+    workflows: [CI, CodeQL, TestFlight]
+    types: [completed]
+
+# No concurrency group: each finished run gets its own rerun job, and none
+# cancels another.
+
+permissions: {}
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - name: harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: the decision proves it can say no
+        run: scripts/rerun-capacity.sh --self-test
+
+      - name: rerun the jobs no runner took
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: scripts/rerun-capacity.sh "$REPO" "$RUN_ID" "$ATTEMPT"

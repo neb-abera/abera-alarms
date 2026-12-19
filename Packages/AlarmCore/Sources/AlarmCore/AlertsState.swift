@@ -96,6 +96,22 @@ public struct AlertsState: Codable, Equatable, Sendable {
         var stopAfterMinutes: Int?
     }
 
+    /// The server's `settings` object. Its `sound` is the Pushover sound and
+    /// says nothing about the phone. The phone's are `phoneSound` and
+    /// `phoneSnoozeMinutes`.
+    private struct ServerPhoneSettings: Decodable {
+        var phoneSound: String?
+        var phoneSnoozeMinutes: Int?
+        var leaveBufferMinutes: Int?
+        var travelMode: String?
+        var homeAddress: String?
+        var phone: PhoneSettings {
+            PhoneSettings(
+                checked: phoneSound, snoozeMinutes: phoneSnoozeMinutes, leaveBufferMinutes: leaveBufferMinutes,
+                travelMode: travelMode, homeAddress: homeAddress)
+        }
+    }
+
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(configured, forKey: .configured)
@@ -135,7 +151,7 @@ public struct AlertsState: Codable, Equatable, Sendable {
         if let saved = try container.decodeIfPresent(PhoneSettings.self, forKey: .phone) {
             phone = saved
         } else {
-            phone = try container.decodeIfPresent(PhoneSettings.self, forKey: .settings) ?? PhoneSettings()
+            phone = try container.decodeIfPresent(ServerPhoneSettings.self, forKey: .settings)?.phone ?? PhoneSettings()
         }
         routineRings = try container.decodeIfPresent([RoutineRing].self, forKey: .routineRings) ?? []
         // The server sends the stop window inside `settings` too.
@@ -282,9 +298,13 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
     ]
     public static let maxLeaveBufferMinutes = 240
 
-    /// The sounds the app bundles, as the server names them, with their labels.
+    /// "default", as abera.tech names the choice no one has changed.
+    public static let defaultSound = "default"
+
+    /// The sounds the app bundles, as the server names them, with their
+    /// labels. "default" plays Siren (`AlarmSound`).
     public static let sounds: [(value: String, label: String)] = [
-        ("default", "iPhone default"), ("pulse", "Pulse"), ("chime", "Chime"), ("rise", "Rise"), ("siren", "Siren"),
+        ("default", "Default (Siren)"), ("pulse", "Pulse"), ("chime", "Chime"), ("rise", "Rise"), ("siren", "Siren"),
         ("beacon", "Beacon"),
     ]
 
@@ -300,28 +320,36 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case sound, snoozeMinutes, phoneSound, phoneSnoozeMinutes, leaveBufferMinutes, travelMode, homeAddress
+        case sound, snoozeMinutes, leaveBufferMinutes, travelMode, homeAddress
     }
 
-    /// Reads the phone's own copy ({sound, snoozeMinutes}) or the server's
-    /// settings object ({phoneSound, phoneSnoozeMinutes, ...}). A sound this
-    /// build does not bundle plays the iPhone default.
+    /// A sound this build does not bundle plays Siren (`AlarmSound`). Snooze
+    /// stays within 1 to 30 minutes. An older server sends none of the
+    /// last three.
+    init(
+        checked sound: String?, snoozeMinutes: Int?, leaveBufferMinutes: Int? = nil, travelMode: String? = nil,
+        homeAddress: String? = nil
+    ) {
+        let sound = sound ?? "default"
+        self.sound = Self.sounds.contains { $0.value == sound } ? sound : "default"
+        self.snoozeMinutes = min(30, max(1, snoozeMinutes ?? 9))
+        self.leaveBufferMinutes = min(Self.maxLeaveBufferMinutes, max(0, leaveBufferMinutes ?? 10))
+        let mode = travelMode ?? "driving"
+        self.travelMode = Self.travelModes.contains { $0.value == mode } ? mode : "driving"
+        self.homeAddress = homeAddress
+    }
+
+    /// Reads the phone's own copy ({sound, snoozeMinutes}). The server's
+    /// settings object is read by `AlertsState`, which takes only its
+    /// `phoneSound` and `phoneSnoozeMinutes`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let sound =
-            try container.decodeIfPresent(String.self, forKey: .sound)
-            ?? container.decodeIfPresent(String.self, forKey: .phoneSound) ?? "default"
-        let snooze =
-            try container.decodeIfPresent(Int.self, forKey: .snoozeMinutes)
-            ?? container.decodeIfPresent(Int.self, forKey: .phoneSnoozeMinutes) ?? 9
-        self.sound = Self.sounds.contains { $0.value == sound } ? sound : "default"
-        self.snoozeMinutes = min(30, max(1, snooze))
-        // An older server sends none of the three.
-        let buffer = try container.decodeIfPresent(Int.self, forKey: .leaveBufferMinutes) ?? 10
-        leaveBufferMinutes = min(Self.maxLeaveBufferMinutes, max(0, buffer))
-        let mode = try container.decodeIfPresent(String.self, forKey: .travelMode) ?? "driving"
-        travelMode = Self.travelModes.contains { $0.value == mode } ? mode : "driving"
-        homeAddress = try container.decodeIfPresent(String.self, forKey: .homeAddress)
+        self.init(
+            checked: try container.decodeIfPresent(String.self, forKey: .sound),
+            snoozeMinutes: try container.decodeIfPresent(Int.self, forKey: .snoozeMinutes),
+            leaveBufferMinutes: try container.decodeIfPresent(Int.self, forKey: .leaveBufferMinutes),
+            travelMode: try container.decodeIfPresent(String.self, forKey: .travelMode),
+            homeAddress: try container.decodeIfPresent(String.self, forKey: .homeAddress))
     }
 
     public func encode(to encoder: any Encoder) throws {

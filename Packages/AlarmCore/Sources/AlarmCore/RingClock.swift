@@ -1,13 +1,13 @@
 import Foundation
 
 /// The clock beside an alarm that counts down to its next ring, in the
-/// countdowns' words: "Rings in 0 days 06:12:33".
+/// countdowns' words: "Rings in 06:12:33".
 public enum RingClock {
     /// A switched-on routine counts down to its next ring in the phone's
     /// zone. One that is off has no clock.
     public static func text(for routine: Routine, at now: Date, calendar: Calendar = .current) -> String? {
         guard routine.enabled, let next = routine.nextFire(after: now, calendar: calendar) else { return nil }
-        return "Rings in " + Remaining(from: now, to: next).clock
+        return "Rings in " + Remaining(from: now, to: next).short
     }
 
     /// The same, past any ring marked Done or Skipped. An alarm that has
@@ -24,7 +24,7 @@ public enum RingClock {
                 + (left == 1 ? "1 step to go" : "\(left) steps to go")
         }
         guard let next = Reconciler.nextRing(of: routine, in: state, now: now, calendar: calendar) else { return nil }
-        return "Rings in " + Remaining(from: now, to: next).clock + ", "
+        return "Rings in " + Remaining(from: now, to: next).short + ", "
             + RingDay.time(next, now: now, calendar: calendar)
     }
 
@@ -33,6 +33,6 @@ public enum RingClock {
     public static func text(for alert: PlannedAlert, held: Bool, at now: Date) -> String? {
         guard alert.isAlarm, held, !alert.skipped, !alert.muted, !alert.acknowledged, alert.alertAt > now
         else { return nil }
-        return "Rings in " + Remaining(from: now, to: alert.alertAt).clock
+        return "Rings in " + Remaining(from: now, to: alert.alertAt).short
     }
 }
