@@ -44,6 +44,9 @@
     /// `-demo-exception` adds Run every day at 05:30 with Stretch 10 minutes
     /// after, at 04:45 for the next 3 days from tomorrow, off the day after,
     /// and a change that ended yesterday, which no longer applies.
+    /// `-demo-keep` keeps abera.tech's state in a file across launches, so a
+    /// test sees what the phone sent after a relaunch. `-demo-keep-fresh`
+    /// starts that file over.
     /// `-demo-empty` starts with no events, alarms, or countdowns.
     /// `-demo-refused` refuses every change to an alarm, a check-off, or a
     /// countdown, and the history read fails. `-demo-calendar-refused`
@@ -57,6 +60,12 @@
     enum Demo {
         static let token = "aat_" + String(repeating: "D", count: 43)
         static let link = "aberaalarms://pair#token=\(token)"
+
+        /// abera.tech's state for `-demo-keep`.
+        static var keptState: URL {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("demo-server.json")
+        }
 
         static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> Dependencies? {
             guard arguments.contains("-demo") else { return nil }
@@ -94,10 +103,25 @@
             }
             if arguments.contains("-demo-calendar-refused") { initial.calendarWrite = "Google refused the write." }
             initial.horizon = Date().addingTimeInterval(48 * 3600)
+            let keep = arguments.contains("-demo-keep") || arguments.contains("-demo-keep-fresh")
+            if arguments.contains("-demo-keep-fresh") { try? FileManager.default.removeItem(at: keptState) }
+            if keep, let data = try? Data(contentsOf: keptState),
+                let saved = try? ServerDates.decoder().decode(AlertsState.self, from: data)
+            {
+                initial = saved
+            }
             let server = FakeAlertsServer(
                 state: initial, token: token,
                 offline: arguments.contains("-demo-offline"),
                 latency: arguments.contains("-demo-slow") ? .seconds(8) : .zero)
+            if keep {
+                let file = keptState
+                Task {
+                    await server.keep { state in
+                        if let data = try? ServerDates.encoder().encode(state) { try? data.write(to: file) }
+                    }
+                }
+            }
             if arguments.contains("-demo-held") {
                 Task { await server.holdChanges(for: .seconds(600)) }
             }

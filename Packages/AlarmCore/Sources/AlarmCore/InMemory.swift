@@ -121,7 +121,10 @@ public actor MemoryUploads: BackgroundUploading {
 
 /// abera.tech's alerts API in memory: the same routes, the same answers.
 public actor FakeAlertsServer: HTTPTransport {
-    public var state: AlertsState
+    public var state: AlertsState { didSet { kept?(state) } }
+    /// Called with the state after each change, so a UI test's abera.tech
+    /// keeps what the phone sent across a relaunch.
+    private var kept: (@Sendable (AlertsState) -> Void)?
     public var token: String
     public var offline = false
     /// How long each request takes, as on a slow or failing connection.
@@ -186,6 +189,7 @@ public actor FakeAlertsServer: HTTPTransport {
         }
     }
 
+    public func keep(_ save: @escaping @Sendable (AlertsState) -> Void) { kept = save }
     public func setOffline(_ offline: Bool) { self.offline = offline }
     public func setLatency(_ latency: Duration) { self.latency = latency }
     public func setState(_ state: AlertsState) { self.state = state }
