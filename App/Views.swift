@@ -411,6 +411,7 @@ struct SpanField: View {
     /// a typed number replaces it rather than landing beside it.
     @State private var text: String
     @State private var selection: TextSelection?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     init(title: String, span: Binding<TimeSpan>, id: String, focus: FocusState<Bool>.Binding? = nil) {
         self.title = title
@@ -424,14 +425,19 @@ struct SpanField: View {
     /// above the number and unit, then each on its own line. The unit's
     /// word never breaks: build 335 showed "min-utes" at Accessibility XXXL
     /// and clipped "Delay by" at the top of its row (2026-12-15).
+    ///
+    /// The layout follows the text size alone, as EveryRow's does. It was a
+    /// ViewThatFits. At Accessibility L, typing 1 turned "minutes" into
+    /// "minute", the row changed layout, the new field had no keyboard, and
+    /// the next key went nowhere (CI on Xcode 27, 2026-12-19).
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                Text(title).lineLimit(1).fixedSize()
-                Spacer()
+        if textSize >= .accessibility3 {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
                 amount
                 unit
             }
+        } else if textSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                 HStack {
@@ -440,8 +446,10 @@ struct SpanField: View {
                     Spacer(minLength: 0)
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
+        } else {
+            HStack {
+                Text(title).lineLimit(1).fixedSize()
+                Spacer()
                 amount
                 unit
             }
@@ -1238,6 +1246,7 @@ struct TimerPanel: View {
     /// end it.
     var typing: FocusState<Bool>.Binding
     @State private var length = TimerLength.standard
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(spacing: 6) {
@@ -1247,14 +1256,17 @@ struct TimerPanel: View {
                 // One line, then Start timer below the length, then each on
                 // its own line. At Accessibility XXXL build 335 set
                 // "minutes" one letter to a line and read "S…" for Start
-                // timer (2026-12-15).
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
+                // timer (2026-12-15). The layout follows the text size
+                // alone: a ViewThatFits changed layout when a typed digit
+                // changed the unit's word, and the new field had no
+                // keyboard (SpanField, CI on Xcode 27, 2026-12-19).
+                if textSize >= .accessibility3 {
+                    VStack(alignment: .leading, spacing: 8) {
                         amountField
                         unitPicker
-                        Spacer()
                         startButton
                     }
+                } else if textSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 12) {
                             amountField
@@ -1263,9 +1275,11 @@ struct TimerPanel: View {
                         }
                         startButton
                     }
-                    VStack(alignment: .leading, spacing: 8) {
+                } else {
+                    HStack(spacing: 12) {
                         amountField
                         unitPicker
+                        Spacer()
                         startButton
                     }
                 }

@@ -140,7 +140,17 @@ final class DecimalHoursUITests: AlarmsUITestCase {
     }
 
     func testATimerRunsForADecimalLength() {
-        let app = launch(tab: "Timer")
+        timer(launch(tab: "Timer"))
+    }
+
+    /// At Accessibility L each key typed keeps the keyboard. A typed digit
+    /// changes the unit's word, and a layout chosen by fit then rebuilt the
+    /// field without its keyboard (CI on Xcode 27, 2026-12-19).
+    func testATimerRunsForADecimalLengthAtLargeText() {
+        timer(launch(Self.largeText[0], Self.largeText[1], tab: "Timer"))
+    }
+
+    private func timer(_ app: XCUIApplication) {
         let amount = app.textFields["countdown-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 10), app.debugDescription)
         type("1.5", into: amount)
