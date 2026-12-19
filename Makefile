@@ -41,6 +41,8 @@ gates:
 	scripts/check-concurrency.sh
 	scripts/check-alarm-sound.sh --self-test
 	scripts/check-alarm-sound.sh
+	scripts/check-one-ring-path.sh --self-test
+	scripts/check-one-ring-path.sh
 	scripts/check-responsive-edits.sh --self-test
 	scripts/check-responsive-edits.sh
 	scripts/check-required-contexts.sh --self-test
