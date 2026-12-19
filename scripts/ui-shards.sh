@@ -53,8 +53,8 @@ WARM_UP=WarmUpUITests
 # The two delayed-ring tests wait out 4 to 7 minutes each (2026-12-19), so
 # they run with the system shard's rings, out of the steps shard.
 SHARDS="${UI_SHARDS:-screens only AlarmsUITests
-system only LockScreenUITests WidgetUITests DayUITests DelayRingUITests
-steps skip AlarmsUITests LockScreenUITests WidgetUITests DayUITests DelayRingUITests}"
+system only LockScreenUITests WidgetUITests DayUITests DelayRingUITests TabLayoutUITests
+steps skip AlarmsUITests LockScreenUITests WidgetUITests DayUITests DelayRingUITests TabLayoutUITests}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3
