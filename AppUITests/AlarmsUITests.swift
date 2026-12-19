@@ -964,6 +964,10 @@ final class AlarmsUITests: AlarmsUITestCase {
         // A dialog's buttons carry their label, not the identifier.
         let confirm = app.buttons["Delete Alarm"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
+        // One alarm is named, in the singular. Build 408 read "Delete 1
+        // alarm? They are deleted..." (2026-12-19).
+        XCTAssertTrue(app.staticTexts["Delete Wake?"].exists, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["It is deleted on this phone and on abera.tech."].exists, app.debugDescription)
         confirm.tap()
         XCTAssertTrue(waitForGone(wake))
         XCTAssertTrue(routine(app, "Weekend").waitForExistence(timeout: 5), app.debugDescription)
