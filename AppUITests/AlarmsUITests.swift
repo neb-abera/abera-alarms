@@ -951,7 +951,9 @@ final class AlarmsUITests: AlarmsUITestCase {
     }
 
     func testSelectingAlarmsDeletesTheSelectedOnes() {
-        let app = launch(tab: nil)
+        // Slow, as a phone on a weak connection: Select mode must end at the
+        // tap, before abera.tech answers.
+        let app = launch("-demo-slow", tab: nil)
         let wake = routine(app, "Wake")
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
         app.buttons["select-routines"].tap()
@@ -967,6 +969,11 @@ final class AlarmsUITests: AlarmsUITestCase {
         confirm.tap()
         XCTAssertTrue(waitForGone(wake))
         XCTAssertTrue(routine(app, "Weekend").waitForExistence(timeout: 5), app.debugDescription)
+        // Select mode ends with the delete. In build 408 it stayed on, and
+        // the next tap on Done turned it on again (2026-12-19).
+        let select = app.buttons["select-routines"]
+        XCTAssertTrue(waitFor(select, labelContaining: "Select", timeout: 3), select.label)
+        XCTAssertFalse(app.buttons["delete-selected-routines"].exists, app.debugDescription)
     }
 
     func testDeleteAllRemovesEveryAlarm() {
