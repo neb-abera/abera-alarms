@@ -301,7 +301,11 @@ final class DayUITests: AlarmsUITestCase {
         let row = any(app, "day-event-lunch")
         scrollTo(row, in: app)
         XCTAssertTrue(row.exists, app.debugDescription)
-        row.tap()
+        // A touch on the row's title, as a finger gives it. XCUITest's tap
+        // on this row's element opened nothing in 6 runs of 6, Eastern and
+        // UTC, where touches at the same point and on each line opened the
+        // editor every time (simulator pass of 2026-12-19).
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).tap()
         let title = app.textFields["edit-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(title.value as? String, "Lunch")

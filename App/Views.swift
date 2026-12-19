@@ -241,11 +241,15 @@ struct EventRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("\(idPrefix)-\(alert.key)")
             .accessibilityHint(alert.isPending ? "" : "Opens the event to edit or delete it")
+            // VoiceOver's double tap opens the editor through this action,
+            // not through a touch on the row's center. A UI test's tap on the
+            // row's element opened nothing on the Day tab in 6 runs of 6
+            // (simulator pass of 2026-12-19).
+            .accessibilityAddTraits(alert.isPending ? [] : .isButton)
+            .accessibilityAction { openEditor() }
             .contentShape(Rectangle())
             // A new event can be changed once abera.tech has given it its key.
-            .onTapGesture {
-                if !alert.isPending { edit(EditRequest(alert: alert, asksLead: false)) }
-            }
+            .onTapGesture { openEditor() }
             Spacer()
             if !alert.isPending {
                 // Ring until stopped opens the editor with the cursor in
@@ -287,6 +291,10 @@ struct EventRow: View {
             Button("Skip") { Task { await model.skip(alert) } }
                 .tint(.orange)
         }
+    }
+
+    private func openEditor() {
+        if !alert.isPending { edit(EditRequest(alert: alert, asksLead: false)) }
     }
 
     private var status: String {
