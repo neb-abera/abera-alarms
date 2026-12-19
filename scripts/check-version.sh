@@ -40,11 +40,11 @@ DATETAG='^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'
 version_of() {
   case "$1" in
     *package.json|*vcpkg.json)
-      sed -nE 's/^  "version(-string|-semver)?": *"([^"]*)".*/\2/p' "$1" | head -1 ;;
+      sed -nE 's/^  "version(-string|-semver)?": *"([^"]*)".*/\2/p' "$1" | sed -n 1p ;;
     *Cargo.toml)
       awk '/^\[/ { pkg = ($0 == "[package]") } pkg && /^version *=/ { gsub(/.*= *"|".*/, ""); print; exit }' "$1" ;;
     *.csproj|*.props)
-      sed -nE 's|.*<Version(Prefix)?>([^<]*)</Version(Prefix)?>.*|\2|p' "$1" | head -1 ;;
+      sed -nE 's|.*<Version(Prefix)?>([^<]*)</Version(Prefix)?>.*|\2|p' "$1" | sed -n 1p ;;
     *CMakeLists.txt)
       # The VERSION argument of project(), which may span lines. The
       # VERSION of cmake_minimum_required() is not the project's.
@@ -68,7 +68,7 @@ manifests() {
     | sed 's|^\./||' | sort
 }
 
-conf() { sed -n "s/^$1: *//p" "$CONF" | head -1; }
+conf() { sed -n "s/^$1: *//p" "$CONF" | sed -n 1p; }
 
 # check [tag]: against the repository in the current directory. A subshell,
 # so an exit inside it ends the check and not the caller.

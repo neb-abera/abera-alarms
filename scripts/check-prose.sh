@@ -30,7 +30,7 @@ NAME="$(basename "$PWD" | tr '[:upper:]' '[:lower:]')"
 VALE_IMAGE=""
 for dockerfile in Dockerfile */Dockerfile; do
   [ -f "$dockerfile" ] || continue
-  VALE_IMAGE="$(sed -n 's|^FROM \(jdkato/vale:[^ ]*\) AS vale$|\1|p' "$dockerfile" | head -1)"
+  VALE_IMAGE="$(sed -n 's|^FROM \(jdkato/vale:[^ ]*\) AS vale$|\1|p' "$dockerfile" | sed -n 1p)"
   [ -z "$VALE_IMAGE" ] || break
 done
 [ -n "$VALE_IMAGE" ] || { echo "error: no 'FROM jdkato/vale:... AS vale' stage found in a Dockerfile" >&2; exit 1; }

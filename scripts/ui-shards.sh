@@ -434,14 +434,14 @@ c skip $first_class" "$0" --check-root "$plant"
   # Through the script, as CI calls it: inside expect's || set -e is off,
   # and a set -e exit cannot show.
   expect 0 "$second" "a test that failed once and lost its retry with its runner is offered for one more run" bash "$SELF" --timed-out "$log.lost"
-  expect 1 "  - $second" "and the shard is not done without it" verify "$dir/healthy" "$(names | head -1)" "$log.lost"
+  expect 1 "  - $second" "and the shard is not done without it" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.lost"
   line "$second" "passed (60.000 seconds)." > "$log.lost-rerun"
-  expect 0 "tests passed or were skipped" "the shard is done once that rerun passes" verify "$dir/healthy" "$(names | head -1)" "$log.lost" "$log.lost-rerun"
+  expect 0 "tests passed or were skipped" "the shard is done once that rerun passes" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.lost" "$log.lost-rerun"
   expect 1 "no test ran out of time" "no rerun without a timeout" timed_out "$log"
   # Every test finished here, so no test hung and none timed out.
   { grep -vF -- "${second##*/}]' passed" "$log"; line "$second" "failed (40.000 seconds)."; line "$second" "started (Iteration 2 of 2)."; line "$second" "failed (41.000 seconds)."; } > "$log.failed-only"
   expect 1 "failed and did not pass on their retry" "a test that failed twice is named when nothing timed out" bash "$SELF" --timed-out "$log.failed-only"
-  { cat "$log"; tests "$dir/healthy" "$(names | head -1)" | head -4 | while IFS= read -r t; do line "$t" "$timeout"; done; } \
+  { cat "$log"; tests "$dir/healthy" "$(names | sed -n 1p)" | sed -n 1,4p | while IFS= read -r t; do line "$t" "$timeout"; done; } \
     | grep -vF -- "]' passed" > "$log.many"
   expect 1 "more than $MAX_RERUN" "no rerun when the simulator times out again and again" timed_out "$log.many"
 
