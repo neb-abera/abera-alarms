@@ -372,6 +372,8 @@ struct DayStepRow: View {
     var ticking = true
     let open: () -> Void
     let change: () -> Void
+    /// True while the name is a text field on the row.
+    @State private var renaming = false
 
     var body: some View {
         let done = model.completion(routine, ring)
@@ -394,16 +396,24 @@ struct DayStepRow: View {
                 .accessibilityLabel(done == nil ? "Check off \(ring.step.label)" : "Undo \(ring.step.label)")
                 .accessibilityIdentifier("day-check-\(ring.step.label)-\(cycle.stamp)")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ring.step.label).strikethrough(done != nil)
+                    StepNameText(
+                        label: ring.step.label, struck: done != nil, renaming: $renaming,
+                        id: "day-\(ring.step.label)-\(cycle.stamp)"
+                    ) { name in
+                        Task { await model.renameStep(ring.step, in: routine, to: name) }
+                    }
                     Text("\(DayText.time(ring.at)), step of \(routine.label)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: renaming ? .contain : .combine)
                 .accessibilityIdentifier("day-step-\(ring.step.label)-\(cycle.stamp)")
                 .contentShape(Rectangle())
-                .onTapGesture { open() }
+                .onTapGesture { if !renaming { open() } }
                 Spacer()
+                RenameStepButton(label: ring.step.label, id: "day-\(ring.step.label)-\(cycle.stamp)") {
+                    renaming = true
+                }
             }
             ForEach(item.conflicts, id: \.self) { conflict in
                 ConflictBox(
