@@ -859,31 +859,34 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertFalse(stop.waitForExistence(timeout: 10), springboard.debugDescription)
     }
 
-    /// One tap on the pencil makes a step's name a field on its row, and
-    /// Return saves it. The tap on the step still opens its check-off sheet
-    /// as before. The name reaches abera.tech and holds across a relaunch.
-    /// Neb asked on 2026-12-19, when the step's sheet had no name field.
-    func testAStepIsRenamedOnItsRowInOneTapAndKeepsTheName() {
-        let app = launch("-demo-ring-soon", "-demo-keep-fresh", tab: nil)
-        let pencil = first(app, "rename-step-Stretch-")
-        XCTAssertTrue(pencil.waitForExistence(timeout: 10), app.debugDescription)
-        scrollTo(pencil, in: app)
-        pencil.tap()
-        let field = first(app, "rename-field-Stretch-")
+    /// Opens a step's menu and taps Rename: the name becomes a field on
+    /// the row with the keyboard up and the old name in it.
+    private func startRename(_ app: XCUIApplication, _ step: String) -> XCUIElement {
+        let more = first(app, "more-step-\(step)-")
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(more, in: app)
+        more.tap()
+        let rename = app.buttons["menu-rename-step"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5), app.debugDescription)
+        rename.tap()
+        let field = first(app, "rename-field-\(step)-")
         XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
-        // That one tap put the keyboard up on the field, with the old name in it.
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field took no focus")
-        XCTAssertEqual(field.value as? String, "Stretch")
+        XCTAssertEqual(field.value as? String, step)
+        return field
+    }
+
+    /// Rename in a step's ⋯ menu makes its name a field on the row, and
+    /// Return saves it. The name reaches abera.tech and holds across a
+    /// relaunch. Neb chose the menu on 2026-12-19.
+    func testRenameInTheStepsMenuRenamesItOnItsRow() {
+        let app = launch("-demo-ring-soon", "-demo-keep-fresh", tab: nil)
+        let field = startRename(app, "Stretch")
         erase(field, thenType: "Stretch calves\n")
         let renamed = first(app, "step-Stretch calves-")
         XCTAssertTrue(renamed.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(waitForGone(app.keyboards.firstMatch))
         XCTAssertFalse(first(app, "step-Stretch-").exists, app.debugDescription)
-
-        // The tap on the step opens its sheet as before.
-        renamed.tap()
-        XCTAssertTrue(app.buttons["Check Off"].waitForExistence(timeout: 5), app.debugDescription)
-        app.buttons["Cancel"].tap()
 
         // abera.tech has the name: it comes back after a relaunch.
         RunLoop.current.run(until: Date().addingTimeInterval(3))
@@ -899,15 +902,27 @@ final class StepsUITests: AlarmsUITestCase {
     /// A blank name keeps the old one and sends nothing.
     func testABlankNameKeepsTheStepsName() {
         let app = launch("-demo-ring-soon", tab: nil)
-        let pencil = first(app, "rename-step-Stretch-")
-        XCTAssertTrue(pencil.waitForExistence(timeout: 10), app.debugDescription)
-        scrollTo(pencil, in: app)
-        pencil.tap()
-        let field = first(app, "rename-field-Stretch-")
-        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field took no focus")
+        let field = startRename(app, "Stretch")
         erase(field, thenType: "\n")
         XCTAssertTrue(first(app, "step-Stretch-").waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    /// The page a tap on a step opens has the step's name as a field at
+    /// its top. A changed name is kept whether the page closes on Check
+    /// Off or on Cancel. Neb asked on 2026-12-19.
+    func testTheStepsPageRenamesTheStep() {
+        let app = launch("-demo-ring-soon", tab: nil)
+        let step = first(app, "step-Stretch-")
+        XCTAssertTrue(step.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(step, in: app)
+        step.tap()
+        let name = app.textFields["step-name-field"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(name.value as? String, "Stretch")
+        XCTAssertTrue(app.buttons["save-completion"].exists, "Check Off is gone from the page")
+        replace(name, with: "Stretch hips", in: app)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(first(app, "step-Stretch hips-").waitForExistence(timeout: 5), app.debugDescription)
     }
 
     /// Each step says Rang, Coming, or Done, in orange, blue, or green, and

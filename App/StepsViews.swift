@@ -494,16 +494,23 @@ struct StepRows: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(step.label)
+                StepNameText(
+                    label: step.label, struck: false, renaming: renamingBinding(step),
+                    id: "\(step.label)-\(cycle.stamp)"
+                ) { name in
+                    Task { await model.renameStep(step, in: routine, to: name) }
+                }
                 Text("Not this time. \(step.restingWords(on: day) ?? "")")
                     .font(.caption)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: renaming == step.id ? .contain : .combine)
             .accessibilityIdentifier("resting-step-\(step.label)-\(cycle.stamp)")
             Spacer()
             // The same button as a step that rings this time, so a resting
             // step can move, separate, or go (Neb, 2026-12-03).
             Menu {
+                Button("Rename", systemImage: "pencil") { renaming = step.id }
+                    .accessibilityIdentifier("menu-rename-step")
                 moveButtons(step)
                 Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(step) }
                 Button("Delete Step", systemImage: "trash", role: .destructive) {
@@ -572,12 +579,13 @@ struct StepRows: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { if renaming != ring.step.id { open(cycle, ring) } }
-            RenameStepButton(label: ring.step.label, id: "\(ring.step.label)-\(cycle.stamp)") {
-                renaming = ring.step.id
-            }
             // In view on the row: Neb could not find the swipe or the long
             // press that separate and delete a step (2026-12-02).
             Menu {
+                // Rename makes the name a field on the row, as Files does
+                // (Neb chose the menu over a pencil on each row, 2026-12-19).
+                Button("Rename", systemImage: "pencil") { renaming = ring.step.id }
+                    .accessibilityIdentifier("menu-rename-step")
                 Button("Note or Photo", systemImage: "square.and.pencil") { open(cycle, ring) }
                 moveButtons(ring.step)
                 Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { separate(ring.step) }
@@ -810,12 +818,26 @@ struct CompletionSheet: View {
     @State private var camera = false
     @State private var storedPhoto: Data?
     @State private var photoError: String?
+    /// The step's name, saved when the field is left. Neb asked on
+    /// 2026-12-19 to rename a step from the page its tap opens.
+    @State private var name = ""
 
     private var done: RoutineCompletion? { model.completion(routine, ring) }
+
+    private func saveName() {
+        let name = name
+        Task { await model.renameStep(ring.step, in: routine, to: name) }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("Name") {
+                    TextField("Step name", text: $name)
+                        .submitLabel(.done)
+                        .onSubmit(saveName)
+                        .accessibilityIdentifier("step-name-field")
+                }
                 Section {
                     LabeledContent("Rings", value: ring.at.formatted(date: .abbreviated, time: .shortened))
                     if let done {
@@ -871,8 +893,11 @@ struct CompletionSheet: View {
                     }
                 }
             }
-            .navigationTitle(ring.step.label)
+            .navigationTitle(name.isEmpty ? ring.step.label : name)
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { if name.isEmpty { name = ring.step.label } }
+            // Cancel, Check Off, or a swipe down: a changed name is kept.
+            .onDisappear(perform: saveName)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -1378,10 +1403,10 @@ private struct StepButtonLabel: View {
     }
 }
 
-/// A step's name on its row, or the field that renames it in place. Neb
-/// asked on 2026-12-19: a tap on a step opened its check-off sheet, which
-/// has no name field, and he wanted to rename without opening the step.
-/// Return or a tap away saves. A blank name keeps the old one.
+/// A step's name on its row, or the field that renames it in place after
+/// Rename in the step's menu. Neb asked on 2026-12-19: a tap on a step
+/// opened its check-off sheet, which had no name field. Return or a tap
+/// away saves. A blank name keeps the old one.
 struct StepNameText: View {
     let label: String
     let struck: Bool
@@ -1414,22 +1439,5 @@ struct StepNameText: View {
         guard renaming else { return }
         renaming = false
         save(text)
-    }
-}
-
-/// The pencil on a step's row: one tap makes the name a field.
-struct RenameStepButton: View {
-    let label: String
-    let id: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "pencil")
-                .font(.title3)
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel("Rename \(label)")
-        .accessibilityIdentifier("rename-step-\(id)")
     }
 }
