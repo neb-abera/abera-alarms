@@ -419,6 +419,43 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertGreaterThanOrEqual(listed.count, 2, app.debugDescription)
     }
 
+    /// On 2026-12-17 an Off change for one day, limited to weekdays that
+    /// left that day out, saved. It changed no day, and the editor listed
+    /// the day as "Off". Save now waits for a day the change covers.
+    func testAChangeThatCoversNoDayCannotBeSaved() {
+        let app = launch("-demo-exception", tab: "Day")
+        let date = day(5)
+        show(date, in: app)
+        let change = app.buttons["day-change-Run-\(date)T05:30"]
+        scrollTo(change, in: app)
+        XCTAssertTrue(change.exists, app.debugDescription)
+        change.tap()
+        XCTAssertTrue(any(app, "exception-preview").waitForExistence(timeout: 5), app.debugDescription)
+        app.segmentedControls["exception-kind"].buttons["Off"].tap()
+        let limited = app.switches["exception-limited"]
+        reach(limited, in: app)
+        limited.switches.firstMatch.tap()
+        // ISO weekday of the date: Monday 1 to Sunday 7.
+        let weekday =
+            (Calendar.current.component(.weekday, from: Calendar.current.date(byAdding: .day, value: 5, to: Date())!)
+                + 5) % 7 + 1
+        let only = app.buttons["exception-day-\(weekday)"]
+        reach(only, in: app)
+        XCTAssertEqual(only.value as? String, "On", app.debugDescription)
+        only.tap()
+        let save = app.buttons["save-exception"]
+        XCTAssertFalse(save.isEnabled, "Save stays on for a change that covers no day")
+        let problem = any(app, "exception-problem")
+        reach(problem, in: app)
+        XCTAssertTrue(problem.exists, app.debugDescription)
+        XCTAssertTrue(problem.label.contains("is changed. Choose other dates or weekdays."), problem.label)
+        // Its own weekday back on, the change covers one day and saves.
+        reach(only, in: app)
+        only.tap()
+        XCTAssertTrue(save.isEnabled)
+        XCTAssertFalse(any(app, "exception-problem").exists)
+    }
+
     func testAnExceptionAddedInTheEditorMovesTheRingAndDeletingItBringsTheTimeBack() {
         let app = launch("-demo-exception", tab: "Alarms")
         routine(app, "Run").tap()
