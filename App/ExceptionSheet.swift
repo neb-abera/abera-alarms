@@ -159,7 +159,7 @@ struct ExceptionSheet: View {
     /// "Rings at 05:30 on 14 days, then at 06:45 again from Tue 30 Dec."
     private var preview: String {
         let exception = exception
-        guard let start = exception.start, let end = exception.end else { return "" }
+        guard exception.start != nil, let end = exception.end else { return "" }
         let count = exception.dayCount(for: schedule)
         let normal = String(format: "%02d:%02d", schedule.hour, schedule.minute)
         let what = exception.off ? "Off" : "Rings at \(exception.timeText)"
