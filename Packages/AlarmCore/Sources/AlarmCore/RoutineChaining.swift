@@ -244,9 +244,9 @@ extension RoutineCycle {
         // The next ring settled ahead (Done or Skipped at 06:40 for 07:00):
         // the one after it.
         if next.isSettled(in: state, acknowledgedHere: acknowledgedHere, now: now), routine.repeats,
-            let after = routine.schedule.nextFire(after: next.at, calendar: calendar)
+            let after = around(routine, now: next.at, calendar: calendar).next
         {
-            return make(routine, at: after, calendar: calendar)
+            return after
         }
         return next
     }

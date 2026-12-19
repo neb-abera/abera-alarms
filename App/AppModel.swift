@@ -35,14 +35,27 @@ final class AppModel {
     var blocked: Bool { paired && checks.contains { $0.severity == .blocking } }
 
     private let dependencies: Dependencies
+    /// The trips to each day's first event with a place, from Maps.
+    let travel: TravelModel
 
     init(dependencies: Dependencies = .shared) {
         self.dependencies = dependencies
+        travel = TravelModel(estimator: dependencies.travel)
+    }
+
+    /// One day of the Day tab: rings, steps, and events, with the changes
+    /// tapped on this phone already in place, and when to leave.
+    func dayPlan(_ day: CivilDate, now: Date) -> DayPlan {
+        DayTimeline.plan(
+            state: sending.shown(state) ?? AlertsState(), day: day, now: now, calendar: .current,
+            travel: travel.estimates, bufferMinutes: phone.leaveBufferMinutes)
     }
 
     /// All events, or only the ones that ring on this phone.
     var showAll = true
-    private(set) var eventError: String?
+    /// The one line that says an edit failed and was taken back off the
+    /// screen. The next edit clears it.
+    private(set) var editError: String?
     private(set) var routineError: String?
 
     /// The Clock-style alarms, as abera.tech holds them, with the changes
@@ -204,6 +217,7 @@ final class AppModel {
         await dependencies.sync.unpair()
         paired = false
         state = nil
+        synced = nil
         report = nil
         busy = false
         await WidgetFeed.publish(dependencies)
@@ -216,15 +230,15 @@ final class AppModel {
 
     func skip(_ alert: PlannedAlert) async {
         let key = alert.key
-        await tap({ state in Self.changing(key, in: state) { $0.skipped = true } }) {
-            await self.dependencies.sync.perform { client throws(APIError) in try await client.skip(key: key) }
+        await edit("The skip of \(alert.title)", { state in Self.changing(key, in: state) { $0.skipped = true } }) {
+            client throws(APIError) in try await client.skip(key: key)
         }
     }
 
     func unskip(_ alert: PlannedAlert) async {
         let key = alert.key
-        await tap({ state in Self.changing(key, in: state) { $0.skipped = false } }) {
-            await self.dependencies.sync.perform { client throws(APIError) in try await client.unskip(key: key) }
+        await edit("The unskip of \(alert.title)", { state in Self.changing(key, in: state) { $0.skipped = false } }) {
+            client throws(APIError) in try await client.unskip(key: key)
         }
     }
 
@@ -234,10 +248,8 @@ final class AppModel {
         let key = alert.key
         let shown: (AlertsState) -> AlertsState =
             type == AlertType.default ? { $0 } : { state in Self.changing(key, in: state) { $0.type = type } }
-        await tap(shown) {
-            await self.dependencies.sync.perform { client throws(APIError) in
-                try await client.setType(key: key, type: type)
-            }
+        await edit("The alert type of \(alert.title)", shown) { client throws(APIError) in
+            try await client.setType(key: key, type: type)
         }
     }
 
@@ -249,47 +261,50 @@ final class AppModel {
         return state
     }
 
-    /// True when abera.tech made the event, so the form can close.
-    func createEvent(_ event: NewEvent) async -> Bool {
-        eventError = nil
-        await perform { client throws(APIError) in try await client.createEvent(event) }
-        if let error = report?.error {
-            eventError = Self.describe(error)
-            return false
-        }
+    /// The event is listed on the tap, under a key of its own until
+    /// abera.tech answers with the one Google gave it.
+    func createEvent(_ event: NewEvent) async {
         showAll = showAll || event.type != AlertType.alarm
-        return true
+        let id = UUID()
+        await edit("The new event \(event.title)", { ShownEdit.created($0, event, id: id) }) {
+            client throws(APIError) in try await client.createEvent(event)
+        }
     }
-
-    func clearEventError() { eventError = nil }
 
     func clearRoutineError() { routineError = nil }
 
     /// The sound and snooze abera.tech holds for this phone.
     var phone: PhoneSettings { state?.phone ?? PhoneSettings() }
-    private(set) var settingsError: String?
 
     /// The rules for what an event sends, as abera.tech holds them.
     var rules: [TypeRule] { state?.rules ?? [] }
-    private(set) var rulesError: String?
 
-    /// Replaces every rule on abera.tech. True when it saved.
-    func saveRules(_ rules: [TypeRule]) async -> Bool {
-        rulesError = nil
-        await perform { client throws(APIError) in try await client.saveRules(rules) }
-        if let error = report?.error { rulesError = Self.describe(error) }
-        return rulesError == nil
+    /// Replaces every rule on abera.tech. The rules change on the tap. The
+    /// types they give events show once abera.tech answers.
+    func saveRules(_ rules: [TypeRule]) async {
+        await edit(
+            "The rules",
+            { state in
+                var state = state
+                state.rules = rules
+                return state
+            }
+        ) { client throws(APIError) in try await client.saveRules(rules) }
     }
 
-    func clearRulesError() { rulesError = nil }
-
+    /// The sound and snooze change on the tap.
     func savePhoneSettings(_ settings: PhoneSettings) async {
-        settingsError = nil
-        await perform { client throws(APIError) in try await client.updatePhoneSettings(settings) }
-        if let error = report?.error { settingsError = Self.describe(error) }
+        await edit(
+            "Sound and snooze",
+            { state in
+                var state = state
+                state.phone = settings
+                return state
+            }
+        ) { client throws(APIError) in try await client.updatePhoneSettings(settings) }
     }
 
-    /// True when abera.tech changed the event.
+    /// The event changes on the tap.
     /// A new alert type, when given, is set first, for every event in the
     /// series, as the type menu beside the event sets it. The key it names
     /// changes once the start moves.
@@ -297,33 +312,26 @@ final class AppModel {
     /// keeps the type itself, and Google refuses any edit of an event
     /// someone else organized. On 12 Nov 2026 that refusal read as the
     /// alarm not being set.
-    func updateEvent(_ edit: EventEdit, of alert: PlannedAlert, type: String? = nil) async -> Bool {
-        eventError = nil
-        let changes = edit.changesEvent(alert)
-        await perform { client throws(APIError) in
+    func updateEvent(_ change: EventEdit, of alert: PlannedAlert, type: String? = nil) async {
+        let changes = change.changesEvent(alert)
+        let shown: (AlertsState) -> AlertsState = { state in
+            ShownEdit.edited(state, change, type: type)
+        }
+        await edit("The change to \(alert.title)", shown) { client throws(APIError) in
             if let type {
-                let state = try await client.setType(key: edit.key, type: type)
+                let state = try await client.setType(key: change.key, type: type)
                 if !changes { return state }
             }
-            return changes ? try await client.updateEvent(edit) : try await client.status()
+            return changes ? try await client.updateEvent(change) : try await client.status()
         }
-        if let error = report?.error {
-            eventError = Self.describe(error)
-            return false
-        }
-        return true
     }
 
-    /// True when abera.tech deleted the event.
-    func deleteEvent(_ alert: PlannedAlert, scope: EditScope) async -> Bool {
-        eventError = nil
+    /// The event goes from the list on the tap.
+    func deleteEvent(_ alert: PlannedAlert, scope: EditScope) async {
         let key = alert.key
-        await perform { client throws(APIError) in try await client.deleteEvent(key: key, scope: scope) }
-        if let error = report?.error {
-            eventError = Self.describe(error)
-            return false
+        await edit("The delete of \(alert.title)", { ShownEdit.deleted($0, key: key, scope: scope) }) {
+            client throws(APIError) in try await client.deleteEvent(key: key, scope: scope)
         }
-        return true
     }
 
     /// Routine changes waiting for a connection to reach abera.tech.
@@ -334,8 +342,19 @@ final class AppModel {
     /// reaches abera.tech when it can. False only when abera.tech refused it.
     @discardableResult
     func saveRoutine(id: UUID?, _ draft: RoutineDraft) async -> Bool {
-        let change: RoutineChange = id.map { .update(id: $0, draft: draft) } ?? .create(local: UUID(), draft: draft)
-        return await changeRoutine(change)
+        await changeRoutines([Self.saving(id: id, draft)])
+    }
+
+    /// Saves the alarm and deletes the alarms its steps took in, in one
+    /// tap. The list shows all of it at once. The alarms taken in go only
+    /// once abera.tech has the steps, and come back if it refuses them.
+    func saveRoutine(id: UUID?, _ draft: RoutineDraft, absorbing absorbed: [Routine]) async {
+        let deletes = absorbed.filter { alarm in draft.steps.contains { $0.id == alarm.id } }
+        await changeRoutines([Self.saving(id: id, draft)] + deletes.map { .delete(id: $0.id) })
+    }
+
+    private static func saving(id: UUID?, _ draft: RoutineDraft) -> RoutineChange {
+        id.map { .update(id: $0, draft: draft) } ?? .create(local: UUID(), draft: draft)
     }
 
     func setRoutine(_ routine: Routine, enabled: Bool) async {
@@ -345,34 +364,47 @@ final class AppModel {
     }
 
     func deleteRoutine(_ routine: Routine) async {
-        _ = await changeRoutine(.delete(id: routine.id))
+        await changeRoutines([.delete(id: routine.id)])
     }
 
-    /// Deletes each alarm in turn. Each one works offline like a single delete.
+    /// Deletes every alarm picked, all off the list on the tap. Each one
+    /// works offline like a single delete.
     func deleteRoutines(_ ids: Set<UUID>) async {
-        for routine in routines where ids.contains(routine.id) {
-            await deleteRoutine(routine)
-        }
+        await changeRoutines(routines.filter { ids.contains($0.id) }.map { .delete(id: $0.id) }, stopOnRefusal: false)
     }
 
-    private func changeRoutine(_ change: RoutineChange) async -> Bool {
+    /// The changes one tap makes, all on the list at once, then sent in
+    /// order. A refusal stops the ones after it, which come back off the
+    /// list, unless each change stands alone. False when abera.tech refused
+    /// one. Offline or a server error leaves each change on the phone,
+    /// waiting. Until 2026-12-14 a change made with another waited for the
+    /// first one's round trip before it showed.
+    @discardableResult
+    private func changeRoutines(_ changes: [RoutineChange], stopOnRefusal: Bool = true) async -> Bool {
         routineError = nil
-        sending.begin(change)
-        let result = await runReturning { await self.dependencies.sync.changeRoutine(change) }
-        let waiting = Set(await dependencies.sync.routineChanges().map(\.id))
-        sending.finish(change, error: result.error, waiting: waiting)
-        clearSavedSoon(change.id)
-        switch result.error {
-        case .refused(let reason)?:
-            routineError = reason
+        for change in changes { sending.begin(change) }
+        var saved = true
+        for (index, change) in changes.enumerated() {
+            let result = await runReturning { await self.dependencies.sync.changeRoutine(change) }
+            let waiting = Set(await dependencies.sync.routineChanges().map(\.id))
+            sending.finish(change, error: result.error, waiting: waiting)
+            clearSavedSoon(change.id)
+            let refusal: String? =
+                switch result.error {
+                case .refused(let reason)?: reason
+                case .unpaired?: Self.describe(APIError.unpaired)
+                default: nil
+                }
+            guard let refusal else { continue }
+            routineError = refusal
+            saved = false
+            guard stopOnRefusal else { continue }
+            for dropped in changes.dropFirst(index + 1) {
+                sending.finish(dropped, error: .refused(refusal), waiting: [])
+            }
             return false
-        case .unpaired?:
-            routineError = Self.describe(APIError.unpaired)
-            return false
-        default:
-            // Offline or a server error: the change is on the phone and waits.
-            return true
         }
+        return saved
     }
 
     // MARK: Steps
@@ -438,8 +470,7 @@ final class AppModel {
         case .failure(let refusal):
             routineError = refusal.message
         case .success(let draft):
-            guard await saveRoutine(id: parent.id, draft) else { return }
-            await deleteRoutine(child)
+            await changeRoutines([.update(id: parent.id, draft: draft), .delete(id: child.id)])
         }
     }
 
@@ -448,10 +479,9 @@ final class AppModel {
     func separate(_ step: RoutineStep, from parent: Routine, as alarm: RoutineDraft) async {
         let parent = routines.first { $0.id == parent.id } ?? parent
         guard parent.steps.contains(where: { $0.id == step.id }) else { return }
-        guard await saveRoutine(id: nil, alarm) else { return }
         var remaining = parent.draft
         remaining.steps = RoutineChaining.remove(step.id, from: parent.steps)
-        await saveRoutine(id: parent.id, remaining)
+        await changeRoutines([.create(local: UUID(), draft: alarm), .update(id: parent.id, draft: remaining)])
     }
 
     /// Moves one step a place up or down. Each step keeps its own time
@@ -539,6 +569,22 @@ final class AppModel {
         return .mark(shown)
     }
 
+    /// Adds or replaces one exception of an alarm. The rings move at once,
+    /// offline too, and abera.tech hears of it as of any edit.
+    @discardableResult
+    func saveException(_ routine: Routine, _ exception: RoutineException) async -> Bool {
+        var draft = routine.draft
+        draft.exceptions = RoutineException.saving(exception, in: routine.exceptions)
+        return await saveRoutine(id: routine.id, draft)
+    }
+
+    /// Takes one exception off an alarm: the normal time comes back.
+    func deleteException(_ routine: Routine, id: UUID) async {
+        var draft = routine.draft
+        draft.exceptions = routine.exceptions.filter { $0.id != id }
+        _ = await saveRoutine(id: routine.id, draft)
+    }
+
     /// Marks one ring of an alarm Done or Skipped. Its alarm goes at once, offline too.
     func mark(_ routine: Routine, cycle: RoutineCycle, _ status: RoutineOutcome.Status) async {
         let draft = OutcomeDraft(routineId: routine.id, cycle: cycle.stamp, status: status, at: Date())
@@ -620,11 +666,14 @@ final class AppModel {
 
     func clearCountdownError() { countdownError = nil }
 
-    /// Adds a countdown, or replaces the one with this id. Countdowns need a
-    /// connection: nothing is kept on the phone to send later. True when
-    /// abera.tech took it.
-    func saveCountdown(id: UUID?, _ draft: CountdownDraft) async -> Bool {
-        await changeCountdown { client throws(APIError) in
+    /// Adds a countdown, or replaces the one with this id. The list changes
+    /// on the tap. Countdowns need a connection: nothing is kept on the
+    /// phone to send later, so one that does not reach abera.tech comes
+    /// off the list again.
+    func saveCountdown(id: UUID?, _ draft: CountdownDraft) async {
+        let newId = UUID()
+        await changeCountdown(draft.sentLabel, { ShownEdit.savedCountdown($0, id: id, draft, newId: newId) }) {
+            client throws(APIError) in
             if let id {
                 try await client.updateCountdown(id: id, draft)
             } else {
@@ -633,38 +682,46 @@ final class AppModel {
         }
     }
 
-    /// True when abera.tech deleted it, or no longer had it.
-    @discardableResult
-    func deleteCountdown(_ countdown: Countdown) async -> Bool {
+    /// The countdown goes from the list on the tap.
+    func deleteCountdown(_ countdown: Countdown) async {
         let id = countdown.id
-        return await changeCountdown { client throws(APIError) in try await client.deleteCountdown(id: id) }
+        await changeCountdown("The delete of \(countdown.label)", { ShownEdit.deletedCountdown($0, id: id) }) {
+            client throws(APIError) in try await client.deleteCountdown(id: id)
+        }
     }
 
     private func changeCountdown(
+        _ what: String, _ shown: @escaping (AlertsState) -> AlertsState,
         _ action: @escaping @Sendable (AlertsClient) async throws(APIError) -> AlertsState
-    ) async -> Bool {
+    ) async {
         countdownError = nil
-        await perform(action)
-        switch report?.error {
+        let result = await tap(shown) { await self.dependencies.sync.perform(action) }
+        switch result.error {
         case nil:
-            return true
+            break
         case .offline?:
-            countdownError = "No connection to abera.tech. Countdown changes need one. Try again when online."
+            countdownError =
+                "\(what) was not saved. No connection to abera.tech. Countdown changes need one. Try again when online."
         case .notFound?:
             countdownError = "abera.tech no longer has that countdown. Pull to refresh."
             await sync()
         case let error?:
-            countdownError = Self.describe(error)
+            countdownError = "\(what) was not saved. \(Self.describe(error))"
         }
-        return false
     }
 
+    /// The banner and the muted rows show on the tap.
     func mute(_ length: AlertsClient.MuteLength) async {
-        await perform { client throws(APIError) in try await client.mute(length) }
+        let until = ShownEdit.muteEnd(length, now: Date(), calendar: .current)
+        await edit("The mute", { ShownEdit.muted($0, until: until) }) { client throws(APIError) in
+            try await client.mute(length)
+        }
     }
 
     func unmute() async {
-        await perform { client throws(APIError) in try await client.unmute() }
+        await edit("The unmute", { ShownEdit.muted($0, until: nil) }) { client throws(APIError) in
+            try await client.unmute()
+        }
     }
 
     // MARK: Background refresh
@@ -691,13 +748,18 @@ final class AppModel {
     /// tap and the screen: Done, Skip, a check-off and a delay each showed
     /// only after a sync with abera.tech, two requests or more.
     private var taps: [(id: UUID, shown: (AlertsState) -> AlertsState)] = []
+    /// The last state the sync gave, before the taps are laid over it.
+    private var synced: AlertsState?
 
     private func show(_ incoming: AlertsState) {
+        synced = incoming
         state = taps.reduce(incoming) { state, tap in tap.shown(state) }
     }
 
-    /// Shows the tap at once, then runs the sync. A refusal takes it off
-    /// again with the state the sync answered.
+    /// Shows the tap at once, then runs the sync. When the sync returns the
+    /// tap comes off, and the screen shows what abera.tech holds: the change
+    /// itself, or the state before it when abera.tech refused it or could
+    /// not be reached.
     @discardableResult
     private func tap(_ shown: @escaping (AlertsState) -> AlertsState, _ work: @escaping () async -> SyncReport)
         async -> SyncReport
@@ -707,12 +769,21 @@ final class AppModel {
         if let state { self.state = shown(state) }
         let result = await runReturning(work)
         taps.removeAll { $0.id == id }
-        if let latest = report?.state { show(latest) }
+        if let synced { show(synced) }
         return result
     }
 
-    private func perform(_ action: @escaping @Sendable (AlertsClient) async throws(APIError) -> AlertsState) async {
-        await run { await self.dependencies.sync.perform(action) }
+    /// An edit only abera.tech can make: on the screen at once, then sent.
+    /// No control waits on it. A failure takes it back off and says so in
+    /// one line. On 2026-12-14 Neb saw event edits wait on abera.tech
+    /// before the editor closed.
+    private func edit(
+        _ what: String, _ shown: @escaping (AlertsState) -> AlertsState,
+        _ action: @escaping @Sendable (AlertsClient) async throws(APIError) -> AlertsState
+    ) async {
+        editError = nil
+        let result = await tap(shown) { await self.dependencies.sync.perform(action) }
+        if let error = result.error { editError = "\(what) was not saved. \(Self.describe(error))" }
     }
 
     private func run(_ work: @escaping () async -> SyncReport) async {

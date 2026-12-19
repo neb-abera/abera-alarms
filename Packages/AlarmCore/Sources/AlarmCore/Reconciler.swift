@@ -167,7 +167,11 @@ public enum Reconciler {
                     (routine.delays[cycle.stamp] == nil ? answered : marked).contains(cycle.key)
                 }
                 let moved = ahead.contains { routine.delays[$0.stamp] != nil }
-                let ringByRing = !routine.schedule.fitsSystemRepeat
+                // AlarmKit cannot move one ring of a repeat: a routine with
+                // a change for a day still to come is held ring by ring.
+                let ringByRing =
+                    !routine.schedule.fitsSystemRepeat
+                    || routine.hasExceptions(from: now, calendar: calendar)
                 guard ringByRing || moved || ahead.contains(where: isAnswered) else {
                     guard let next = routine.nextFire(after: now, calendar: calendar) else { return [] }
                     return [

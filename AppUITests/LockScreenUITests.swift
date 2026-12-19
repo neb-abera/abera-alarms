@@ -23,10 +23,11 @@ final class LockScreenUITests: AlarmsUITestCase {
         // About 35 s on a warm simulator. First in their shard on the
         // xcode-27 runner, the launch alone took 38 s: one passed at
         // 118.7 s and the other ran past the default 2 minutes (CI, 2026-12-02).
-        executionTimeAllowance = 240
+        // The waits below add up to 75 s more on a slow run, so 5 minutes.
+        executionTimeAllowance = 300
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-demo-lock-screen", "-reset-lock-screen"]
-        app.launch()
+        start(app, in: self)
         app.launchArguments = ["-demo", "-demo-lock-screen"]
         open("Timer", in: app)
         let set = app.descendants(matching: .any)["workout-set"].firstMatch
@@ -47,8 +48,10 @@ final class LockScreenUITests: AlarmsUITestCase {
         }
         next.tap()
         let card = springboard.staticTexts["Set 2"].firstMatch
-        // A cold launch on the Xcode 27 runner has taken over a minute.
-        if !card.waitForExistence(timeout: closingTheApp ? 45 : 15) {
+        // A cold launch on the Xcode 27 runner has taken over a minute. With
+        // the app running, iOS ran the intent 18.5 s and 33 s after the tap
+        // there (CI, 2026-12-14), past the 15 s this waited then.
+        if !card.waitForExistence(timeout: closingTheApp ? 60 : 45) {
             XCTFail("the card did not move to Set 2:\n\(springboard.debugDescription)")
         }
 
@@ -57,7 +60,7 @@ final class LockScreenUITests: AlarmsUITestCase {
         // relaunch it on its first tab.
         app.activate()
         if app.tabBars.buttons["Timer"].waitForExistence(timeout: 10) { app.tabBars.buttons["Timer"].tap() }
-        XCTAssertTrue(waitFor(set, labelContaining: "Set 2"), set.label)
+        XCTAssertTrue(waitFor(set, labelContaining: "Set 2", timeout: 30), set.label)
         let last = app.descendants(matching: .any)["lock-screen-last"].firstMatch
         guard last.waitForExistence(timeout: 5), last.label.contains("Next set at") else {
             XCTFail("the Timer tab does not show the Lock Screen press:\n\(app.debugDescription)")

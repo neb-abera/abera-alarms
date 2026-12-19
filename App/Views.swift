@@ -6,13 +6,15 @@ import os
 
 /// The app's tabs. The clocks on a tab tick only while it is the one selected.
 enum AppTab: Hashable {
-    case alarms, timer, calendar, countdowns, dates
+    case day, alarms, timer, calendar, countdowns
 }
 
 struct RootView: View {
     @Bindable var model: AppModel
     @Bindable var timer: WorkoutModel
-    @State private var tab = AppTab.alarms
+    // The Day tab opens first: rings, steps, and events on one timeline.
+    // Neb asked for it as the default on 2026-12-15.
+    @State private var tab = AppTab.day
 
     var body: some View {
         Group {
@@ -20,6 +22,9 @@ struct RootView: View {
                 ProgressView()
             } else if model.paired {
                 TabView(selection: $tab) {
+                    Tab("Day", systemImage: "calendar.day.timeline.left", value: AppTab.day) {
+                        DayView(model: model, onScreen: tab == .day)
+                    }
                     Tab("Alarms", systemImage: "alarm", value: AppTab.alarms) {
                         RoutinesView(model: model, onScreen: tab == .alarms)
                     }
@@ -31,9 +36,6 @@ struct RootView: View {
                     }
                     Tab("Countdowns", systemImage: "hourglass", value: AppTab.countdowns) {
                         CountdownsView(model: model, onScreen: tab == .countdowns)
-                    }
-                    Tab("Dates", systemImage: "calendar.badge.clock", value: AppTab.dates) {
-                        DateCalculatorView()
                     }
                 }
             } else {
@@ -69,6 +71,7 @@ struct PairView: View {
                         .font(.body.monospaced())
                         .accessibilityIdentifier("pairing-link")
                     Button("Pair") { Task { await model.pair(link: link) } }
+                        // waits: pairing is the one step abera.tech must answer first.
                         .disabled(link.isEmpty || model.busy)
                         .accessibilityIdentifier("pair")
                 }
@@ -100,6 +103,7 @@ struct AlarmsView: View {
         NavigationStack {
             List {
                 ReadinessSection(model: model)
+                EditErrorSection(model: model)
                 StatusSection(model: model)
                 Section {
                     Picker("Show", selection: $model.showAll) {
@@ -183,6 +187,8 @@ struct EventRow: View {
     @Bindable var model: AppModel
     let alert: PlannedAlert
     var ticking = true
+    /// "alarm" on the Calendar tab, "day-event" on the Day tab.
+    var idPrefix = "alarm"
     @State private var editing = false
     @State private var confirmingDelete = false
 
@@ -210,12 +216,15 @@ struct EventRow: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("alarm-\(alert.key)")
-            .accessibilityHint("Opens the event to edit or delete it")
+            .accessibilityIdentifier("\(idPrefix)-\(alert.key)")
+            .accessibilityHint(alert.isPending ? "" : "Opens the event to edit or delete it")
             .contentShape(Rectangle())
-            .onTapGesture { editing = true }
+            // A new event can be changed once abera.tech has given it its key.
+            .onTapGesture { if !alert.isPending { editing = true } }
             Spacer()
-            TypeMenu(model: model, alert: alert)
+            if !alert.isPending {
+                TypeMenu(model: model, alert: alert, idPrefix: idPrefix == "alarm" ? "type" : "\(idPrefix)-type")
+            }
         }
         .sheet(isPresented: $editing) {
             EventEditor(model: model, alert: alert)
@@ -228,21 +237,28 @@ struct EventRow: View {
             Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
         }
         .swipeActions {
-            // Red, without the destructive role: that role makes the list
-            // start removing the row, and the dialog below goes with it.
-            Button("Delete") { confirmingDelete = true }
-                .tint(.red)
-            if alert.skipped {
-                Button("Unskip") { Task { await model.unskip(alert) } }
-                    .tint(.blue)
-            } else {
-                Button("Skip") { Task { await model.skip(alert) } }
-                    .tint(.orange)
+            if !alert.isPending {
+                swipeButtons
             }
         }
     }
 
+    @ViewBuilder private var swipeButtons: some View {
+        // Red, without the destructive role: that role makes the list
+        // start removing the row, and the dialog below goes with it.
+        Button("Delete") { confirmingDelete = true }
+            .tint(.red)
+        if alert.skipped {
+            Button("Unskip") { Task { await model.unskip(alert) } }
+                .tint(.blue)
+        } else {
+            Button("Skip") { Task { await model.skip(alert) } }
+                .tint(.orange)
+        }
+    }
+
     private var status: String {
+        if alert.isPending { return "Adding to Google Calendar" }
         if alert.acknowledged {
             return Acknowledgement.text(via: alert.acknowledgedVia)
         }
@@ -253,7 +269,9 @@ struct EventRow: View {
     }
 
     private var statusColor: Color {
-        if alert.acknowledged || alert.skipped || alert.muted || alert.hasStarted(at: Date()) { return .secondary }
+        if alert.isPending || alert.acknowledged || alert.skipped || alert.muted || alert.hasStarted(at: Date()) {
+            return .secondary
+        }
         return model.isHeld(alert) ? .green : .red
     }
 }
@@ -264,6 +282,7 @@ struct EventRow: View {
 struct TypeMenu: View {
     @Bindable var model: AppModel
     let alert: PlannedAlert
+    var idPrefix = "type"
 
     var body: some View {
         Menu {
@@ -295,7 +314,7 @@ struct TypeMenu: View {
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Type of \(alert.title): \(TypeMenu.name(alert.type))")
-        .accessibilityIdentifier("type-\(alert.key)")
+        .accessibilityIdentifier("\(idPrefix)-\(alert.key)")
     }
 
     static func name(_ type: String) -> String {
@@ -330,10 +349,10 @@ struct DeleteChoices: View {
         }
     }
 
+    /// The event goes from the list on the tap, and abera.tech deletes it after.
     private func delete(_ scope: EditScope) {
-        Task {
-            if await model.deleteEvent(alert, scope: scope) { done() }
-        }
+        Task { await model.deleteEvent(alert, scope: scope) }
+        done()
     }
 }
 
@@ -468,14 +487,6 @@ struct EventEditor: View {
                 ForEach(problems, id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }
-                if let error = model.eventError {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("edit-error")
-                    }
-                }
                 Section {
                     Button("Delete Event", role: .destructive) { confirmingDelete = true }
                         .accessibilityIdentifier("delete-event")
@@ -488,12 +499,14 @@ struct EventEditor: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    // The list shows the change on the tap. abera.tech
+                    // makes it in Google Calendar after.
                     Button("Save") {
-                        Task {
-                            if await model.updateEvent(edit, of: alert, type: newType) { dismiss() }
-                        }
+                        let (edit, alert, type) = (edit, alert, newType)
+                        Task { await model.updateEvent(edit, of: alert, type: type) }
+                        dismiss()
                     }
-                    .disabled(!problems.isEmpty || model.busy)
+                    .disabled(!problems.isEmpty)
                     .accessibilityIdentifier("save-event")
                 }
             }
@@ -504,7 +517,6 @@ struct EventEditor: View {
             } message: {
                 Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
             }
-            .onAppear { model.clearEventError() }
         }
     }
 
@@ -562,14 +574,6 @@ struct NewEventView: View {
                 ForEach(problems, id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }
-                if let error = model.eventError {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("event-error")
-                    }
-                }
             }
             .navigationTitle("New Calendar Event")
             .navigationBarTitleDisplayMode(.inline)
@@ -578,16 +582,16 @@ struct NewEventView: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    // Listed on the tap. abera.tech adds it to Google Calendar after.
                     Button("Add") {
-                        Task {
-                            if await model.createEvent(event) { dismiss() }
-                        }
+                        let event = event
+                        Task { await model.createEvent(event) }
+                        dismiss()
                     }
-                    .disabled(!problems.isEmpty || model.busy)
+                    .disabled(!problems.isEmpty)
                     .accessibilityIdentifier("add-event")
                 }
             }
-            .onAppear { model.clearEventError() }
         }
     }
 
@@ -602,6 +606,23 @@ struct NewEventView: View {
 
     private var problems: [String] {
         event.problems(now: Date())
+    }
+}
+
+/// The one line that says an edit did not reach abera.tech and was taken
+/// back off the screen.
+struct EditErrorSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        if let error = model.editError {
+            Section {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("edit-error")
+            }
+        }
     }
 }
 
@@ -622,7 +643,8 @@ struct StatusSection: View {
                 }
             }
         }
-        if let error = model.report?.error {
+        // An edit that failed says so in its own line.
+        if model.editError == nil, let error = model.report?.error {
             Section {
                 Label(message(for: error), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(error == .offline ? Color.primary : Color.red)
@@ -993,6 +1015,7 @@ struct TimerSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") {
                         Task {
+                            // waits: AlarmKit answers on the phone, in milliseconds.
                             if await model.startTimer(length, label: label) { dismiss() }
                         }
                     }

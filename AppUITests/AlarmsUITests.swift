@@ -632,6 +632,116 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(row(app, "standup").exists)
     }
 
+    // MARK: Edits while abera.tech has not answered
+
+    /// Neb saw event edits wait on abera.tech on 2026-12-14. Here abera.tech
+    /// holds every change for 10 minutes (`-demo-held`), so whatever the
+    /// screen shows came from the tap, not from an answer. The waits allow
+    /// for the runner, where one query has taken 14 s.
+    func testEventEditsShowAtOnceWhileAberaTechHoldsThem() {
+        let app = launch("-demo-held")
+        let standup = row(app, "standup")
+        XCTAssertTrue(standup.waitForExistence(timeout: 10))
+        standup.tap()
+        let title = app.textFields["edit-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Stand-up")
+        app.buttons["save-event"].tap()
+        XCTAssertTrue(waitForGone(app.buttons["save-event"]), "Save waited on abera.tech")
+        XCTAssertTrue(waitFor(standup, labelContaining: "Stand-up", timeout: 10), standup.label)
+
+        // Deleted from the editor: off the list on the tap.
+        let lunch = row(app, "lunch")
+        XCTAssertTrue(lunch.waitForExistence(timeout: 5), app.debugDescription)
+        lunch.tap()
+        let delete = app.buttons["delete-event"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        let confirm = app.buttons.matching(
+            NSPredicate(format: "label == 'Delete Event' AND identifier != 'delete-event'")
+        ).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(poll(10) { !lunch.exists }, "the delete waited on abera.tech: \(app.debugDescription)")
+
+        // A new event: listed on the tap, and saying it is on its way.
+        app.buttons["new-event"].tap()
+        let name = app.textFields["event-title"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Dentist")
+        app.buttons["add-event"].tap()
+        XCTAssertTrue(waitForGone(app.buttons["add-event"]), "Add waited on abera.tech")
+        let dentist = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'alarm-pending-' AND label CONTAINS 'Dentist'")
+        ).firstMatch
+        XCTAssertTrue(dentist.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(dentist.label.contains("Adding to Google Calendar"), dentist.label)
+        // Nothing reached the screen from abera.tech: the rename still shows.
+        XCTAssertTrue(standup.label.contains("Stand-up"), standup.label)
+    }
+
+    /// The mute, a rule, and the sound each change on the tap while
+    /// abera.tech holds them.
+    func testMuteRulesAndSoundShowAtOnceWhileAberaTechHoldsThem() {
+        let app = launch("-demo-held")
+        XCTAssertTrue(row(app, "standup").waitForExistence(timeout: 10))
+        app.buttons["menu"].tap()
+        app.buttons["Mute for an hour"].tap()
+        let muted = app.descendants(matching: .any)["muted"].firstMatch
+        XCTAssertTrue(muted.waitForExistence(timeout: 10), "the mute waited on abera.tech")
+        XCTAssertTrue(waitFor(row(app, "standup"), labelContaining: "Muted", timeout: 10))
+
+        app.buttons["menu"].tap()
+        app.buttons["Rules"].tap()
+        let add = app.buttons["add-rule"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let text = app.textFields["rule-1-text"]
+        text.tap()
+        text.typeText("DINNER")
+        app.buttons["save-rules"].tap()
+        XCTAssertTrue(waitForGone(add), "the rules waited on abera.tech")
+        app.buttons["menu"].tap()
+        app.buttons["Rules"].tap()
+        XCTAssertTrue(app.textFields["rule-1-text"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["rule-1-text"].value as? String, "DINNER")
+        app.buttons["Cancel"].tap()
+
+        open("Alarms", in: app)
+        let sound = app.buttons["sound-settings"]
+        XCTAssertTrue(sound.waitForExistence(timeout: 10))
+        sound.tap()
+        XCTAssertTrue(app.buttons["Chime"].waitForExistence(timeout: 5))
+        app.buttons["Chime"].tap()
+        app.buttons["save-sound"].tap()
+        XCTAssertTrue(waitForGone(app.buttons["save-sound"]), "the sound waited on abera.tech")
+        sound.tap()
+        XCTAssertTrue(app.buttons["Chime"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Chime"].isSelected)
+    }
+
+    /// An edit abera.tech refuses comes back off the screen and says so in
+    /// one line. Google lets only the organizer change an event.
+    func testARefusedEventEditComesBackAndSaysSo() {
+        let app = launch("-demo-invited")
+        let standup = row(app, "standup")
+        XCTAssertTrue(standup.waitForExistence(timeout: 10))
+        standup.tap()
+        let title = app.textFields["edit-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Stand-up")
+        app.buttons["save-event"].tap()
+        XCTAssertTrue(waitForGone(app.buttons["save-event"]))
+        let error = app.descendants(matching: .any)["edit-error"].firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(error.label.contains("The change to Standup was not saved."), error.label)
+        XCTAssertTrue(error.label.contains("Only the organizer"), error.label)
+        XCTAssertTrue(poll(5) { !standup.label.contains("Stand-up") }, standup.label)
+    }
+
     // MARK: Sound and snooze
 
     func testChoosingTheAlarmSoundAndSnooze() {
@@ -1066,15 +1176,41 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(countdown(app, "Arrived").exists)
     }
 
+    /// The editor closes on Save. With no connection the countdown comes
+    /// back off the list, and one line says why.
     func testACountdownChangeOfflineSaysItNeedsAConnection() {
         let app = launch("-demo-offline", tab: "Countdowns")
         app.buttons["add-countdown"].tap()
         let save = app.buttons["save-countdown"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
-        let error = app.staticTexts["countdown-editor-error"]
-        XCTAssertTrue(error.waitForExistence(timeout: 10))
-        XCTAssertTrue(error.label.contains("No connection"), error.label)
+        XCTAssertTrue(waitForGone(save))
+        let error = app.descendants(matching: .any)["countdown-error"].firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(error.label.contains("Countdown was not saved. No connection"), error.label)
+        XCTAssertTrue(poll(5) { !countdown(app, "Countdown").exists }, app.debugDescription)
+    }
+
+    /// A countdown added or deleted shows on the tap while abera.tech holds it.
+    func testCountdownEditsShowAtOnceWhileAberaTechHoldsThem() {
+        let app = launch("-demo-held", tab: "Countdowns")
+        let home = countdown(app, "Home")
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        app.buttons["add-countdown"].tap()
+        let label = app.textFields["countdown-label"]
+        XCTAssertTrue(label.waitForExistence(timeout: 5))
+        label.tap()
+        label.typeText("Leave")
+        app.buttons["save-countdown"].tap()
+        XCTAssertTrue(countdown(app, "Leave").waitForExistence(timeout: 10), "Save waited on abera.tech")
+
+        home.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        let confirm = app.buttons["confirm-delete-countdown"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(poll(10) { !home.exists }, "the delete waited on abera.tech: \(app.debugDescription)")
+        XCTAssertTrue(countdown(app, "Leave").exists)
     }
 
     // MARK: Workout timer

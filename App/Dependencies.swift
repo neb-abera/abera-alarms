@@ -20,6 +20,8 @@ struct Dependencies: Sendable {
     let permissions: any AlarmPermissions
     let allowedServers: Set<URL>
     var device: any DeviceChecks = SystemDevice()
+    /// Maps' trip estimates for the Day tab.
+    var travel: any TravelEstimating = MapKitTravel()
 
     static let shared: Dependencies = {
         #if DEBUG

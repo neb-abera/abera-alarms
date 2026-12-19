@@ -9,6 +9,7 @@ struct CountdownsView: View {
     @State private var adding = false
     @State private var editing: Countdown?
     @State private var deleting: Countdown?
+    @State private var calculating = false
     var onScreen = true
 
     var body: some View {
@@ -39,6 +40,17 @@ struct CountdownsView: View {
             .navigationTitle("Countdowns")
             .refreshable { await model.sync() }
             .toolbar {
+                // The date calculator was a tab of its own until the Day tab
+                // came first on 2026-12-16: a sixth tab put Countdowns and
+                // Dates under More, two taps away.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        calculating = true
+                    } label: {
+                        Label("Date calculator", systemImage: "calendar.badge.clock")
+                    }
+                    .accessibilityIdentifier("date-calculator")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         adding = true
@@ -50,6 +62,9 @@ struct CountdownsView: View {
             }
             .sheet(isPresented: $adding) {
                 CountdownEditor(model: model, countdown: nil)
+            }
+            .sheet(isPresented: $calculating) {
+                DateCalculatorView(close: { calculating = false })
             }
             .sheet(item: $editing) { countdown in
                 CountdownEditor(model: model, countdown: countdown)
@@ -71,10 +86,10 @@ extension View {
             titleVisibility: .visible,
             presenting: countdown.wrappedValue
         ) { target in
+            // Off the list on the tap. A refusal puts it back and says so.
             Button("Delete Countdown", role: .destructive) {
-                Task {
-                    if await model.deleteCountdown(target) { done() }
-                }
+                Task { await model.deleteCountdown(target) }
+                done()
             }
             .accessibilityIdentifier("confirm-delete-countdown")
         } message: { _ in
@@ -208,11 +223,6 @@ struct CountdownEditor: View {
                 ForEach(draft.problems, id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }
-                if let error = model.countdownError {
-                    Text(error)
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("countdown-editor-error")
-                }
                 if let countdown {
                     Section {
                         Button("Delete Countdown", role: .destructive) { deleting = countdown }
@@ -227,18 +237,18 @@ struct CountdownEditor: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    // On the list at once. A refusal takes it off and says so.
                     Button("Save") {
-                        Task {
-                            if await model.saveCountdown(id: countdown?.id, draft) { dismiss() }
-                        }
+                        let (id, draft) = (countdown?.id, draft)
+                        Task { await model.saveCountdown(id: id, draft) }
+                        dismiss()
                     }
-                    .disabled(!draft.problems.isEmpty || model.busy)
+                    .disabled(!draft.problems.isEmpty)
                     .accessibilityIdentifier("save-countdown")
                 }
             }
             .confirmDelete($deleting, model: model) { dismiss() }
             .onChange(of: zone) { old, new in target = CountdownDraft.sameWallClock(target, from: old, to: new) }
-            .onAppear { model.clearCountdownError() }
         }
     }
 }

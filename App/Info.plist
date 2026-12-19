@@ -37,16 +37,18 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<key>LSRequiresIPhoneOS</key>
-	<true/>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>pushover</string>
 	</array>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Rings the alarms you set on abera.tech/alerts, with or without a connection.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Takes a photo when you check off a step, to show later what you did.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Works out when to leave for the first event of the day. The location goes to Apple's Maps only.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

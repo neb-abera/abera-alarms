@@ -90,6 +90,7 @@ struct RoutinesView: View {
                             .accessibilityIdentifier("routine-error")
                     }
                 }
+                EditErrorSection(model: model)
                 if model.waitingRoutineChanges > 0 {
                     Section {
                         Label(
@@ -458,6 +459,8 @@ struct RoutineEditor: View {
     @State private var steps: [EditableStep]
     @State private var absorbed: [Routine] = []
     @State private var stepRefusal: String?
+    @State private var exceptions: [RoutineException]
+    @State private var editingException: ExceptionSheet.Editing?
 
     init(
         model: AppModel, routine: Routine?, separating: RoutinesView.Separating? = nil,
@@ -492,6 +495,7 @@ struct RoutineEditor: View {
         _label = State(initialValue: source?.label == RoutineDraft.defaultLabel ? "" : source?.label ?? "")
         _snoozeMinutes = State(initialValue: source?.snoozeMinutes ?? 9)
         _steps = State(initialValue: source?.steps.map(EditableStep.init) ?? [])
+        _exceptions = State(initialValue: routine?.exceptions ?? [])
     }
 
     /// What a step being separated is now, and what Save does.
@@ -574,6 +578,8 @@ struct RoutineEditor: View {
                         .accessibilityIdentifier("routine-label")
                     Stepper("Snooze: \(snoozeMinutes) min", value: $snoozeMinutes, in: 1...30)
                 }
+                ExceptionsSection(
+                    exceptions: $exceptions, schedule: draft.schedule, editing: $editingException)
                 StepsEditorSection(
                     steps: $steps, routineLabel: label,
                     existing: chainable, addExisting: absorb,
@@ -598,15 +604,11 @@ struct RoutineEditor: View {
                                     ) {
                                         let draft = draft
                                         let absorbed = absorbed
-                                        Task {
-                                            guard await model.saveRoutine(id: routine.id, draft) else { return }
-                                            for alarm in absorbed
-                                            where draft.steps.contains(where: { $0.id == alarm.id }) {
-                                                await model.deleteRoutine(alarm)
-                                            }
-                                            makeStepOf(parent)
-                                            dismiss()
-                                        }
+                                        // The list holds the saved alarm on the tap, so
+                                        // the step sheet opens on it at once.
+                                        Task { await model.saveRoutine(id: routine.id, draft, absorbing: absorbed) }
+                                        makeStepOf(parent)
+                                        dismiss()
                                     }
                                 }
                             } label: {
@@ -643,12 +645,9 @@ struct RoutineEditor: View {
                         Task {
                             if let separating {
                                 await model.separate(separating.step, from: separating.parent, as: draft)
-                                return
-                            }
-                            // The picked alarms go only once their steps are saved.
-                            guard await model.saveRoutine(id: routine?.id, draft) else { return }
-                            for alarm in absorbed where draft.steps.contains(where: { $0.id == alarm.id }) {
-                                await model.deleteRoutine(alarm)
+                            } else {
+                                // The picked alarms go only once their steps are saved.
+                                await model.saveRoutine(id: routine?.id, draft, absorbing: absorbed)
                             }
                         }
                         dismiss()
@@ -656,6 +655,12 @@ struct RoutineEditor: View {
                     .disabled(!draft.problems.isEmpty)
                     .accessibilityIdentifier("save-routine")
                 }
+            }
+            .sheet(item: $editingException) { editing in
+                ExceptionSheet(
+                    editing: editing, schedule: draft.schedule, routineDays: days.sorted(),
+                    save: { exception in exceptions = RoutineException.saving(exception, in: exceptions) },
+                    delete: { id in exceptions.removeAll { $0.id == id } })
             }
             .onAppear { model.clearRoutineError() }
             // A day tapped with no repeat chosen makes it days of the week.
@@ -721,6 +726,8 @@ struct RoutineEditor: View {
             label: label, hour: parts.hour ?? 0, minute: parts.minute ?? 0, days: [],
             enabled: routine?.enabled ?? separating?.parent.enabled ?? true, snoozeMinutes: snoozeMinutes,
             steps: steps.map(\.step))
+        // An edit sends the whole list, so a deleted one goes. A new alarm sends one only when it has any.
+        draft.exceptions = routine != nil || !exceptions.isEmpty ? exceptions : nil
         let start = CivilDate(starts, in: .current).iso
         // A day just tapped counts at once, before the menu follows it.
         let shown: RepeatChoice = choice == .once && !days.isEmpty ? .weekdays : choice
@@ -813,6 +820,7 @@ struct EveryRow<Trailing: View>: View {
 /// Seven round buttons, Monday to Sunday, as ISO weekdays 1 to 7.
 struct DayButtons: View {
     @Binding var days: Set<Int>
+    var idPrefix = "day"
     private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
     private static let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -832,7 +840,7 @@ struct DayButtons: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.names[day - 1])
                 .accessibilityValue(on ? "On" : "Off")
-                .accessibilityIdentifier("day-\(day)")
+                .accessibilityIdentifier("\(idPrefix)-\(day)")
                 if day < 7 { Spacer(minLength: 0) }
             }
         }

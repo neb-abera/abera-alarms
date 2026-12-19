@@ -1,5 +1,46 @@
 import XCTest
 
+/// True once an app launched by this test runner process had its process ID.
+@MainActor private var aLaunchHadItsProcessID = false
+
+/// Launches the app for `test`. The first launch of each test runner process may
+/// wait up to 3 minutes for its process ID, and relaunches while it
+/// waits. Every later launch is a plain `launch()`.
+///
+/// Each xcodebuild run installs the app again at its first launch. On
+/// the Xcode 27 simulator the app then ran and drew its screen, but
+/// testmanagerd reported no app state for 144 s, so XCUITest failed
+/// with "does not have a process ID" after 60 s. The retry hit the same
+/// wait. The first test of the run failed that way on 2026-11-30,
+/// 2026-12-04, and 2026-12-16, each time right after the warm-up run,
+/// which absorbs this wait for its own run only. Every later launch in
+/// the same run had its process ID in under 1 s.
+@MainActor
+func start(_ app: XCUIApplication, in test: XCTestCase) {
+    guard !aLaunchHadItsProcessID else {
+        app.launch()
+        return
+    }
+    // Three launches of 95 s each at most, inside the 5 minutes that
+    // xcodebuild allows a test.
+    test.executionTimeAllowance = max(test.executionTimeAllowance, 300)
+    let stops = test.continueAfterFailure
+    test.continueAfterFailure = true
+    let options = XCTExpectedFailure.Options()
+    options.isStrict = false
+    let deadline = Date().addingTimeInterval(180)
+    var running = false
+    repeat {
+        XCTExpectFailure("The first launch of a run can wait for its process ID", options: options) {
+            app.launch()
+            running = app.wait(for: .runningForeground, timeout: 20)
+        }
+    } while !running && Date() < deadline
+    test.continueAfterFailure = stops
+    XCTAssertTrue(running, "The app had no process ID 3 minutes after its first launch")
+    aLaunchHadItsProcessID = running
+}
+
 /// What the UI test classes share: the launch in `-demo` mode, and the
 /// helpers that find an element, scroll to it, and wait for it. It holds no
 /// test, because XCTest runs a test of this class once in every subclass.
@@ -7,21 +48,40 @@ import XCTest
 @MainActor
 class AlarmsUITestCase: XCTestCase {
     /// Starts the app in -demo mode. A paired start opens the Calendar tab
-    /// unless `tab` names another one, or nil to stay on Alarms.
+    /// unless `tab` names another one, or nil for Alarms. The app itself
+    /// opens on Day since 2026-12-15.
     func launch(_ arguments: String..., tab: String? = "Calendar") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         // Each test starts from the default open and closed steps.
         app.launchArguments = ["-demo", "-reset-steps-open"] + arguments
-        app.launch()
-        if let tab, !arguments.contains("-demo-unpaired") { open(tab, in: app) }
+        start(app, in: self)
+        if !arguments.contains("-demo-unpaired") { open(tab ?? "Alarms", in: app) }
         return app
     }
 
     func open(_ tab: String, in app: XCUIApplication) {
+        // The date calculator opens from the Countdowns tab since 2026-12-16.
+        if tab == "Dates" {
+            open("Countdowns", in: app)
+            let calculator = app.buttons["date-calculator"]
+            XCTAssertTrue(calculator.waitForExistence(timeout: 10), app.debugDescription)
+            calculator.tap()
+            return
+        }
         let button = app.tabBars.buttons[tab]
-        XCTAssertTrue(button.waitForExistence(timeout: 15))
-        button.tap()
+        let more = app.tabBars.buttons["More"]
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(poll(15) { button.exists || more.exists })
+        if button.exists {
+            button.tap()
+            return
+        }
+        // Six tabs since the Day tab: iOS lists the last two under More.
+        more.tap()
+        let row = app.cells.staticTexts[tab].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        row.tap()
     }
 
     /// Opens a unit menu and picks an option, never the other unit menu's own button.
