@@ -49,6 +49,7 @@ gates:
 	scripts/ui-shards.sh
 	scripts/check-prose.sh --self-test
 	scripts/check-prose.sh
+	scripts/rerun-capacity.sh --self-test
 
 check: lint coverage gates
 
