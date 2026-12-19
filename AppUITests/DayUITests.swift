@@ -291,6 +291,37 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(any(app, "exception-preview").waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    /// The Day tab keeps its own editor: the Calendar list's sheet is not on
+    /// screen there.
+    func testTappingAnEventOnTheDayTabOpensItsEditor() {
+        let launched = Date()
+        let app = launch(tab: "Day")
+        // Lunch starts 130 minutes after launch: tomorrow, late in the evening.
+        show(iso(launched.addingTimeInterval(130 * 60)), in: app)
+        let row = any(app, "day-event-lunch")
+        scrollTo(row, in: app)
+        XCTAssertTrue(row.exists, app.debugDescription)
+        row.tap()
+        let title = app.textFields["edit-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(title.value as? String, "Lunch")
+    }
+
+    func testRingUntilStoppedOnTheDayTabAsksForTheLead() {
+        let launched = Date()
+        let app = launch(tab: "Day")
+        // Lunch starts 130 minutes after launch: tomorrow, late in the evening.
+        show(iso(launched.addingTimeInterval(130 * 60)), in: app)
+        let menu = app.buttons["day-event-type-lunch"]
+        scrollTo(menu, in: app)
+        XCTAssertTrue(menu.exists, app.debugDescription)
+        menu.tap()
+        let ring = app.buttons["Ring until stopped"]
+        XCTAssertTrue(ring.waitForExistence(timeout: 5))
+        ring.tap()
+        XCTAssertTrue(app.textFields["event-lead-amount"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testWithLocationOffTheDayAsksForAHomeAddressAndThenUsesIt() {
         executionTimeAllowance = 300
         let launched = Date()
@@ -345,18 +376,18 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(tomorrow.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(tomorrow.label.contains("04:45"), tomorrow.label)
         XCTAssertTrue(any(app, "day-exception-Run-\(day(1))T05:30").exists)
-        // Stretch is the row under Run, which may sit below the fold.
+        // Each row is revealed before it is read: the list builds only the
+        // rows near the screen, and Stretch sat below it (CI on #105, 15:25).
         let stretch = any(app, "day-step-Stretch-\(day(1))T05:30")
-        scrollTo(stretch, in: app)
-        XCTAssertTrue(stretch.exists, app.debugDescription)
+        XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
         XCTAssertTrue(stretch.label.contains("04:55"), stretch.label)
         // The day after the range: off.
         show(day(4), in: app)
-        XCTAssertTrue(any(app, "day-off-Run-\(day(4))").waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(revealRow(any(app, "day-off-Run-\(day(4))"), in: app), app.debugDescription)
         // Back to 05:30 after it, and today, whose change ended yesterday.
         show(day(5), in: app)
         let after = any(app, "day-ring-Run-\(day(5))T05:30")
-        XCTAssertTrue(after.waitForExistence(timeout: 5))
+        XCTAssertTrue(revealRow(after, in: app), app.debugDescription)
         XCTAssertTrue(after.label.contains("05:30"), after.label)
         XCTAssertFalse(any(app, "day-exception-Run-\(day(5))T05:30").exists)
     }
