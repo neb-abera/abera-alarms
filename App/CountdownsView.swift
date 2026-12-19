@@ -9,6 +9,9 @@ struct CountdownsView: View {
     @State private var adding = false
     @State private var editing: Countdown?
     @State private var deleting: Countdown?
+    /// A refused save, opened again in the editor once the editor that
+    /// sent it has closed.
+    @State private var reopened: AppModel.RefusedCountdown?
     @State private var calculating = false
     var onScreen = true
 
@@ -68,6 +71,20 @@ struct CountdownsView: View {
             }
             .sheet(item: $editing) { countdown in
                 CountdownEditor(model: model, countdown: countdown)
+            }
+            .sheet(item: $reopened) { refused in
+                CountdownEditor(
+                    model: model, countdown: model.countdowns.first { $0.id == refused.countdownId },
+                    typed: refused.draft, refusal: refused.reason)
+            }
+            .task(id: model.refusedCountdown?.id) {
+                guard let refused = model.refusedCountdown else { return }
+                // The editor that sent it is still closing.
+                try? await Task.sleep(for: .milliseconds(600))
+                model.takeRefusedCountdown()
+                adding = false
+                editing = nil
+                reopened = refused
             }
             .confirmDelete($deleting, model: model)
         }
@@ -158,19 +175,24 @@ struct CountdownEditor: View {
     @State private var repeats: CountdownRepeat
     @State private var every: Int
     @State private var deleting: Countdown?
+    /// Why abera.tech refused this sheet's last save, when it reopened with it.
+    let refusal: String?
 
-    init(model: AppModel, countdown: Countdown?) {
+    /// `typed` reopens the editor with a save abera.tech refused, so what
+    /// was typed is kept. Build 335 lost it (2026-12-15).
+    init(model: AppModel, countdown: Countdown?, typed: CountdownDraft? = nil, refusal: String? = nil) {
         self.model = model
         self.countdown = countdown
+        self.refusal = refusal
         let tomorrow = Date().addingTimeInterval(86_400)
-        _label = State(initialValue: countdown?.label ?? "")
+        _label = State(initialValue: typed?.label ?? countdown?.label ?? "")
         _target = State(
-            initialValue: countdown?.targetAt
+            initialValue: typed?.targetAt ?? countdown?.targetAt
                 ?? Date(timeIntervalSinceReferenceDate: (tomorrow.timeIntervalSinceReferenceDate / 60).rounded() * 60))
-        _zone = State(initialValue: countdown?.timeZone ?? Zones.phone())
-        _alarm = State(initialValue: countdown?.alarm ?? false)
-        _repeats = State(initialValue: countdown?.repeats ?? .none)
-        _every = State(initialValue: countdown?.repeatEvery ?? 1)
+        _zone = State(initialValue: typed?.timeZone ?? countdown?.timeZone ?? Zones.phone())
+        _alarm = State(initialValue: typed?.alarm ?? countdown?.alarm ?? false)
+        _repeats = State(initialValue: typed?.repeats ?? countdown?.repeats ?? .none)
+        _every = State(initialValue: typed?.repeatEvery ?? countdown?.repeatEvery ?? 1)
     }
 
     private var draft: CountdownDraft {
@@ -223,10 +245,19 @@ struct CountdownEditor: View {
                 ForEach(draft.problems, id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }
+                if let error = refusal {
+                    Text(error)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("countdown-sheet-error")
+                }
                 if let countdown {
                     Section {
+                        // The dialog hangs on the button, so iOS shows it there.
+                        // On the form it opened 421 pt above, over the date
+                        // (pass of 2026-12-18).
                         Button("Delete Countdown", role: .destructive) { deleting = countdown }
                             .accessibilityIdentifier("delete-countdown")
+                            .confirmDelete($deleting, model: model) { dismiss() }
                     }
                 }
             }
@@ -237,7 +268,8 @@ struct CountdownEditor: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    // On the list at once. A refusal takes it off and says so.
+                    // On the list at once. A refusal takes it off and opens
+                    // the editor again with what was typed and why.
                     Button("Save") {
                         let (id, draft) = (countdown?.id, draft)
                         Task { await model.saveCountdown(id: id, draft) }
@@ -247,7 +279,6 @@ struct CountdownEditor: View {
                     .accessibilityIdentifier("save-countdown")
                 }
             }
-            .confirmDelete($deleting, model: model) { dismiss() }
             .onChange(of: zone) { old, new in target = CountdownDraft.sameWallClock(target, from: old, to: new) }
         }
     }

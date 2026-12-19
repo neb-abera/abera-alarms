@@ -97,6 +97,11 @@ struct AlarmsView: View {
     @State private var confirmingUnpair = false
     @State private var addingEvent = false
     @State private var editingRules = false
+    /// One editor for the list, outside its rows. Held by the row, it closed
+    /// the Rings picker and the unit menus as they opened on an alarm whose
+    /// row redraws its countdown every second (build 335, 2026-12-15), and
+    /// lost the number typed when abera.tech's answer redrew the list.
+    @State private var editing: EditRequest?
     var onScreen = true
 
     var body: some View {
@@ -123,7 +128,7 @@ struct AlarmsView: View {
                 ForEach(model.days, id: \.day) { group in
                     Section(DayHeading.text(for: group.day)) {
                         ForEach(group.alerts) { alert in
-                            EventRow(model: model, alert: alert, ticking: onScreen)
+                            EventRow(model: model, alert: alert, ticking: onScreen) { editing = $0 }
                         }
                     }
                 }
@@ -133,6 +138,9 @@ struct AlarmsView: View {
                 }
             }
             .navigationTitle("Calendar")
+            // A hard edge under the bar, so a row scrolled up does not show
+            // through the buttons (2026-12-15).
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .refreshable { await model.sync() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -165,6 +173,9 @@ struct AlarmsView: View {
             .sheet(isPresented: $editingRules) {
                 RulesView(model: model)
             }
+            .sheet(item: $editing) { request in
+                EventEditor(model: model, alert: request.alert, asksLead: request.asksLead)
+            }
             .confirmationDialog("Unpair this phone?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
                 Button("Unpair and remove its alarms", role: .destructive) { Task { await model.unpair() } }
             } message: {
@@ -179,8 +190,15 @@ enum DayHeading {
     static func text(for day: Date, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(day) { return "Today" }
         if calendar.isDateInTomorrow(day) { return "Tomorrow" }
-        return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        return RingDay.date(day, calendar: calendar)
     }
+}
+
+/// The event an editor opens on, and whether it asks for the lead first.
+struct EditRequest: Identifiable {
+    let alert: PlannedAlert
+    let asksLead: Bool
+    var id: String { alert.key }
 }
 
 struct EventRow: View {
@@ -189,15 +207,20 @@ struct EventRow: View {
     var ticking = true
     /// "alarm" on the Calendar tab, "day-event" on the Day tab.
     var idPrefix = "alarm"
-    @State private var editing = false
+    /// Opens the list's editor on this event.
+    var edit: (EditRequest) -> Void = { _ in }
     @State private var confirmingDelete = false
 
     var body: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(alert.title).font(.headline)
+                // An event with its alert off says so. Build 335 listed
+                // "alert 05:50" for one (2026-12-15).
                 Text(
-                    "Starts \(alert.startsAt, format: .dateTime.hour().minute()), alert \(alert.alertAt, format: .dateTime.hour().minute())"
+                    alert.type == AlertType.none
+                        ? "Starts \(alert.startsAt.formatted(date: .omitted, time: .shortened)), no alert"
+                        : "Starts \(alert.startsAt.formatted(date: .omitted, time: .shortened)), alert \(alert.alertAt.formatted(date: .omitted, time: .shortened))"
                 )
                 .font(.subheadline)
                 if let location = alert.location, !location.isEmpty {
@@ -218,16 +241,29 @@ struct EventRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("\(idPrefix)-\(alert.key)")
             .accessibilityHint(alert.isPending ? "" : "Opens the event to edit or delete it")
+            // VoiceOver's double tap opens the editor through this action,
+            // not through a touch on the row's center. A UI test's tap on the
+            // row's element opened nothing on the Day tab in 6 runs of 6
+            // (simulator pass of 2026-12-19).
+            .accessibilityAddTraits(alert.isPending ? [] : .isButton)
+            .accessibilityAction { openEditor() }
             .contentShape(Rectangle())
             // A new event can be changed once abera.tech has given it its key.
-            .onTapGesture { if !alert.isPending { editing = true } }
+            .onTapGesture { openEditor() }
             Spacer()
             if !alert.isPending {
-                TypeMenu(model: model, alert: alert, idPrefix: idPrefix == "alarm" ? "type" : "\(idPrefix)-type")
+                // Ring until stopped opens the editor with the cursor in
+                // "Before the start": one tap, then the number.
+                TypeMenu(model: model, alert: alert, idPrefix: idPrefix == "alarm" ? "type" : "\(idPrefix)-type") {
+                    // A sheet asked for while the menu is still closing is
+                    // dropped, so it opens once the menu has gone.
+                    let request = EditRequest(alert: alert, asksLead: true)
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        edit(request)
+                    }
+                }
             }
-        }
-        .sheet(isPresented: $editing) {
-            EventEditor(model: model, alert: alert)
         }
         .confirmationDialog(
             "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
@@ -257,6 +293,10 @@ struct EventRow: View {
         }
     }
 
+    private func openEditor() {
+        if !alert.isPending { edit(EditRequest(alert: alert, asksLead: false)) }
+    }
+
     private var status: String {
         if alert.isPending { return "Adding to Google Calendar" }
         if alert.acknowledged {
@@ -283,11 +323,14 @@ struct TypeMenu: View {
     @Bindable var model: AppModel
     let alert: PlannedAlert
     var idPrefix = "type"
+    /// After Ring until stopped is set: asks how long before the start.
+    var onAlarm: () -> Void = {}
 
     var body: some View {
         Menu {
             Button {
                 Task { await model.setType(alert, AlertType.alarm) }
+                onAlarm()
             } label: {
                 Label(TypeMenu.name(AlertType.alarm), systemImage: "alarm")
             }
@@ -356,38 +399,127 @@ struct DeleteChoices: View {
     }
 }
 
-/// A length typed as a number with its unit beside it: "30" and "minutes".
+/// A length typed as a number with its unit beside it: "30" and "minutes",
+/// or "1.5" and "hours". The keyboard has the region's decimal mark.
 struct SpanField: View {
     let title: String
     @Binding var span: TimeSpan
     let id: String
+    /// Set by the form to put the cursor here.
+    var focus: FocusState<Bool>.Binding?
+    /// What the field shows. Zero shows as an empty field with a grey 0, so
+    /// a typed number replaces it rather than landing beside it.
+    @State private var text: String
+    @State private var selection: TextSelection?
+    @Environment(\.dynamicTypeSize) private var textSize
 
+    init(title: String, span: Binding<TimeSpan>, id: String, focus: FocusState<Bool>.Binding? = nil) {
+        self.title = title
+        _span = span
+        self.id = id
+        self.focus = focus
+        _text = State(initialValue: DecimalAmount.text(span.wrappedValue.amount))
+    }
+
+    /// The title, the number, and the unit on one line, then the title
+    /// above the number and unit, then each on its own line. The unit's
+    /// word never breaks: build 335 showed "min-utes" at Accessibility XXXL
+    /// and clipped "Delay by" at the top of its row (2026-12-15).
+    ///
+    /// The layout follows the text size alone, as EveryRow's does. It was a
+    /// ViewThatFits. At Accessibility L, typing 1 turned "minutes" into
+    /// "minute", the row changed layout, the new field had no keyboard, and
+    /// the next key went nowhere (CI on Xcode 27, 2026-12-19).
     var body: some View {
-        LabeledContent(title) {
-            HStack {
-                // Zero shows as an empty field with a grey 0, so a typed
-                // number replaces it rather than landing beside it.
-                TextField(
-                    title,
-                    text: Binding(
-                        get: { span.amount == 0 ? "" : String(span.amount) },
-                        set: { span.amount = TimeSpan.amount(typed: $0) }),
-                    prompt: Text("0")
-                )
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 80)
-                .accessibilityIdentifier("\(id)-amount")
-                Picker(title, selection: $span.unit) {
-                    ForEach(TimeSpan.Unit.allCases, id: \.self) { unit in
-                        Text(unit.name(span.amount)).tag(unit)
-                    }
+        if textSize >= .accessibility3 {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                amount
+                unit
+            }
+        } else if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                HStack {
+                    amount
+                    unit
+                    Spacer(minLength: 0)
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("\(id)-unit")
+            }
+        } else {
+            HStack {
+                Text(title).lineLimit(1).fixedSize()
+                Spacer()
+                amount
+                unit
             }
         }
+    }
+
+    private var amount: some View {
+        TextField(title, text: $text, selection: $selection, prompt: Text("0"))
+            .keyboardType(.decimalPad)
+            .multilineTextAlignment(.trailing)
+            .frame(minWidth: 44, maxWidth: 80)
+            .fixedSize(horizontal: true, vertical: false)
+            .focused(optional: focus)
+            .accessibilityIdentifier("\(id)-amount")
+            .onChange(of: text) { _, typed in
+                let cleaned = DecimalAmount.clean(typed)
+                if cleaned != typed { text = cleaned }
+                span.amount = DecimalAmount.value(cleaned)
+            }
+            // Put there by the form, the cursor holds the whole number, so
+            // the digits typed next replace it.
+            .onChange(of: focus?.wrappedValue ?? false) { _, now in
+                if now, !text.isEmpty { selection = TextSelection(range: text.startIndex..<text.endIndex) }
+            }
+    }
+
+    private var unit: some View {
+        Picker(title, selection: $span.unit) {
+            ForEach(TimeSpan.Unit.allCases, id: \.self) { unit in
+                Text(unit.name(span.amount)).tag(unit)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .fixedSize()
+        .accessibilityIdentifier("\(id)-unit")
+    }
+}
+
+/// A number field for a length in a unit, with the region's decimal mark:
+/// 1.5 hours. Empty is 0.
+struct DecimalField: View {
+    let title: String
+    @Binding var amount: Double
+    var focus: FocusState<Bool>.Binding?
+    @State private var text: String
+
+    init(_ title: String, amount: Binding<Double>, focus: FocusState<Bool>.Binding? = nil) {
+        self.title = title
+        _amount = amount
+        self.focus = focus
+        _text = State(initialValue: DecimalAmount.text(amount.wrappedValue))
+    }
+
+    var body: some View {
+        TextField(title, text: $text, prompt: Text("0"))
+            .keyboardType(.decimalPad)
+            .focused(optional: focus)
+            .onChange(of: text) { _, typed in
+                let cleaned = DecimalAmount.clean(typed)
+                if cleaned != typed { text = cleaned }
+                amount = DecimalAmount.value(cleaned)
+            }
+    }
+}
+
+extension View {
+    /// `focused` when the form passes a focus, else nothing.
+    @ViewBuilder func focused(optional focus: FocusState<Bool>.Binding?) -> some View {
+        if let focus { focused(focus) } else { self }
     }
 }
 
@@ -398,6 +530,9 @@ struct AlertFields: View {
     @Binding var type: String
     @Binding var lead: TimeSpan
     var series = false
+    /// The cursor in "Before the start". Neb asked on 2026-12-15 for it to
+    /// go there the moment the alert becomes an alarm.
+    var leadFocus: FocusState<Bool>.Binding?
 
     var body: some View {
         Section {
@@ -409,17 +544,30 @@ struct AlertFields: View {
                     Text("Once").tag(AlertType.notification)
                 }
                 .accessibilityIdentifier("event-type")
-                SpanField(title: "Before the start", span: $lead, id: "event-lead")
+                SpanField(title: "Before the start", span: $lead, id: "event-lead", focus: leadFocus)
             }
         } footer: {
             Text(footer)
         }
+        .onChange(of: on) { was, now in
+            if LeadPrompt.opens(wasOn: was, wasType: type, isOn: now, isType: type) { askLead() }
+        }
+        .onChange(of: type) { was, now in
+            if LeadPrompt.opens(wasOn: on, wasType: was, isOn: on, isType: now) { askLead() }
+        }
+    }
+
+    /// The field appears with the switch, so the cursor goes in once it is there.
+    private func askLead() {
+        guard let leadFocus else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            leadFocus.wrappedValue = true
+        }
     }
 
     private var footer: String {
-        let when =
-            lead.amount == 0
-            ? "at the start" : "\(lead.amount) \(lead.unit.name(lead.amount)) before the start"
+        let when = lead.minutes == 0 ? "at the start" : "\(lead.words()) before the start"
         let what =
             !on
             ? "No alert. The event is on Google Calendar."
@@ -445,10 +593,15 @@ struct EventEditor: View {
     @State private var lead: TimeSpan
     @State private var scope = EditScope.occurrence
     @State private var confirmingDelete = false
+    @FocusState private var leadFocused: Bool
+    /// Opened from the type menu's Ring until stopped: the alert is an
+    /// alarm, and the cursor waits in "Before the start".
+    let asksLead: Bool
 
-    init(model: AppModel, alert: PlannedAlert) {
+    init(model: AppModel, alert: PlannedAlert, asksLead: Bool = false) {
         self.model = model
         self.alert = alert
+        self.asksLead = asksLead
         _title = State(initialValue: alert.title)
         _startsAt = State(initialValue: alert.startsAt)
         _length = State(initialValue: TimeSpan(minutes: alert.durationMinutes ?? NewEvent.defaultLength.minutes))
@@ -456,6 +609,10 @@ struct EventEditor: View {
         _alerts = State(initialValue: alert.type != AlertType.none)
         _type = State(initialValue: alert.type == AlertType.notification ? AlertType.notification : AlertType.alarm)
         _lead = State(initialValue: TimeSpan(minutes: alert.leadMinutes))
+        if asksLead {
+            _alerts = State(initialValue: true)
+            _type = State(initialValue: AlertType.alarm)
+        }
     }
 
     var body: some View {
@@ -471,7 +628,7 @@ struct EventEditor: View {
                     }
                     TextField("Location", text: $location)
                 }
-                AlertFields(on: $alerts, type: $type, lead: $lead, series: alert.recurring)
+                AlertFields(on: $alerts, type: $type, lead: $lead, series: alert.recurring, leadFocus: $leadFocused)
                 if alert.recurring {
                     Section {
                         Picker("Change", selection: $scope) {
@@ -488,12 +645,27 @@ struct EventEditor: View {
                     Text(problem).foregroundStyle(.red)
                 }
                 Section {
+                    // The dialog hangs on the button, so iOS shows it there.
+                    // On the form it opened 470 pt above (pass of 2026-12-18).
                     Button("Delete Event", role: .destructive) { confirmingDelete = true }
                         .accessibilityIdentifier("delete-event")
+                        .confirmationDialog(
+                            "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
+                        ) {
+                            DeleteChoices(model: model, alert: alert) { dismiss() }
+                        } message: {
+                            Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
+                        }
                 }
             }
             .navigationTitle("Edit Event")
             .navigationBarTitleDisplayMode(.inline)
+            .task {
+                // After the sheet rises, or the keyboard does not come up.
+                guard asksLead else { return }
+                try? await Task.sleep(for: .milliseconds(350))
+                leadFocused = true
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -509,13 +681,6 @@ struct EventEditor: View {
                     .disabled(!problems.isEmpty)
                     .accessibilityIdentifier("save-event")
                 }
-            }
-            .confirmationDialog(
-                "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
-            ) {
-                DeleteChoices(model: model, alert: alert) { dismiss() }
-            } message: {
-                Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
             }
         }
     }
@@ -556,6 +721,7 @@ struct NewEventView: View {
     @State private var alerts = true
     @State private var type = AlertType.alarm
     @State private var lead = TimeSpan(0, .minutes)
+    @FocusState private var leadFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -570,7 +736,7 @@ struct NewEventView: View {
                 } footer: {
                     Text("abera.tech adds it to your Google Calendar.")
                 }
-                AlertFields(on: $alerts, type: $type, lead: $lead)
+                AlertFields(on: $alerts, type: $type, lead: $lead, leadFocus: $leadFocused)
                 ForEach(problems, id: \.self) { problem in
                     Text(problem).foregroundStyle(.red)
                 }
@@ -633,8 +799,11 @@ struct StatusSection: View {
         if let until = model.state?.mutedUntil, until > Date() {
             Section {
                 HStack {
+                    // Mute silences calendar alerts. The Alarms tab's alarms
+                    // still ring, and the banner says so (2026-12-15).
                     Label(
-                        "Muted until \(until, format: .dateTime.weekday().hour().minute())", systemImage: "bell.slash"
+                        "Calendar alerts muted until \(until, format: .dateTime.weekday().hour().minute()). Alarms on the Alarms tab still ring.",
+                        systemImage: "bell.slash"
                     )
                     .accessibilityIdentifier("muted")
                     Spacer()
@@ -973,17 +1142,10 @@ struct TimerSheet: View {
                 Section {
                     LabeledContent("Length") {
                         HStack {
-                            TextField(
-                                "Length",
-                                text: Binding(
-                                    get: { length.amount == 0 ? "" : String(length.amount) },
-                                    set: { length.amount = TimeSpan.amount(typed: $0) }),
-                                prompt: Text("0")
-                            )
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 80)
-                            .accessibilityIdentifier("timer-amount")
+                            DecimalField("Length", amount: $length.amount)
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 80)
+                                .accessibilityIdentifier("timer-amount")
                             Picker("Unit", selection: $length.unit) {
                                 ForEach(TimerLength.Unit.allCases, id: \.self) { unit in
                                     Text(unit.name(length.amount)).tag(unit)
@@ -1084,46 +1246,42 @@ struct TimerPanel: View {
     /// end it.
     var typing: FocusState<Bool>.Binding
     @State private var length = TimerLength.standard
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(spacing: 6) {
             if model.timerEndsAt != nil {
                 RunningTimer(model: model, ticking: ticking, row: "countdown-row", cancel: "countdown-cancel")
             } else {
-                HStack(spacing: 12) {
-                    TextField(
-                        "Length",
-                        text: Binding(
-                            get: { length.amount == 0 ? "" : String(length.amount) },
-                            set: { length.amount = TimeSpan.amount(typed: $0) }),
-                        prompt: Text("0")
-                    )
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 72)
-                    .focused(typing)
-                    .accessibilityIdentifier("countdown-amount")
-                    Picker("Unit", selection: $length.unit) {
-                        ForEach(TimerLength.Unit.allCases, id: \.self) { unit in
-                            Text(unit.name(length.amount)).tag(unit)
+                // One line, then Start timer below the length, then each on
+                // its own line. At Accessibility XXXL build 335 set
+                // "minutes" one letter to a line and read "S…" for Start
+                // timer (2026-12-15). The layout follows the text size
+                // alone: a ViewThatFits changed layout when a typed digit
+                // changed the unit's word, and the new field had no
+                // keyboard (SpanField, CI on Xcode 27, 2026-12-19).
+                if textSize >= .accessibility3 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        amountField
+                        unitPicker
+                        startButton
+                    }
+                } else if textSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
+                            amountField
+                            unitPicker
+                            Spacer(minLength: 0)
                         }
+                        startButton
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .accessibilityIdentifier("countdown-unit")
-                    Spacer()
-                    Button {
-                        typing.wrappedValue = false
-                        Task { _ = await model.startTimer(length, label: "") }
-                    } label: {
-                        Text("Start timer")
-                            .font(.headline)
-                            .frame(minHeight: 32)
+                } else {
+                    HStack(spacing: 12) {
+                        amountField
+                        unitPicker
+                        Spacer()
+                        startButton
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!length.problems.isEmpty)
-                    .accessibilityIdentifier("countdown-start")
                 }
             }
             ForEach(length.problems, id: \.self) { problem in
@@ -1137,5 +1295,41 @@ struct TimerPanel: View {
             }
         }
         .padding(.horizontal)
+    }
+
+    private var amountField: some View {
+        DecimalField("Length", amount: $length.amount, focus: typing)
+            .multilineTextAlignment(.trailing)
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 72)
+            .accessibilityIdentifier("countdown-amount")
+    }
+
+    private var unitPicker: some View {
+        Picker("Unit", selection: $length.unit) {
+            ForEach(TimerLength.Unit.allCases, id: \.self) { unit in
+                Text(unit.name(length.amount)).tag(unit)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .fixedSize()
+        .accessibilityIdentifier("countdown-unit")
+    }
+
+    private var startButton: some View {
+        Button {
+            typing.wrappedValue = false
+            Task { _ = await model.startTimer(length, label: "") }
+        } label: {
+            Text("Start timer")
+                .font(.headline)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!length.problems.isEmpty)
+        .accessibilityIdentifier("countdown-start")
     }
 }

@@ -87,7 +87,7 @@ import Testing
         #expect(Reconciler.nextRing(of: routine, in: moved, now: at(7, 10), calendar: calendar) == at(8, 30))
         #expect(
             RingClock.text(for: routine, in: moved, at: at(7, 10), calendar: calendar)
-                == "Rings in 0 days 01:20:00, today, Mon 23 Nov at 08:30")
+                == "Rings in 01:20:00, today, Mon 23 Nov at 08:30")
         // Not under way: its new time is still ahead.
         #expect(AlarmList.underWay(routine, in: moved, now: at(7, 10), calendar: calendar) == nil)
         let shown = RoutineCycle.shown(routine, in: moved, now: at(7, 10), window: 10_800, calendar: calendar)

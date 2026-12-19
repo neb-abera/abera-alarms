@@ -58,7 +58,7 @@ case "${1:-}" in
       MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
       ${key_args[@]+"${key_args[@]}"} "${signing[@]}" \
       | grep -E '(error|warning):|\*\* ARCHIVE' || true
-    app="$(find "$ARCHIVE/Products" -maxdepth 3 -name 'AberaAlarms.app' -type d | head -1)"
+    app="$(find "$ARCHIVE/Products" -maxdepth 3 -name 'AberaAlarms.app' -type d | sed -n 1p)"
     if [ -z "$app" ]; then
       echo "error: no AberaAlarms.app in $ARCHIVE. It holds:" >&2
       find "$ARCHIVE" -maxdepth 4 >&2 || true

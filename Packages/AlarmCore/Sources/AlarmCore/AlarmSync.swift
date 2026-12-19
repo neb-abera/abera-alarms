@@ -337,6 +337,21 @@ public actor AlarmSync {
         return Date(timeIntervalSince1970: seconds)
     }
 
+    /// Gives each routine the time it was made, as near as the phone knows:
+    /// the one kept from an earlier sync, else the earlier of now and its
+    /// `updatedAt`. abera.tech sends no creation time.
+    private func stampMadeAt(_ server: AlertsState, at: Date) async -> AlertsState {
+        let kept = Dictionary(
+            (await lastServerState()?.routines ?? []).compactMap { routine in routine.madeAt.map { (routine.id, $0) } },
+            uniquingKeysWith: { first, _ in first })
+        var stamped = server
+        for index in stamped.routines.indices {
+            let routine = stamped.routines[index]
+            stamped.routines[index].madeAt = kept[routine.id] ?? min(at, routine.updatedAt ?? at)
+        }
+        return stamped
+    }
+
     private func lastServerState() async -> AlertsState? {
         guard let data = try? await documents.load(Self.stateName) else { return nil }
         return try? ServerDates.decoder().decode(AlertsState.self, from: data)
@@ -568,6 +583,7 @@ public actor AlarmSync {
     /// empty one a phone that never synced starts from.
     private func apply(_ server: AlertsState, keep: Bool = true) async -> SyncReport {
         let at = now()
+        let server = await stampMadeAt(server, at: at)
         let state = Self.shown(server, await routineChanges(), await completionChanges())
         let ledger = await loadLedger()
         let system: Set<UUID>

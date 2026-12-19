@@ -211,8 +211,8 @@ self_test() {
     mkdir -p "$dir/healthy/$(dirname "$wf")"
     cp "$wf" "$dir/healthy/$wf"
   done < <(list_values "$LIST" workflow)
-  wf="$(list_values "$LIST" workflow | head -1)"
-  first="$(list_values "$LIST" check | head -1)"
+  wf="$(list_values "$LIST" workflow | sed -n 1p)"
+  first="$(list_values "$LIST" check | sed -n 1p)"
 
   # Plants are written to a new file and moved over: sed -i and awk -i are
   # spelled differently or missing on GNU and BSD, and this runs on both.

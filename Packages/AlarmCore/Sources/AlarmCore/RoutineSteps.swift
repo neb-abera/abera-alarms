@@ -223,7 +223,10 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
     /// after its last save, or after `now` when the save time is not known.
     /// A routine on weekdays every week looks back 8 days for its last ring.
     /// Any other repeat finds its last ring however long ago, a month or a
-    /// year, and never one at or before its last save.
+    /// year, and never one at or before its last save. Neither takes a ring
+    /// at or before the alarm was made: build 335 showed a new alarm as rung
+    /// today at a time before it was made (2026-12-15). A later save keeps
+    /// today's ring and its steps to go.
     public static func around(_ routine: Routine, now: Date, calendar: Calendar) -> (
         current: RoutineCycle?, next: RoutineCycle?
     ) {
@@ -242,14 +245,18 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
             }
             return (current, next)
         }
-        let previous: Date?
+        let last: Date?
         if schedule.fitsSystemRepeat {
-            previous = RoutineRing.latestRing(schedule, atOrBefore: now, window: 8 * 86_400, calendar: calendar)
+            last = RoutineRing.latestRing(schedule, atOrBefore: now, window: 8 * 86_400, calendar: calendar)
         } else {
-            previous = schedule.lastFire(atOrBefore: now, calendar: calendar).flatMap { ring -> Date? in
+            last = schedule.lastFire(atOrBefore: now, calendar: calendar).flatMap { ring -> Date? in
                 if let saved = routine.updatedAt, ring <= saved { return nil }
                 return ring
             }
+        }
+        let previous = last.flatMap { ring -> Date? in
+            if let made = routine.madeAt, ring <= made { return nil }
+            return ring
         }
         let next = schedule.nextFire(after: now, calendar: calendar)
         var current = previous.flatMap { ringing(routine, at: $0, calendar: calendar) }
@@ -300,6 +307,7 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
             }
             guard let ring = before else { break }
             if let saved = routine.updatedAt, !schedule.fitsSystemRepeat, ring <= saved { break }
+            if let made = routine.madeAt, ring <= made { break }
             planned.append(ring)
             back = ring
             if ringing(routine, at: ring, calendar: calendar) != nil { break }
@@ -308,6 +316,8 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
         planned += schedule.addedRings(
             routine.exceptions, from: now.addingTimeInterval(-slack), through: now.addingTimeInterval(400 * 86_400),
             calendar: calendar)
+        // No ring from before the alarm was made.
+        if let made = routine.madeAt { planned.removeAll { $0 <= made } }
         var cycles = planned.compactMap { ringing(routine, at: $0, calendar: calendar) }
         cycles += moved(routine, before: earliest, now: now, calendar: calendar)
         var seen = Set<String>()

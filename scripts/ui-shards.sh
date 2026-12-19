@@ -397,31 +397,33 @@ c skip $first_class" "$0" --check-root "$plant"
   expect 0 "-only-testing:$TARGET/$WARM_UP" "the warm-up selects its class" args warm-up
 
   # xcodebuild logs, in the words of the CI runs of 2026-11-30.
+  # sed reads all its input. head left the writer to die of SIGPIPE under
+  # pipefail, and make failed with Error 141 (CI run 50425472145).
   log="$dir/xcodebuild.log"
   line() { printf "Test Case '-[%s.%s %s]' %s\n" "$TARGET" "${1%%/*}" "${1##*/}" "$2"; }
   all_passed() { tests "$dir/healthy" "$1" | while IFS= read -r t; do line "$t" "started (Iteration 1 of 2)."; line "$t" "passed (12.345 seconds)."; done; }
-  first="$(tests "$dir/healthy" "$(names | head -1)" | head -1)"
-  second="$(tests "$dir/healthy" "$(names | head -1)" | sed -n 2p)"
-  other="$(tests "$dir/healthy" "$(names | tail -1)" | head -1)"
+  first="$(tests "$dir/healthy" "$(names | sed -n 1p)" | sed -n 1p)"
+  second="$(tests "$dir/healthy" "$(names | sed -n 1p)" | sed -n 2p)"
+  other="$(tests "$dir/healthy" "$(names | tail -1)" | sed -n 1p)"
 
-  all_passed "$(names | head -1)" > "$log"
-  expect 0 "tests passed or were skipped" "a log with every test of the shard passes" verify "$dir/healthy" "$(names | head -1)" "$log"
+  all_passed "$(names | sed -n 1p)" > "$log"
+  expect 0 "tests passed or were skipped" "a log with every test of the shard passes" verify "$dir/healthy" "$(names | sed -n 1p)" "$log"
   expect 1 "  - $other" "a log from the wrong shard names what is missing" verify "$dir/healthy" "$(names | tail -1)" "$log"
   grep -vF -- "${first##*/}]' passed" "$log" > "$log.short"
-  expect 1 "  - $first" "a test that did not finish is named" verify "$dir/healthy" "$(names | head -1)" "$log.short"
+  expect 1 "  - $first" "a test that did not finish is named" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.short"
   { cat "$log"; line "$other" "passed (1.000 seconds)."; } > "$log.extra"
-  expect 1 "does not hold" "a test from another shard in the log is reported" verify "$dir/healthy" "$(names | head -1)" "$log.extra"
+  expect 1 "does not hold" "a test from another shard in the log is reported" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.extra"
 
   timeout="exceeded execution time allowance of 2 minutes. The test may have hung."
   { grep -vF -- "${first##*/}]' passed" "$log"; line "$first" "$timeout"; } > "$log.timeout"
   expect 0 "$first" "a test that ran out of time is offered for one more run" timed_out "$log.timeout"
-  expect 1 "  - $first" "and the shard is not done without it" verify "$dir/healthy" "$(names | head -1)" "$log.timeout"
+  expect 1 "  - $first" "and the shard is not done without it" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.timeout"
   line "$first" "passed (30.000 seconds)." > "$log.rerun"
-  expect 0 "tests passed or were skipped" "the shard is done once the rerun passes" verify "$dir/healthy" "$(names | head -1)" "$log.timeout" "$log.rerun"
+  expect 0 "tests passed or were skipped" "the shard is done once the rerun passes" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.timeout" "$log.rerun"
   { grep -vF -- "${first##*/}]' passed" "$log"; line "$first" "$timeout"; line "$first" "passed (124.501 seconds)."; } > "$log.late"
   expect 0 "$first" "a test Xcode marks passed right after it ran out of time is offered for one more run" timed_out "$log.late"
-  expect 1 "  - $first" "and that pass does not finish the shard" verify "$dir/healthy" "$(names | head -1)" "$log.late"
-  expect 0 "tests passed or were skipped" "its rerun's pass does" verify "$dir/healthy" "$(names | head -1)" "$log.late" "$log.rerun"
+  expect 1 "  - $first" "and that pass does not finish the shard" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.late"
+  expect 0 "tests passed or were skipped" "its rerun's pass does" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.late" "$log.rerun"
   { grep -vF -- "${second##*/}]' passed" "$log.timeout"; line "$second" "failed (40.000 seconds)."; line "$second" "failed (41.000 seconds)."; } > "$log.failed"
   expect 1 "failed and did not pass on their retry" "no rerun when a test failed twice" timed_out "$log.failed"
   { cat "$log.timeout"; line "$second" "failed (40.000 seconds)."; } > "$log.retried"
@@ -432,14 +434,14 @@ c skip $first_class" "$0" --check-root "$plant"
   # Through the script, as CI calls it: inside expect's || set -e is off,
   # and a set -e exit cannot show.
   expect 0 "$second" "a test that failed once and lost its retry with its runner is offered for one more run" bash "$SELF" --timed-out "$log.lost"
-  expect 1 "  - $second" "and the shard is not done without it" verify "$dir/healthy" "$(names | head -1)" "$log.lost"
+  expect 1 "  - $second" "and the shard is not done without it" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.lost"
   line "$second" "passed (60.000 seconds)." > "$log.lost-rerun"
-  expect 0 "tests passed or were skipped" "the shard is done once that rerun passes" verify "$dir/healthy" "$(names | head -1)" "$log.lost" "$log.lost-rerun"
+  expect 0 "tests passed or were skipped" "the shard is done once that rerun passes" verify "$dir/healthy" "$(names | sed -n 1p)" "$log.lost" "$log.lost-rerun"
   expect 1 "no test ran out of time" "no rerun without a timeout" timed_out "$log"
   # Every test finished here, so no test hung and none timed out.
   { grep -vF -- "${second##*/}]' passed" "$log"; line "$second" "failed (40.000 seconds)."; line "$second" "started (Iteration 2 of 2)."; line "$second" "failed (41.000 seconds)."; } > "$log.failed-only"
   expect 1 "failed and did not pass on their retry" "a test that failed twice is named when nothing timed out" bash "$SELF" --timed-out "$log.failed-only"
-  { cat "$log"; tests "$dir/healthy" "$(names | head -1)" | head -4 | while IFS= read -r t; do line "$t" "$timeout"; done; } \
+  { cat "$log"; tests "$dir/healthy" "$(names | sed -n 1p)" | sed -n 1,4p | while IFS= read -r t; do line "$t" "$timeout"; done; } \
     | grep -vF -- "]' passed" > "$log.many"
   expect 1 "more than $MAX_RERUN" "no rerun when the simulator times out again and again" timed_out "$log.many"
 

@@ -14,7 +14,7 @@ public struct TimerLength: Equatable, Sendable {
         }
 
         /// "minute" or "minutes", for the amount shown.
-        public func name(_ amount: Int) -> String {
+        public func name(_ amount: Double) -> String {
             amount == 1 ? String(rawValue.dropLast()) : rawValue
         }
     }
@@ -23,17 +23,21 @@ public struct TimerLength: Equatable, Sendable {
     public static let longest = 7 * 86_400
     public static let standard = TimerLength(10, .minutes)
 
-    public var amount: Int
+    /// As typed, with any decimal: 1.5 hours.
+    public var amount: Double
     public var unit: Unit
 
     public init(_ amount: Int, _ unit: Unit) {
+        self.init(Double(amount), unit)
+    }
+
+    public init(_ amount: Double, _ unit: Unit) {
         self.amount = amount
         self.unit = unit
     }
 
-    public var seconds: Int {
-        amount.multipliedReportingOverflow(by: unit.seconds).overflow ? .max : amount * unit.seconds
-    }
+    /// Whole seconds: 1.5 hours is 5400.
+    public var seconds: Int { DecimalAmount.whole(amount, times: unit.seconds) }
 
     /// Empty when the timer can start.
     public var problems: [String] {

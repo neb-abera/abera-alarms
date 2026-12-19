@@ -98,7 +98,9 @@ final class RestModel {
     private init() {
         let demo = ProcessInfo.processInfo.arguments.contains("-demo")
         store = demo ? nil : .standard
-        system = !demo
+        // `-demo-lock-screen` puts the rest on the Lock Screen as on the
+        // phone, as it does the workout, so a test sees its problem.
+        system = !demo || ProcessInfo.processInfo.arguments.contains("-demo-lock-screen")
         rest = store?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Rest.self, from: $0) } ?? Rest()
         onLockScreen = !demo && !Activity<RestAttributes>.activities.isEmpty
     }
@@ -173,7 +175,7 @@ final class RestModel {
             attributes: attributes,
             stopIntent: nil,
             secondaryIntent: nil,
-            sound: .default)
+            sound: AlarmKitScheduler.sound(PhoneSettings.defaultSound))
         _ = try? await AlarmManager.shared.schedule(id: Self.alarmID, configuration: configuration)
     }
 }

@@ -8,8 +8,8 @@
 set -euo pipefail
 floor="${1:?usage: coverage.sh <floor>}"
 
-profile="$(find -L .build -name default.profdata -path '*codecov*' | head -1)"
-binary="$(find -L .build -maxdepth 3 \( -name 'AlarmCoreTests.so' -o -name 'AlarmCorePackageTests.xctest' \) | head -1)"
+profile="$(find -L .build -name default.profdata -path '*codecov*' | sed -n 1p)"
+binary="$(find -L .build -maxdepth 3 \( -name 'AlarmCoreTests.so' -o -name 'AlarmCorePackageTests.xctest' \) | sed -n 1p)"
 [ -n "$profile" ] && [ -n "$binary" ] || { echo "error: no coverage data. Run swift test --enable-code-coverage first." >&2; exit 1; }
 
 report="$(llvm-cov report "$binary" -instr-profile "$profile" -ignore-filename-regex='(\.build|Tests)/')"

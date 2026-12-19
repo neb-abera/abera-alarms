@@ -115,6 +115,12 @@ public struct Remaining: Equatable, Sendable {
         "\(days) \(days == 1 ? "day" : "days") " + String(format: "%02d:%02d:%02d", hours, minutes, seconds)
     }
 
+    /// The clock with no "0 days" in front: "06:12:33", or "1 day 06:12:33".
+    /// "Rings in 0 days 23:36:04" led with zero days (2026-12-15).
+    public var short: String {
+        days == 0 ? String(format: "%02d:%02d:%02d", hours, minutes, seconds) : clock
+    }
+
     /// The clock, or "Passed 2 days 03:04:05 ago" once the target has gone.
     public var text: String { passed ? "Passed \(clock) ago" : clock }
 }

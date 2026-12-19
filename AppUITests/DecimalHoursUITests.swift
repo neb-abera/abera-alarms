@@ -1,0 +1,246 @@
+import XCTest
+
+/// Every field with an hours unit takes a decimal, with the region's
+/// decimal mark on the keyboard, and Ring until stopped asks for the lead
+/// time at once. Neb reported both on 2026-12-15: "I can't do decimals in
+/// hours for alarms. That's a failure." and "it should immediately give me
+/// the option to set the alert start duration". A class of its own, so CI
+/// runs it apart from AlarmsUITests (scripts/ui-shards.sh).
+@MainActor
+final class DecimalHoursUITests: AlarmsUITestCase {
+    private static let largeText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+
+    private func row(_ app: XCUIApplication, _ key: String) -> XCUIElement {
+        app.descendants(matching: .any)["alarm-\(key)"]
+    }
+
+    private func focused(_ field: XCUIElement) -> Bool {
+        (field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false
+    }
+
+    private func showAllEvents(_ app: XCUIApplication) {
+        let button = app.segmentedControls.buttons["All events"]
+        for _ in 0..<5 {
+            guard !button.exists else { break }
+            app.collectionViews.firstMatch.swipeDown()
+        }
+        button.tap()
+    }
+
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<8 {
+            guard !(element.exists && element.isHittable) else { break }
+            app.collectionViews.firstMatch.swipeUp()
+        }
+    }
+
+    /// The field emptied from its end, then `text` typed.
+    private func type(_ text: String, into field: XCUIElement) {
+        let old = (field.value as? String) ?? ""
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2))
+        // One key at a time, as a thumb types, each checked before the next.
+        // A burst of three keys on Xcode 27 left "1" or "1." in the Delay
+        // field (CI, 2026-12-16). A key that never lands still fails here.
+        var shown = ""
+        for key in text {
+            field.typeText(String(key))
+            shown.append(key)
+            let landed = NSPredicate(format: "value == %@", shown)
+            let wait = XCTNSPredicateExpectation(predicate: landed, object: field)
+            XCTAssertEqual(
+                XCTWaiter().wait(for: [wait], timeout: 3), .completed,
+                "\(key) did not land: the field shows \(field.value ?? "nothing")")
+        }
+    }
+
+    // MARK: Ring until stopped asks for the lead
+
+    func testRingUntilStoppedPutsTheCursorInBeforeTheStart() {
+        ringUntilStoppedAsksForTheLead(launch())
+    }
+
+    func testRingUntilStoppedPutsTheCursorInBeforeTheStartAtLargeText() {
+        ringUntilStoppedAsksForTheLead(launch(Self.largeText[0], Self.largeText[1]))
+    }
+
+    /// One tap on Ring until stopped, then the number: the editor is up with
+    /// the cursor in Before the start and the old lead selected, so the keys
+    /// typed next replace it.
+    private func ringUntilStoppedAsksForTheLead(_ app: XCUIApplication) {
+        XCTAssertTrue(row(app, "standup").waitForExistence(timeout: 10))
+        showAllEvents(app)
+        let type = app.buttons["type-dinner"]
+        scrollTo(type, in: app)
+        XCTAssertTrue(type.waitForExistence(timeout: 5), app.debugDescription)
+        type.tap()
+        app.buttons["Ring until stopped"].tap()
+
+        let lead = app.textFields["event-lead-amount"]
+        XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(poll(5) { self.focused(lead) }, "the cursor is not in Before the start")
+        XCTAssertTrue(app.keyboards.keys["."].exists, "the keyboard has no decimal point")
+        XCTAssertEqual(app.switches["event-alert"].value as? String, "1")
+        app.typeText("1.5")
+        XCTAssertEqual(lead.value as? String, "1.5")
+        choose("hours", from: "event-lead-unit", in: app)
+        let save = app.buttons["save-event"]
+        reach(save, in: app, above: true)
+        save.tap()
+        XCTAssertTrue(waitForGone(lead))
+        XCTAssertTrue(waitFor(type, labelContaining: "Ring until stopped"), type.label)
+
+        // The editor opens on what was saved: 1.5 hours.
+        let dinner = row(app, "dinner")
+        scrollTo(dinner, in: app)
+        dinner.tap()
+        XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(lead.value as? String, "1.5")
+        XCTAssertTrue(
+            app.buttons["event-lead-unit"].firstMatch.label.contains("hours"),
+            app.buttons["event-lead-unit"].firstMatch.label)
+        XCTAssertFalse(focused(lead), "a tap on the event put the cursor in the lead")
+    }
+
+    /// The switch turned on in a new event puts the cursor in Before the start.
+    func testTurningTheAlertOnPutsTheCursorInBeforeTheStart() {
+        let app = launch()
+        XCTAssertTrue(row(app, "standup").waitForExistence(timeout: 10))
+        app.buttons["new-event"].tap()
+        let alert = app.switches["event-alert"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.switches.firstMatch.tap()
+        XCTAssertTrue(waitFor(alert, value: "0"), alert.debugDescription)
+        alert.switches.firstMatch.tap()
+        let lead = app.textFields["event-lead-amount"]
+        XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(poll(5) { self.focused(lead) }, "the cursor is not in Before the start")
+        app.typeText("0.5")
+        XCTAssertEqual(lead.value as? String, "0.5")
+    }
+
+    // MARK: Decimal hours
+
+    func testANewEventTakesDecimalHours() {
+        let app = launch()
+        XCTAssertTrue(row(app, "standup").waitForExistence(timeout: 10))
+        app.buttons["new-event"].tap()
+        let length = app.textFields["event-length-amount"]
+        XCTAssertTrue(length.waitForExistence(timeout: 5))
+        replace(length, with: "1.5", in: app)
+        XCTAssertEqual(length.value as? String, "1.5")
+        choose("hours", from: "event-length-unit", in: app)
+        let lead = app.textFields["event-lead-amount"]
+        replace(lead, with: "2.25", in: app)
+        choose("hours", from: "event-lead-unit", in: app)
+        XCTAssertTrue(
+            app.staticTexts["Rings 2.25 hours before the start until you stop it, on the phone and through Pushover."]
+                .waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["add-event"].isEnabled)
+    }
+
+    func testATimerRunsForADecimalLength() {
+        timer(launch(tab: "Timer"))
+    }
+
+    /// At Accessibility L each key typed keeps the keyboard. A typed digit
+    /// changes the unit's word, and a layout chosen by fit then rebuilt the
+    /// field without its keyboard (CI on Xcode 27, 2026-12-19).
+    func testATimerRunsForADecimalLengthAtLargeText() {
+        timer(launch(Self.largeText[0], Self.largeText[1], tab: "Timer"))
+    }
+
+    private func timer(_ app: XCUIApplication) {
+        let amount = app.textFields["countdown-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 10), app.debugDescription)
+        type("1.5", into: amount)
+        XCTAssertEqual(amount.value as? String, "1.5")
+        XCTAssertTrue(app.keyboards.keys["."].exists, "the keyboard has no decimal point")
+        app.buttons["countdown-start"].tap()
+        let row = app.descendants(matching: .any)["countdown-row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(row.label.contains("1:2") || row.label.contains("1:30"), row.label)
+        app.buttons["countdown-cancel"].tap()
+        XCTAssertTrue(waitForGone(row))
+    }
+
+    func testADelayTakesDecimalHours() {
+        delay(launch("-demo-ring-soon", tab: nil), typing: "1.5", mark: ".")
+    }
+
+    /// In a region that writes 1,5, the keyboard has a comma and 1,5 hours works.
+    func testADelayTakesTheRegionsDecimalMark() {
+        delay(launch("-demo-ring-soon", "-AppleLocale", "de_DE", tab: nil), typing: "1,5", mark: ",")
+    }
+
+    func testADelayTakesDecimalHoursAtLargeText() {
+        delay(launch("-demo-ring-soon", Self.largeText[0], Self.largeText[1], tab: nil), typing: "1.5", mark: ".")
+    }
+
+    private func delay(_ app: XCUIApplication, typing text: String, mark: String) {
+        let delay = app.buttons["ring-delay-Gym"]
+        XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(delay, in: app)
+        delay.tap()
+        let amount = app.textFields["delay-span-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
+        type(text, into: amount)
+        XCTAssertTrue(app.keyboards.keys[mark].exists, "the keyboard has no \(mark)")
+        XCTAssertEqual(amount.value as? String, text)
+        choose("hours", from: "delay-span-unit", in: app)
+        XCTAssertTrue(app.buttons["delay-save"].isEnabled)
+        app.buttons["delay-save"].tap()
+        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        XCTAssertTrue(waitFor(time, labelContaining: "Delayed 1 h 30 min"), time.label)
+    }
+
+    /// Every 1.5 hours goes to abera.tech as every 90 minutes, and the
+    /// editor opens on 1.5 hours.
+    func testAnAlarmRepeatsEveryOneAndAHalfHours() {
+        let app = launch(tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        let save = app.buttons["save-routine"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        choose("Every…", from: "routine-repeat", in: app)
+        let amount = app.textFields["routine-every-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
+        replace(amount, with: "1.5", in: app)
+        choose("hours", from: "routine-every-unit", in: app)
+        XCTAssertEqual(amount.value as? String, "1.5")
+        let note = app.staticTexts["repeat-note"]
+        reveal(note, in: app)
+        XCTAssertTrue(waitFor(note, labelContaining: "Repeats: Every 90 minutes, from "), note.label)
+        save.tap()
+        let added = routine(app, "Alarm")
+        XCTAssertTrue(added.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(added.label.contains("Alarm, Every 90 minutes"), added.label)
+
+        added.tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(amount.value as? String, "1.5")
+        XCTAssertTrue(
+            app.buttons["routine-every-unit"].firstMatch.label.contains("hours"),
+            app.buttons["routine-every-unit"].firstMatch.label)
+    }
+
+    /// Part of a day cannot keep the time on the clock: the editor says so
+    /// and Save waits.
+    func testPartOfADayIsRefused() {
+        let app = launch(tab: nil)
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        let save = app.buttons["save-routine"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        choose("Every…", from: "routine-repeat", in: app)
+        let amount = app.textFields["routine-every-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
+        replace(amount, with: "1.5", in: app)
+        choose("days", from: "routine-every-unit", in: app)
+        let problem = app.staticTexts[
+            "Days, weeks, months, and years repeat in whole numbers. Use hours for part of a day."]
+        reveal(problem, in: app)
+        XCTAssertTrue(problem.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(save.isEnabled)
+    }
+}
