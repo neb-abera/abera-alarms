@@ -51,7 +51,11 @@ final class DayUITests: AlarmsUITestCase {
         for _ in 0..<6 {
             let inside = strip.frame.insetBy(dx: 4, dy: 0)
             if chip.frame.minX >= inside.minX && chip.frame.maxX <= inside.maxX { break }
-            if chip.frame.maxX > inside.maxX { strip.swipeLeft(velocity: .slow) } else { strip.swipeRight(velocity: .slow) }
+            if chip.frame.maxX > inside.maxX {
+                strip.swipeLeft(velocity: .slow)
+            } else {
+                strip.swipeRight(velocity: .slow)
+            }
         }
         chip.tap()
         XCTAssertTrue(poll(5) { chip.isSelected }, app.debugDescription)
