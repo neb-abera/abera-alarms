@@ -95,6 +95,10 @@ struct ExceptionSheet: View {
     let routineDays: [Int]
     let save: (RoutineException) -> Void
     var delete: ((UUID) -> Void)?
+    /// The alarm's other saved changes. The summary and the overlap check
+    /// read them. In build 408 the summary said the normal time came back
+    /// on a day another change already moved (2026-12-19).
+    var others: [RoutineException] = []
     @Environment(\.dismiss) private var dismiss
 
     @State private var from: Date
@@ -107,13 +111,14 @@ struct ExceptionSheet: View {
 
     init(
         editing: Editing, schedule: RoutineSchedule, routineDays: [Int], save: @escaping (RoutineException) -> Void,
-        delete: ((UUID) -> Void)? = nil
+        delete: ((UUID) -> Void)? = nil, others: [RoutineException] = []
     ) {
         self.editing = editing
         self.schedule = schedule
         self.routineDays = routineDays
         self.save = save
         self.delete = delete
+        self.others = others
         let calendar = Calendar.current
         func date(_ day: CivilDate?) -> Date {
             day.flatMap { calendar.date(from: DateComponents(year: $0.year, month: $0.month, day: $0.day)) } ?? Date()
@@ -154,7 +159,12 @@ struct ExceptionSheet: View {
             days: limited ? days.sorted() : nil)
     }
 
-    private var problems: [String] { RoutineException.problems([exception], for: schedule) }
+    private var problems: [String] {
+        let exception = exception
+        let overlapping = others.filter { $0.id != exception.id && exception.overlaps($0) }
+        return RoutineException.problems([exception], for: schedule)
+            + overlapping.map { "\(exception.rangeText) and \($0.rangeText) cover the same day." }
+    }
 
     /// "Rings at 05:30 on 14 days, then at 06:45 again from Tue 30 Dec."
     private var preview: String {
@@ -163,8 +173,14 @@ struct ExceptionSheet: View {
         let count = exception.dayCount(for: schedule)
         let normal = String(format: "%02d:%02d", schedule.hour, schedule.minute)
         let what = exception.off ? "Off" : "Rings at \(exception.timeText)"
-        let after = end.adding(days: 1).map { RoutineException.dayText($0) } ?? ""
+        let next = end.adding(days: 1)
+        let after = next.map { RoutineException.dayText($0) } ?? ""
         let days = count == 1 ? "1 day" : "\(count) days"
+        if !schedule.isElapsedInterval, let next,
+            let following = schedule.exception(on: next, in: others.filter { $0.id != exception.id })
+        {
+            return "\(what) on \(days), then \(following.off ? "off" : following.timeText) from \(after)."
+        }
         return schedule.isElapsedInterval
             ? "\(what) on \(days). Its times come back from \(after)."
             : "\(what) on \(days), then \(normal) again from \(after)."
