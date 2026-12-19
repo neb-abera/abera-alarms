@@ -175,7 +175,7 @@ final class RestModel {
             attributes: attributes,
             stopIntent: nil,
             secondaryIntent: nil,
-            sound: .default)
+            sound: AlarmKitScheduler.sound(PhoneSettings.defaultSound))
         _ = try? await AlarmManager.shared.schedule(id: Self.alarmID, configuration: configuration)
     }
 }

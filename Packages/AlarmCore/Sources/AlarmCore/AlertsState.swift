@@ -298,9 +298,13 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
     ]
     public static let maxLeaveBufferMinutes = 240
 
-    /// The sounds the app bundles, as the server names them, with their labels.
+    /// "default", as abera.tech names the choice no one has changed.
+    public static let defaultSound = "default"
+
+    /// The sounds the app bundles, as the server names them, with their
+    /// labels. "default" plays Siren (`AlarmSound`).
     public static let sounds: [(value: String, label: String)] = [
-        ("default", "iPhone default"), ("pulse", "Pulse"), ("chime", "Chime"), ("rise", "Rise"), ("siren", "Siren"),
+        ("default", "Default (Siren)"), ("pulse", "Pulse"), ("chime", "Chime"), ("rise", "Rise"), ("siren", "Siren"),
         ("beacon", "Beacon"),
     ]
 
@@ -319,7 +323,7 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
         case sound, snoozeMinutes, leaveBufferMinutes, travelMode, homeAddress
     }
 
-    /// A sound this build does not bundle plays the iPhone default. Snooze
+    /// A sound this build does not bundle plays Siren (`AlarmSound`). Snooze
     /// stays within 1 to 30 minutes. An older server sends none of the
     /// last three.
     init(
