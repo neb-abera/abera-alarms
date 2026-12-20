@@ -58,5 +58,15 @@ import Testing
         _ = await sync.acknowledgeRoutine(id: routineID)
         _ = await sync.acknowledge(key: step)
         #expect(await alarms.alarms[ring]?.fireAt == at(7, 32))
+
+        // 07:32: the moved ring and its step ring. iOS wakes the app, which
+        // syncs. The sync leaves both ringing until Stop.
+        clock.withLock { $0 = at(7, 32, 5) }
+        await alarms.startRinging(ring)
+        await alarms.startRinging(AlarmID.of(key: step))
+        let stopsBefore = await alarms.stops.count
+        _ = await sync.sync()
+        #expect(await alarms.stops.count == stopsBefore)
+        #expect(Set(try await alarms.ringingIDs()) == [ring, AlarmID.of(key: step)])
     }
 }

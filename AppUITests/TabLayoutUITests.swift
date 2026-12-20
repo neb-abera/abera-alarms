@@ -96,14 +96,19 @@ final class TabLayoutUITests: AlarmsUITestCase {
     /// Scrolled partway, the Day tab shows no row under the tab bar and none
     /// behind the navigation bar's buttons.
     func testNoDayRowShowsThroughTheBars() {
-        let app = launch("-demo-day", tab: "Day")
+        // At XXXL the demo day overflows the screen at any hour. At default
+        // text, late in the day, it fit, the drag did not scroll, and the
+        // band below measured the large title.
+        let app = launch("-demo-day", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL", tab: "Day")
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         let window = app.windows.firstMatch.frame
+        let large = app.navigationBars.firstMatch.frame.height
         let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         let bar = tabBar(app)
         let nav = app.navigationBars.firstMatch.frame
+        XCTAssertLessThan(nav.height, large, "the Day tab did not scroll, so its large title still fills the bar")
         let shot = XCUIScreen.main.screenshot()
         // Below the floating tab bar, clear of the screen's round corners.
         let below = CGRect(x: 30, y: bar.maxY + 4, width: window.width - 60, height: window.maxY - bar.maxY - 12)
