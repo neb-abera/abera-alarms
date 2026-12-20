@@ -69,6 +69,21 @@ xcrun simctl list devices | grep "$device"
 # (51 s to launch the app on the xcode-27 runner) inside its two minutes.
 xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" -b
+# On an Intel Mac, SpringBoard crashes in -[SBHRippleSimulation clear] as a
+# widget lands on the Home Screen, and the widget is never placed. Both
+# WidgetUITests failed that way on the MacBook's iOS 26.5 simulator, with
+# eleven such crash reports from 17 to 19 December 2026, a fresh simulator
+# included. The arm64 runners in CI do not crash. Add Widget always plays
+# the ripple. A drop skips it under Reduce Motion, so on x86_64
+# AppUITests/WidgetUITests.swift drags the widget and Reduce Motion is on.
+# SpringBoard reads it at start, so the simulator boots again the first time.
+if [ "$(uname -m)" = x86_64 ] &&
+  [ "$(xcrun simctl spawn "$device" defaults read com.apple.Accessibility ReduceMotionEnabled 2>/dev/null)" != 1 ]; then
+  xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+  xcrun simctl shutdown "$device"
+  xcrun simctl boot "$device"
+  xcrun simctl bootstatus "$device" -b
+fi
 echo "timing: simulator ready at ${SECONDS} s"
 # The Photos picker still said Loading 113 s after it opened in the first
 # test to use it, on both tries, and the shard failed (Xcode 27 steps, main,
