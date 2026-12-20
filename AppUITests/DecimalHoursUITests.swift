@@ -46,10 +46,12 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         for key in text {
             field.typeText(String(key))
             shown.append(key)
-            let landed = NSPredicate(format: "value == %@", shown)
-            let wait = XCTNSPredicateExpectation(predicate: landed, object: field)
-            XCTAssertEqual(
-                XCTWaiter().wait(for: [wait], timeout: 3), .completed,
+            // Polled, with time for a slow runner. A 3 s predicate wait timed
+            // out on a CI runner at a third of its usual speed while the field
+            // already showed the key (2026-12-19).
+            let expected = shown
+            XCTAssertTrue(
+                poll(10) { (field.value as? String) == expected },
                 "\(key) did not land: the field shows \(field.value ?? "nothing")")
         }
     }
