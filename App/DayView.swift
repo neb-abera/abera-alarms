@@ -126,7 +126,8 @@ struct DayView: View {
                         editing: changing.editing, schedule: changing.routine.schedule,
                         routineDays: changing.routine.days,
                         save: { exception in Task { await model.saveException(changing.routine, exception) } },
-                        delete: { id in Task { await model.deleteException(changing.routine, id: id) } })
+                        delete: { id in Task { await model.deleteException(changing.routine, id: id) } },
+                        others: changing.routine.exceptions)
                 case .delay(let delaying):
                     if let routine = model.routines.first(where: { $0.id == delaying.routineID }) {
                         DelaySheet(model: model, routine: routine, cycle: delaying.cycle)
