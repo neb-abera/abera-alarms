@@ -53,6 +53,15 @@ struct RoutinesView: View {
     var onScreen = true
     private static let testAlarmCard = "test-alarm-card"
 
+    /// One alarm is named. Build 408 read "Delete 1 alarm? They are
+    /// deleted..." for one alarm (2026-12-19).
+    private func deleteTitle(_ ids: Set<UUID>) -> String {
+        if ids.count == 1, let one = model.routines.first(where: { ids.contains($0.id) }) {
+            return "Delete \(one.label)?"
+        }
+        return "Delete \(ids.count) alarms?"
+    }
+
     var body: some View {
         NavigationStack {
             // The test alarm's card scrolls into view when the bell is
@@ -272,7 +281,7 @@ struct RoutinesView: View {
                 }
             }
             .confirmationDialog(
-                confirmingDelete.map { $0.count == 1 ? "Delete 1 alarm?" : "Delete \($0.count) alarms?" } ?? "",
+                confirmingDelete.map(deleteTitle) ?? "",
                 isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
                 titleVisibility: .visible,
                 presenting: confirmingDelete
@@ -285,8 +294,8 @@ struct RoutinesView: View {
                     }
                 }
                 .accessibilityIdentifier("confirm-delete-routines")
-            } message: { _ in
-                Text("They are deleted on this phone and on abera.tech.")
+            } message: { ids in
+                Text("\(ids.count == 1 ? "It is" : "They are") deleted on this phone and on abera.tech.")
             }
             .sheet(isPresented: $timer) {
                 TimerSheet(model: model)
@@ -347,14 +356,19 @@ struct RoutineRow: View {
     var open: () -> Void = {}
 
     var body: some View {
-        HStack {
+        // The switch lines up with the time, so a line under the label that
+        // comes or goes never moves it. Centered on the whole row, it rose
+        // about 10 pt when Saved to abera.tech went away after a switch-off,
+        // and a second tap where the first one was missed it (CI, 2026-12-19).
+        HStack(alignment: .routineTime) {
             // The tap that opens the editor covers the text and the space
             // beside it, never the switch. On the whole row, iOS 27 sent
             // some taps on the switch to the editor instead.
-            HStack {
+            HStack(alignment: .routineTime) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(RoutineText.time(hour: routine.hour, minute: routine.minute))
                         .font(.system(size: 44, weight: .light).monospacedDigit())
+                        .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
                     Text("\(routine.label), \(routine.repeatText)")
                         .font(.subheadline)
                     if let status = model.syncStatus(routine) {
@@ -394,11 +408,21 @@ struct RoutineRow: View {
             )
             .labelsHidden()
             .disabled(selecting)
+            .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
             .accessibilityIdentifier("routine-switch-\(routine.label)")
         }
         .foregroundStyle(routine.enabled ? .primary : .secondary)
         .animation(.easeInOut(duration: 0.2), value: model.syncStatus(routine))
     }
+}
+
+extension VerticalAlignment {
+    private enum RoutineTime: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    /// The middle of an alarm's time, where its switch sits.
+    static let routineTime = VerticalAlignment(RoutineTime.self)
 }
 
 /// One small line under a routine while its change travels to abera.tech.
