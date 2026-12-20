@@ -641,6 +641,12 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(poll(15) { (gym.value as? String) == "0" }, "Gym did not switch off")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertLessThan(abs(gym.frame.midY - before.midY), 20, "Gym moved: \(before) to \(gym.frame)")
+        // Saved to abera.tech goes away and Rings in does not come back, so
+        // the row is a line shorter. The switch stays on the time. When it
+        // was centered on the row, it rose and a slow CI runner's second tap
+        // landed on its edge (2026-12-19).
+        XCTAssertTrue(waitForGone(app.descendants(matching: .any)["routine-sync-Gym"]), "Saved to abera.tech stayed")
+        XCTAssertLessThan(abs(gym.frame.midY - before.midY), 2, "the switch moved: \(before) to \(gym.frame)")
         // The second tap goes where the finger was, as Neb's did.
         let spot = gym.switches.firstMatch.frame
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: spot.midX, dy: before.midY)).tap()
