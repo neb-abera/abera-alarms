@@ -706,7 +706,7 @@ struct RoutineEditor: View {
                 ExceptionSheet(
                     editing: editing, schedule: draft.schedule, routineDays: days.sorted(),
                     save: { exception in exceptions = RoutineException.saving(exception, in: exceptions) },
-                    delete: { id in exceptions.removeAll { $0.id == id } })
+                    delete: { id in exceptions.removeAll { $0.id == id } }, others: exceptions)
             }
             .onAppear { model.clearRoutineError() }
             // A day tapped with no repeat chosen makes it days of the week.

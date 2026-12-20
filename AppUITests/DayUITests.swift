@@ -422,6 +422,22 @@ final class DayUITests: AlarmsUITestCase {
     /// On 2026-12-17 an Off change for one day, limited to weekdays that
     /// left that day out, saved. It changed no day, and the editor listed
     /// the day as "Off". Save now waits for a day the change covers.
+    /// A change's summary names the change that follows it. In build 408
+    /// it said the normal time came back the next day, though a saved
+    /// change already moved that day (2026-12-19).
+    func testAChangeSummaryNamesTheChangeAfterIt() {
+        let app = launch("-demo-exception", tab: "Day")
+        let date = day(0)
+        let change = app.buttons["day-change-Run-\(date)T05:30"]
+        scrollTo(change, in: app)
+        XCTAssertTrue(change.exists, app.debugDescription)
+        change.tap()
+        let preview = any(app, "exception-preview")
+        XCTAssertTrue(preview.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(preview.label.contains("then 04:45 from "), preview.label)
+        XCTAssertFalse(preview.label.contains("05:30 again"), preview.label)
+    }
+
     func testAChangeThatCoversNoDayCannotBeSaved() {
         let app = launch("-demo-exception", tab: "Day")
         let date = day(5)
