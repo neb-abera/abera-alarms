@@ -287,11 +287,12 @@ struct RoutinesView: View {
                 presenting: confirmingDelete
             ) { ids in
                 Button(ids.count == 1 ? "Delete Alarm" : "Delete \(ids.count) Alarms", role: .destructive) {
-                    Task {
-                        await model.deleteRoutines(ids)
-                        selected = []
-                        selecting = false
-                    }
+                    // Select mode ends at the tap, as the alarms go. In build
+                    // 408 it waited for abera.tech's answer, and a tap on
+                    // Done meanwhile turned it on again (2026-12-19).
+                    selected = []
+                    selecting = false
+                    Task { await model.deleteRoutines(ids) }
                 }
                 .accessibilityIdentifier("confirm-delete-routines")
             } message: { ids in
