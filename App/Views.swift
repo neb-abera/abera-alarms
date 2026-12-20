@@ -623,76 +623,88 @@ struct EventEditor: View {
         if asksLead {
             _alerts = State(initialValue: true)
             _type = State(initialValue: AlertType.alarm)
+            // An event that was Off has no reminder for the cursor to wait
+            // in, so it gets one, seeded with its old lead.
+            if _leads.wrappedValue.isEmpty {
+                _leads = State(initialValue: [EditableLead(span: TimeSpan(minutes: alert.leadMinutes))])
+            }
         }
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("Title", text: $title)
-                        .accessibilityIdentifier("edit-title")
-                    // A started event keeps its own start in range.
-                    DatePicker("Starts", selection: $startsAt, in: min(alert.startsAt, Date())...)
-                    if alert.durationMinutes != nil {
-                        SpanField(title: "Length", span: $length, id: "edit-length")
-                    }
-                    TextField("Location", text: $location)
-                }
-                Section {
-                    Picker("Where", selection: $mode) {
-                        Text("Found from the event: \(alert.detectedMode.name)").tag(EventMode?.none)
-                        Text("In person").tag(EventMode?.some(.inPerson))
-                        Text("Virtual").tag(EventMode?.some(.virtual))
-                    }
-                    .accessibilityIdentifier("event-mode")
-                } footer: {
-                    Text(
-                        (mode ?? alert.detectedMode) == .inPerson
-                            ? "In person: get ready \(model.phone.getReadyMinutes) min before leaving, and leave to arrive \(model.phone.arrivalBufferMinutes) min early."
-                            : "Virtual: reminders 10 and 2 min before, until you set your own.")
-                }
-                NotificationsSection(
-                    on: $alerts, type: $type, leads: $leads, leaveBy: $leaveBy,
-                    hasPlace: !location.trimmingCharacters(in: .whitespaces).isEmpty, series: alert.recurring,
-                    leadFocus: $leadFocused)
-                if alert.recurring {
+            ScrollViewReader { proxy in
+                Form {
                     Section {
-                        Picker("Change", selection: $scope) {
-                            Text("This event").tag(EditScope.occurrence)
-                            Text("All events").tag(EditScope.series)
+                        TextField("Title", text: $title)
+                            .accessibilityIdentifier("edit-title")
+                        // A started event keeps its own start in range.
+                        DatePicker("Starts", selection: $startsAt, in: min(alert.startsAt, Date())...)
+                        if alert.durationMinutes != nil {
+                            SpanField(title: "Length", span: $length, id: "edit-length")
                         }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("edit-scope")
+                        TextField("Location", text: $location)
+                    }
+                    Section {
+                        Picker("Where", selection: $mode) {
+                            Text("Found from the event: \(alert.detectedMode.name)").tag(EventMode?.none)
+                            Text("In person").tag(EventMode?.some(.inPerson))
+                            Text("Virtual").tag(EventMode?.some(.virtual))
+                        }
+                        .accessibilityIdentifier("event-mode")
                     } footer: {
-                        Text("This event repeats.")
+                        Text(
+                            (mode ?? alert.detectedMode) == .inPerson
+                                ? "In person: get ready \(model.phone.getReadyMinutes) min before leaving, and leave to arrive \(model.phone.arrivalBufferMinutes) min early."
+                                : "Virtual: reminders 10 and 2 min before, until you set your own.")
+                    }
+                    NotificationsSection(
+                        on: $alerts, type: $type, leads: $leads, leaveBy: $leaveBy,
+                        hasPlace: !location.trimmingCharacters(in: .whitespaces).isEmpty, series: alert.recurring,
+                        leadFocus: $leadFocused)
+                    if alert.recurring {
+                        Section {
+                            Picker("Change", selection: $scope) {
+                                Text("This event").tag(EditScope.occurrence)
+                                Text("All events").tag(EditScope.series)
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("edit-scope")
+                        } footer: {
+                            Text("This event repeats.")
+                        }
+                    }
+                    ForEach(problems, id: \.self) { problem in
+                        Text(problem).foregroundStyle(.red)
+                    }
+                    Section {
+                        // The dialog hangs on the button, so iOS shows it there.
+                        // On the form it opened 470 pt above (pass of 2026-12-18).
+                        Button("Delete Event", role: .destructive) { confirmingDelete = true }
+                            .accessibilityIdentifier("delete-event")
+                            .confirmationDialog(
+                                "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
+                            ) {
+                                DeleteChoices(model: model, alert: alert) { dismiss() }
+                            } message: {
+                                Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
+                            }
                     }
                 }
-                ForEach(problems, id: \.self) { problem in
-                    Text(problem).foregroundStyle(.red)
-                }
-                Section {
-                    // The dialog hangs on the button, so iOS shows it there.
-                    // On the form it opened 470 pt above (pass of 2026-12-18).
-                    Button("Delete Event", role: .destructive) { confirmingDelete = true }
-                        .accessibilityIdentifier("delete-event")
-                        .confirmationDialog(
-                            "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
-                        ) {
-                            DeleteChoices(model: model, alert: alert) { dismiss() }
-                        } message: {
-                            Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
-                        }
+                .task {
+                    // After the sheet rises, or the keyboard does not come up.
+                    // The form builds only the rows on screen, and Where and
+                    // its footer push the first reminder below them, so it is
+                    // scrolled into view first (simulator, 2026-12-19).
+                    guard asksLead else { return }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    proxy.scrollTo(NotificationsSection.firstLead, anchor: .center)
+                    try? await Task.sleep(for: .milliseconds(150))
+                    leadFocused = true
                 }
             }
             .navigationTitle("Edit Event")
             .navigationBarTitleDisplayMode(.inline)
-            .task {
-                // After the sheet rises, or the keyboard does not come up.
-                guard asksLead else { return }
-                try? await Task.sleep(for: .milliseconds(350))
-                leadFocused = true
-            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -761,6 +773,8 @@ struct NotificationsSection: View {
     /// The cursor in the first "Before the start". Neb asked on 2026-12-15
     /// for it to go there the moment the alert becomes an alarm.
     var leadFocus: FocusState<Bool>.Binding?
+    /// The first reminder's row, for the editor to scroll to.
+    static let firstLead = "event-first-lead"
 
     var body: some View {
         Section {
@@ -787,6 +801,7 @@ struct NotificationsSection: View {
                         .accessibilityLabel("Delete the reminder \(EventNotification.leadText(lead.span.minutes))")
                         .accessibilityIdentifier("delete-lead-\(index)")
                     }
+                    .id(index == 0 ? AnyHashable(Self.firstLead) : AnyHashable(lead.id))
                 }
                 Button {
                     let next = (leads.map(\.span.minutes).min() ?? 30)

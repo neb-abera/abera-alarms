@@ -463,18 +463,22 @@ final class DayUITests: AlarmsUITestCase {
         let clash = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cover the same day'")).firstMatch
         XCTAssertTrue(clash.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["save-exception"].isEnabled)
-        // For the next day, an hour early, then back to normal.
-        replace(count, with: "1", in: app)
+        // For the next days up to a weekday ring, an hour early, then back
+        // to normal. On a Saturday the next day holds no ring, and the
+        // sheet refuses a change that covers none (simulator, 2026-12-19).
+        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: Date())] ?? 1
+        let span = days == 1 ? "next day" : "next \(days) days"
+        replace(count, with: "\(days)", in: app)
         app.segmentedControls["exception-unit"].buttons["days"].tap()
         let preview = any(app, "exception-preview")
-        XCTAssertTrue(waitFor(preview, labelContaining: "for the next day"), preview.label)
+        XCTAssertTrue(waitFor(preview, labelContaining: "for the \(span)"), preview.label)
         XCTAssertTrue(preview.label.contains("Rings at \(clock(6, 0))"), preview.label)
         XCTAssertTrue(preview.label.contains("then rings at \(clock(7, 0)) again"), preview.label)
         app.buttons["save-exception"].tap()
         let note = starting(app, "change-note-Commute-\(day(0))")
         reach(note, in: app)
         XCTAssertTrue(note.exists, app.debugDescription)
-        XCTAssertTrue(note.label.contains("For the next day"), note.label)
+        XCTAssertTrue(note.label.contains("For the \(span)"), note.label)
         // Open it from the note and delete it.
         note.tap()
         let delete = app.buttons["delete-exception"]

@@ -153,7 +153,13 @@ class AlarmsUITestCase: XCTestCase {
         func reached() -> Bool { element.exists && element.isHittable && element.frame.maxY < bottom }
         for _ in 0..<10 {
             if reached() { return }
+            let before = element.exists ? element.frame : .null
             nudge(app, up: !above)
+            // The form's last row stays where it is at the end of the form,
+            // and may sit inside that margin: Delete Event under the event's
+            // Reminders (simulator, 2026-12-19). Dragging on would turn and
+            // pull the sheet down.
+            if element.exists && element.isHittable && element.frame == before { return }
         }
         for _ in 0..<(above ? 6 : 10) {
             if reached() { return }

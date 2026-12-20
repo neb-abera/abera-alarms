@@ -82,7 +82,10 @@ final class StepsUITests: AlarmsUITestCase {
         reveal(element, in: app)
         let keyboard = app.keyboards.firstMatch
         for _ in 0..<5 {
-            guard keyboard.exists, element.exists, element.frame.maxY > keyboard.frame.minY - 8 else { return }
+            // The predictive bar sits above the keyboard's frame, about 45 pt.
+            // A field under it passed the old 8 pt check and took no tap
+            // (simulator, 2026-12-19).
+            guard keyboard.exists, element.exists, element.frame.maxY > keyboard.frame.minY - 60 else { return }
             nudge(app, up: true)
         }
     }
@@ -1503,8 +1506,9 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(app.staticTexts["no-alarms"].waitForExistence(timeout: 10), app.debugDescription)
         open("Countdowns", in: app)
         XCTAssertTrue(app.staticTexts["no-countdowns"].waitForExistence(timeout: 10), app.debugDescription)
-        open("Day", in: app)
-        XCTAssertTrue(app.staticTexts["day-empty"].waitForExistence(timeout: 10), app.debugDescription)
+        open("Agenda", in: app)
+        let empty = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'day-empty-'")).firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 10), app.debugDescription)
     }
 
     /// An alarm made now, with a step, has no history yet.

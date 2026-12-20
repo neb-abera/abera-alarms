@@ -475,8 +475,9 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(once.exists, "the Rings picker closed by itself")
         once.tap()
         XCTAssertTrue(waitFor(rings, labelContaining: "Once"), rings.label)
-        choose("hours", from: "event-lead-unit", in: app)
-        XCTAssertTrue(waitFor(app.buttons["event-lead-unit"].firstMatch, labelContaining: "hours"))
+        // The editor of an event lists its reminders: the first one's unit.
+        choose("hours", from: "event-lead-0-unit", in: app)
+        XCTAssertTrue(waitFor(app.buttons["event-lead-0-unit"].firstMatch, labelContaining: "hours"))
     }
 
     func testTurningAnEventsAlertOffInTheEditor() {
@@ -633,7 +634,8 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
         standup.tap()
         let delete = app.buttons["delete-event"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["save-event"].waitForExistence(timeout: 5))
+        reach(delete, in: app)
         delete.tap()
         // The dialog's button, not the form's own Delete Event under it.
         let confirm = app.buttons.matching(
