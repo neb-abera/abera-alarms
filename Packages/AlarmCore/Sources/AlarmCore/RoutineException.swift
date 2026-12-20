@@ -262,7 +262,7 @@ public struct RoutineException: Codable, Equatable, Hashable, Sendable, Identifi
     public static let maxSpanCount = 366
 
     /// True when one date of both ranges is a weekday both cover, on the same target.
-    func overlaps(_ other: RoutineException) -> Bool {
+    public func overlaps(_ other: RoutineException) -> Bool {
         guard stepID == other.stepID else { return false }
         guard let a = start, let b = other.start, let c = end, let d = other.end else { return false }
         let first = max(a, b)

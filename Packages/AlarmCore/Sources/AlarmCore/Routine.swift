@@ -417,12 +417,18 @@ public enum RoutineChange: Codable, Equatable, Sendable {
     case create(local: UUID, draft: RoutineDraft)
     case update(id: UUID, draft: RoutineDraft)
     case delete(id: UUID)
+    /// Undo of a delete: abera.tech brings the routine back under its own
+    /// id, with its steps, delays, outcomes and check-offs. A server that
+    /// no longer holds it, or one from before the restore route, gets the
+    /// draft as a new routine. Until 2026-12-19 Undo always made a new
+    /// routine, and that day's delay was gone (build 408).
+    case restore(id: UUID, draft: RoutineDraft)
 
     /// The routine it changes: the phone's own id for one not yet sent.
     public var id: UUID {
         switch self {
         case .create(let local, _): local
-        case .update(let id, _), .delete(let id): id
+        case .update(let id, _), .delete(let id), .restore(let id, _): id
         }
     }
 
@@ -432,6 +438,7 @@ public enum RoutineChange: Codable, Equatable, Sendable {
         case .create: self
         case .update(let id, let draft): .update(id: ids[id] ?? id, draft: draft)
         case .delete(let id): .delete(id: ids[id] ?? id)
+        case .restore(let id, let draft): .restore(id: ids[id] ?? id, draft: draft)
         }
     }
 
@@ -459,6 +466,16 @@ public enum RoutineChange: Codable, Equatable, Sendable {
                     out.removeAll { if case .update(id, _) = $0 { true } else { false } }
                     out.append(change)
                 }
+            case .restore(let id, let draft):
+                if let created {
+                    // Deleted and brought back before it was ever sent.
+                    out[created] = .create(local: id, draft: draft)
+                } else if let deleted = out.firstIndex(where: { if case .delete(id) = $0 { true } else { false } }) {
+                    // A delete still waiting cancels out: nothing to send.
+                    out.remove(at: deleted)
+                } else {
+                    out.append(change)
+                }
             }
         }
         return out
@@ -470,6 +487,16 @@ public enum RoutineChange: Codable, Equatable, Sendable {
         var state = state
         for change in changes {
             switch change {
+            case .restore(let id, let draft) where !state.routines.contains(where: { $0.id == id }):
+                let body = draft.body
+                state.routines.append(
+                    Routine(
+                        id: id, label: body.label, hour: body.hour, minute: body.minute, days: body.days,
+                        enabled: body.enabled, snoozeMinutes: body.snoozeMinutes, steps: body.steps,
+                        repeatMode: body.repeatMode, every: body.every, unit: body.unit, startsOn: body.startsOn,
+                        exceptions: body.exceptions ?? []))
+            case .restore:
+                continue
             case .create(let local, let draft):
                 let body = draft.body
                 var made = Routine(

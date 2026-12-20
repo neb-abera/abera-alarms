@@ -137,6 +137,11 @@ public actor FakeAlertsServer: HTTPTransport {
     public private(set) var typeChanges: [String] = []
     public private(set) var routineUpdates: [Routine] = []
     public private(set) var routineDeletes: [UUID] = []
+    /// Routines deleted here, kept whole for a restore, as abera.tech keeps them a day.
+    private var deletedRoutines: [Routine] = []
+    /// Off: a server from before the restore route, which answers 404.
+    private var restores = true
+    public func setRestores(_ on: Bool) { restores = on }
     public private(set) var edits: [EventEdit] = []
     public private(set) var deletions: [String] = []
     /// "<token> <environment>" as the phone last registered it.
@@ -689,10 +694,19 @@ public actor FakeAlertsServer: HTTPTransport {
             state.routines[index].updatedAt = now()
             routineUpdates.append(state.routines[index])
             sortRoutines()
+        case ("POST", _) where path.hasPrefix("/api/alerts/routines/") && path.hasSuffix("/restore"):
+            // As abera.tech: a routine deleted here comes back whole, its
+            // delays with it. `restores` off acts as a server before the route.
+            let id = path.split(separator: "/").dropLast().last.flatMap { UUID(uuidString: String($0)) }
+            guard restores, let id, let index = deletedRoutines.firstIndex(where: { $0.id == id }) else {
+                return respond(request, 404, Data())
+            }
+            state.routines.append(deletedRoutines.remove(at: index))
+            sortRoutines()
         case ("DELETE", _) where path.hasPrefix("/api/alerts/routines/"):
             guard let index = routineIndex(path) else { return respond(request, 404, Data()) }
             routineDeletes.append(state.routines[index].id)
-            state.routines.remove(at: index)
+            deletedRoutines.append(state.routines.remove(at: index))
         case ("POST", "/api/alerts/countdowns"):
             let (draft, problem) = countdownDraft(request)
             guard let draft else { return respond(request, 400, problem) }

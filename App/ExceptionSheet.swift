@@ -256,10 +256,19 @@ struct ExceptionSheet: View {
         } else {
             what = "Rings at \(RoutineText.time(hour: exception.hour ?? 0, minute: exception.minute ?? 0))"
         }
+        let lasts = exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()
+        // Another change may already hold the day after this one ends. In
+        // build 408 the summary said the normal time came back on a day
+        // another change moved (2026-12-19).
+        if step == nil, !schedule.isElapsedInterval, let next = exception.end?.adding(days: 1),
+            let following = schedule.exception(on: next, in: others.filter { $0.id != exception.id })
+        {
+            let then = following.off ? "is off" : "rings at \(following.timeText)"
+            return "\(what) \(lasts), then \(then) from \(RoutineException.dayText(next))."
+        }
         let normal =
             step == nil ? "at \(RoutineText.time(hour: schedule.hour, minute: schedule.minute))" : "at its normal time"
-        return
-            "\(what) \(exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()), then rings \(normal) again."
+        return "\(what) \(lasts), then rings \(normal) again."
     }
 
     var body: some View {

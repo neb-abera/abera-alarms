@@ -513,6 +513,20 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(note.label.contains("Stretch: Rings 20 min after"), note.label)
     }
 
+    /// A change's summary names the change that follows it. In build 408
+    /// it said the normal time came back the next day, though a saved
+    /// change already moved that day (2026-12-19).
+    func testAChangeSummaryNamesTheChangeAfterIt() {
+        let app = launch("-demo-exception", tab: "Alarms")
+        openChange("Run", in: app)
+        // Run is at 04:45 from tomorrow: a change for today ends into it.
+        replace(app.textFields["exception-count"], with: "1", in: app)
+        app.segmentedControls["exception-unit"].buttons["days"].tap()
+        let preview = any(app, "exception-preview")
+        XCTAssertTrue(waitFor(preview, labelContaining: "then rings at \(clock(4, 45)) from "), preview.label)
+        XCTAssertFalse(preview.label.contains("\(clock(5, 30)) again"), preview.label)
+    }
+
     func testTheAlarmEditorListsChangesAndAddsOne() {
         let app = launch("-demo-exception", tab: "Alarms")
         routine(app, "Run").tap()

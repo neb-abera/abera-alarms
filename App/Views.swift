@@ -327,21 +327,30 @@ struct TypeMenu: View {
     var onAlarm: () -> Void = {}
 
     var body: some View {
+        // Each choice is a toggle, so the menu checks the one in use. In
+        // build 408 it showed no check, and the icon alone told which it
+        // was (2026-12-19).
         Menu {
-            Button {
-                Task { await model.setType(alert, AlertType.alarm) }
-                onAlarm()
-            } label: {
+            Toggle(
+                isOn: chosen(AlertType.alarm) {
+                    Task { await model.setType(alert, AlertType.alarm) }
+                    onAlarm()
+                }
+            ) {
                 Label(TypeMenu.name(AlertType.alarm), systemImage: "alarm")
             }
-            Button {
-                Task { await model.setType(alert, AlertType.notification) }
-            } label: {
+            Toggle(
+                isOn: chosen(AlertType.notification) {
+                    Task { await model.setType(alert, AlertType.notification) }
+                }
+            ) {
                 Label(TypeMenu.name(AlertType.notification), systemImage: "bell")
             }
-            Button {
-                Task { await model.setType(alert, AlertType.none) }
-            } label: {
+            Toggle(
+                isOn: chosen(AlertType.none) {
+                    Task { await model.setType(alert, AlertType.none) }
+                }
+            ) {
                 Label(TypeMenu.name(AlertType.none), systemImage: "bell.slash")
             }
             if alert.typeFrom == "set" {
@@ -358,6 +367,11 @@ struct TypeMenu: View {
         }
         .accessibilityLabel("Type of \(alert.title): \(TypeMenu.name(alert.type))")
         .accessibilityIdentifier("\(idPrefix)-\(alert.key)")
+    }
+
+    /// On when the event already rings this way. Any tap picks it.
+    private func chosen(_ type: String, pick: @escaping () -> Void) -> Binding<Bool> {
+        Binding(get: { TypeMenu.name(alert.type) == TypeMenu.name(type) }, set: { _ in pick() })
     }
 
     static func name(_ type: String) -> String {

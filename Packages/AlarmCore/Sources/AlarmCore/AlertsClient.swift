@@ -138,6 +138,12 @@ public struct AlertsClient: Sendable {
         try await call("DELETE", "routines/\(id.uuidString.lowercased())", body: nil)
     }
 
+    /// Undo of a delete, within a day of it: the routine and its history
+    /// come back under its own id. 404 when abera.tech no longer holds it.
+    public func restoreRoutine(id: UUID) async throws(APIError) -> AlertsState {
+        try await call("POST", "routines/\(id.uuidString.lowercased())/restore", body: nil)
+    }
+
     static func completionPath(routineId: UUID, stepId: UUID, cycle: String) -> String {
         "routines/\(routineId.uuidString.lowercased())/steps/\(stepId.uuidString.lowercased())/cycles/\(cycle)/completion"
     }

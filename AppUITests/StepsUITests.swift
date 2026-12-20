@@ -631,6 +631,31 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertLessThan(abs(undo.frame.midY - before.midY), 80, "the alarm moved: \(before) to \(undo.frame)")
     }
 
+    /// Switching an alarm off leaves it where it was until the next sync,
+    /// so a second tap lands on the same switch. In build 408 the row went
+    /// to the bottom at once, the next alarm's switch slid under the
+    /// finger, and a second tap turned off Neb's water grass (2026-12-19).
+    func testSwitchingAnAlarmOffLeavesItWhereItWas() {
+        let app = launch("-demo-ring-soon", tab: nil)
+        let gym = app.switches["routine-switch-Gym"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 10), app.debugDescription)
+        let before = gym.frame
+        gym.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(poll(15) { (gym.value as? String) == "0" }, "Gym did not switch off")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertLessThan(abs(gym.frame.midY - before.midY), 20, "Gym moved: \(before) to \(gym.frame)")
+        // Saved to abera.tech goes away and Rings in does not come back, so
+        // the row is a line shorter. The switch stays on the time. When it
+        // was centered on the row, it rose and a slow CI runner's second tap
+        // landed on its edge (2026-12-19).
+        XCTAssertTrue(waitForGone(app.descendants(matching: .any)["routine-sync-Gym"]), "Saved to abera.tech stayed")
+        XCTAssertLessThan(abs(gym.frame.midY - before.midY), 2, "the switch moved: \(before) to \(gym.frame)")
+        // The second tap goes where the finger was, as Neb's did.
+        let spot = gym.switches.firstMatch.frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: spot.midX, dy: before.midY)).tap()
+        XCTAssertTrue(poll(15) { (gym.value as? String) == "1" }, "the second tap missed Gym")
+    }
+
     /// A delayed ring stays where it is when abera.tech answers. In build
     /// 335 the list moved about 20 pt at the answer (2026-12-15).
     func testTheListHoldsStillWhenADelayIsAnswered() {
