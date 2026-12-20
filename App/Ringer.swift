@@ -12,7 +12,12 @@ import SwiftUI
 enum Ringer {
     static let snoozeButton = AlarmButton(text: "Snooze", textColor: .white, systemImageName: "zzz")
 
-    static func schedule(_ ring: Ring) async throws {
+    /// Sets the ring in AlarmKit under background time, so a phone locked
+    /// right after the tap does not suspend the app first (Delay, 3 of 3
+    /// simulator runs on 2026-12-19).
+    @MainActor static func schedule(_ ring: Ring) async throws {
+        let time = BackgroundTime.begin("Set a ring")
+        defer { time.finish() }
         _ = try await AlarmManager.shared.schedule(id: ring.id, configuration: configuration(ring))
     }
 

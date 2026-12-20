@@ -868,6 +868,12 @@ final class AppModel {
 
     /// The report of this run. `report` may already hold a later one.
     private func runReturning(_ work: @escaping () async -> SyncReport) async -> SyncReport {
+        // A change is often tapped as an alarm rings, and the phone locked
+        // at once. iOS gives the app time to set it in AlarmKit first.
+        // Without it, Delay then Home lost the moved ring in 3 of 3
+        // simulator runs on 2026-12-19. Every change runs here.
+        let time = BackgroundTime.begin("Save a change")
+        defer { time.finish() }
         busy = true
         let result = await work()
         report = result

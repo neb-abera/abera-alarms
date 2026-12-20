@@ -133,6 +133,15 @@ struct AcknowledgeRoutineIntent: LiveActivityIntent {
         time.end()
     }
 
+    /// Asks iOS for time until `finish()`.
+    static func begin(_ name: String) -> BackgroundTime {
+        let time = BackgroundTime()
+        time.id = UIApplication.shared.beginBackgroundTask(withName: name) { time.end() }
+        return time
+    }
+
+    func finish() { end() }
+
     private func end() {
         guard id != .invalid else { return }
         UIApplication.shared.endBackgroundTask(id)
