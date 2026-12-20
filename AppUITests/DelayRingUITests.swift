@@ -58,7 +58,7 @@ final class DelayRingUITests: AlarmsUITestCase {
             cleaner.terminate()
         }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let app = launch("-demo-ring-soon", "-demo-real-alarms", "-demo-delay-minute", tab: nil)
+        let app = launch("-demo-ring-soon", "-demo-real-alarms", "-demo-delay-minute", "-demo-alarm-list", tab: nil)
         let allow = springboard.buttons["Allow"].firstMatch
         let asked = allow.waitForExistence(timeout: 5)
         if asked { allow.tap() }
@@ -92,10 +92,15 @@ final class DelayRingUITests: AlarmsUITestCase {
         if times.count == 2 { XCTAssertEqual((times[1] - times[0] + 1440) % 1440, 2, time.label) }
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rang at "), gymClock(app).label)
         XCTAssertTrue(gymClock(app).label.contains("rings again in 00:0"), gymClock(app).label)
-
+        // Home at once, as Neb locks the phone after Delay. The app finishes
+        // setting the moved ring in the background.
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(
-            stop.waitForExistence(timeout: 150), "the delayed ring did not ring:\n\(springboard.debugDescription)")
+        if !stop.waitForExistence(timeout: 150) {
+            app.activate()
+            let list = app.descendants(matching: .any)["demo-system-alarms"].firstMatch
+            XCTFail("the delayed ring did not ring. AlarmKit holds: \(list.waitForExistence(timeout: 5) ? list.label : "no list")")
+            return
+        }
         XCTAssertTrue(springboard.debugDescription.contains("Gym"), springboard.debugDescription)
         stopRings(springboard)
         XCTAssertTrue(poll(15) { !stop.exists }, "Stop did not end the delayed ring")

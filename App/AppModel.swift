@@ -646,7 +646,14 @@ final class AppModel {
     /// Moves one ring of an alarm, and its steps, later. The alarms move at once, offline too.
     func delay(_ routine: Routine, cycle: RoutineCycle, minutes: Int) async {
         let delay = RoutineDelay(routineId: routine.id, cycle: cycle.stamp, minutes: minutes, at: Date())
-        await tapStep(.delay(delay)) { await self.dependencies.sync.setDelay(delay) }
+        // Delay is often tapped as the alarm rings, and the phone locked
+        // at once. iOS gives the app time to finish setting the moved ring
+        // in AlarmKit. In three UI test runs on 2026-12-19, Home pressed
+        // right after Delay suspended the app first and the moved ring never
+        // rang.
+        await tapStep(.delay(delay)) {
+            await BackgroundTime.run("Delay a ring") { await self.dependencies.sync.setDelay(delay) }
+        }
     }
 
     /// Puts the ring back at its planned time.

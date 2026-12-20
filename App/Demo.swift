@@ -3,6 +3,7 @@
     import AlarmKit
     import Foundation
     import Synchronization
+    import SwiftUI
     import UIKit
 
     /// The app with abera.tech and AlarmKit in memory, for the UI tests and
@@ -535,6 +536,46 @@
         func request() async -> AlarmPermission {
             asked.withLock { $0 = true }
             return .allowed
+        }
+    }
+
+    /// `-demo-alarm-list`: AlarmKit's own list of this app's alarms, each
+    /// as its key, state, and time, read every second, for a UI test to
+    /// read what AlarmKit holds.
+    struct DemoSystemAlarms: View {
+        static var on: Bool { ProcessInfo.processInfo.arguments.contains("-demo-alarm-list") }
+        @State private var text = ""
+
+        var body: some View {
+            Text(text)
+                .font(.system(size: 1))
+                .opacity(0.02)
+                .accessibilityIdentifier("demo-system-alarms")
+                .accessibilityLabel(text.isEmpty ? "none" : text)
+                .allowsHitTesting(false)
+                .task {
+                    while !Task.isCancelled {
+                        text = Self.read()
+                        try? await Task.sleep(for: .seconds(1))
+                    }
+                }
+        }
+
+        static func read() -> String {
+            let alarms = (try? AlarmManager.shared.alarms) ?? []
+            let clock = DateFormatter()
+            clock.locale = Locale(identifier: "en_US_POSIX")
+            clock.dateFormat = "HH:mm:ss"
+            return alarms.map { alarm in
+                let when: String
+                switch alarm.schedule {
+                case .fixed(let date): when = clock.string(from: date)
+                case .relative(let relative): when = "\(relative.time.hour):\(relative.time.minute) repeating"
+                default: when = "?"
+                }
+                return "\(alarm.id.uuidString.prefix(8)) \(alarm.state) \(when)"
+            }
+            .sorted().joined(separator: "; ")
         }
     }
 #endif

@@ -44,6 +44,9 @@ struct RootView: View {
                 // the navigation bar and its rows under the tab bar. Alarms
                 // and Calendar had the top edge alone.
                 .scrollEdgeEffectStyle(.hard, for: .all)
+                #if DEBUG
+                    .overlay(alignment: .topLeading) { if DemoSystemAlarms.on { DemoSystemAlarms() } }
+                #endif
             } else {
                 PairView(model: model)
             }
