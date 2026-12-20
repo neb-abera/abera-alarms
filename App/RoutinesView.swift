@@ -51,156 +51,176 @@ struct RoutinesView: View {
         var id: UUID { step.id }
     }
     var onScreen = true
+    private static let testAlarmCard = "test-alarm-card"
+
+    /// One alarm is named. Build 408 read "Delete 1 alarm? They are
+    /// deleted..." for one alarm (2026-12-19).
+    private func deleteTitle(_ ids: Set<UUID>) -> String {
+        if ids.count == 1, let one = model.routines.first(where: { ids.contains($0.id) }) {
+            return "Delete \(one.label)?"
+        }
+        return "Delete \(ids.count) alarms?"
+    }
 
     var body: some View {
         NavigationStack {
-            List {
-                ReadinessSection(model: model)
-                if selecting {
-                    Section {
-                        HStack {
-                            Button("Delete Selected (\(selected.count))", role: .destructive) {
-                                confirmingDelete = selected
+            // The test alarm's card scrolls into view when the bell is
+            // tapped. In build 408 it sat at the top, off screen once the
+            // list was scrolled (2026-12-19).
+            ScrollViewReader { proxy in
+                List {
+                    ReadinessSection(model: model)
+                    if selecting {
+                        Section {
+                            HStack {
+                                Button("Delete Selected (\(selected.count))", role: .destructive) {
+                                    confirmingDelete = selected
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(selected.isEmpty)
+                                .accessibilityIdentifier("delete-selected-routines")
+                                Spacer()
+                                // Plain until its dialog, which is red. It looked
+                                // armed in red with nothing selected (2026-12-15).
+                                Button("Delete All") {
+                                    confirmingDelete = Set(model.routines.map(\.id))
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityIdentifier("delete-all-routines")
                             }
-                            .buttonStyle(.borderless)
-                            .disabled(selected.isEmpty)
-                            .accessibilityIdentifier("delete-selected-routines")
-                            Spacer()
-                            // Plain until its dialog, which is red. It looked
-                            // armed in red with nothing selected (2026-12-15).
-                            Button("Delete All") {
-                                confirmingDelete = Set(model.routines.map(\.id))
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityIdentifier("delete-all-routines")
+                        } footer: {
+                            Text("Tap the circles to select alarms.")
                         }
-                    } footer: {
-                        Text("Tap the circles to select alarms.")
                     }
-                }
-                TimerSection(model: model, ticking: onScreen)
-                if !model.blocked, model.testRingsAt != nil || model.testMissed || model.testError != nil {
-                    Section("Test alarm") {
-                        TestAlarmControls(model: model)
+                    TimerSection(model: model, ticking: onScreen)
+                    if !model.blocked, model.testRingsAt != nil || model.testMissed || model.testError != nil {
+                        Section("Test alarm") {
+                            TestAlarmControls(model: model)
+                        }
+                        .id(Self.testAlarmCard)
                     }
-                }
-                if let error = model.routineError {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                    if let error = model.routineError {
+                        Section {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.red)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("routine-error")
+                        }
+                    }
+                    EditErrorSection(model: model)
+                    if model.waitingRoutineChanges > 0 {
+                        Section {
+                            Label(
+                                "\(model.waitingRoutineChanges) change(s) set on this phone, waiting for a connection to reach abera.tech.",
+                                systemImage: "icloud.slash"
+                            )
                             .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("routine-error")
+                            .accessibilityIdentifier("routines-waiting")
+                        }
                     }
-                }
-                EditErrorSection(model: model)
-                if model.waitingRoutineChanges > 0 {
-                    Section {
-                        Label(
-                            "\(model.waitingRoutineChanges) change(s) set on this phone, waiting for a connection to reach abera.tech.",
-                            systemImage: "icloud.slash"
-                        )
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("routines-waiting")
+                    if model.routines.contains(where: { !$0.steps.isEmpty }) {
+                        Button {
+                            showingHistory = true
+                        } label: {
+                            Label("Steps done, last 14 days", systemImage: "calendar.badge.checkmark")
+                        }
+                        .accessibilityIdentifier("steps-history")
                     }
-                }
-                if model.routines.contains(where: { !$0.steps.isEmpty }) {
-                    Button {
-                        showingHistory = true
-                    } label: {
-                        Label("Steps done, last 14 days", systemImage: "calendar.badge.checkmark")
+                    if model.routines.isEmpty {
+                        Text("No alarms. Tap + to add one.")
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("no-routines")
                     }
-                    .accessibilityIdentifier("steps-history")
-                }
-                if model.routines.isEmpty {
-                    Text("No alarms. Tap + to add one.")
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("no-routines")
-                }
-                ForEach(model.orderedRoutines(at: Date())) { routine in
-                    HStack {
-                        if selecting {
-                            let on = selected.contains(routine.id)
-                            Button {
-                                if on { selected.remove(routine.id) } else { selected.insert(routine.id) }
-                            } label: {
-                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                                    .font(.title2)
-                                    .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                    ForEach(model.orderedRoutines(at: Date())) { routine in
+                        HStack {
+                            if selecting {
+                                let on = selected.contains(routine.id)
+                                Button {
+                                    if on { selected.remove(routine.id) } else { selected.insert(routine.id) }
+                                } label: {
+                                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                        .font(.title2)
+                                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(on ? "Selected \(routine.label)" : "Select \(routine.label)")
+                                .accessibilityIdentifier("select-routine-\(routine.label)")
                             }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(on ? "Selected \(routine.label)" : "Select \(routine.label)")
-                            .accessibilityIdentifier("select-routine-\(routine.label)")
-                        }
-                        RoutineRow(model: model, routine: routine, ticking: onScreen, selecting: selecting) {
-                            editing = routine
-                        }
-                    }
-                    .swipeActions {
-                        Button("Delete", role: .destructive) {
-                            Task { await model.deleteRoutine(routine) }
-                        }
-                    }
-                    // A swipe right shows or hides the alarm's steps.
-                    .swipeActions(edge: .leading) {
-                        if !routine.steps.isEmpty {
-                            let open = model.stepsOpen(routine, at: Date())
-                            Button(open ? "Hide Steps" : "Show Steps") {
-                                withAnimation(.easeInOut(duration: 0.2)) { model.toggleSteps(routine, at: Date()) }
-                            }
-                            .tint(.blue)
-                        }
-                    }
-                    .contextMenu {
-                        Button("Edit", systemImage: "pencil") { editing = routine }
-                        if case .mark(let cycle) = model.ringControls(routine, at: Date()).last {
-                            Button("Done for \(StepText.when(cycle.at))", systemImage: "checkmark.circle") {
-                                Task { await model.mark(routine, cycle: cycle, .done) }
-                            }
-                            Button("Skip \(StepText.when(cycle.at))", systemImage: "forward") {
-                                Task { await model.mark(routine, cycle: cycle, .skipped) }
+                            RoutineRow(model: model, routine: routine, ticking: onScreen, selecting: selecting) {
+                                editing = routine
                             }
                         }
-                        let others = model.routines.filter { $0.id != routine.id }
-                        if !others.isEmpty {
-                            Menu("Make a Step of…", systemImage: "arrow.turn.down.right") {
-                                ForEach(others) { parent in
-                                    Button(
-                                        "\(parent.label), \(RoutineText.time(hour: parent.hour, minute: parent.minute))"
-                                    ) {
-                                        moving = Moving(child: routine, parent: parent)
-                                    }
+                        .swipeActions {
+                            Button("Delete", role: .destructive) {
+                                Task { await model.deleteRoutine(routine) }
+                            }
+                        }
+                        // A swipe right shows or hides the alarm's steps.
+                        .swipeActions(edge: .leading) {
+                            if !routine.steps.isEmpty {
+                                let open = model.stepsOpen(routine, at: Date())
+                                Button(open ? "Hide Steps" : "Show Steps") {
+                                    withAnimation(.easeInOut(duration: 0.2)) { model.toggleSteps(routine, at: Date()) }
+                                }
+                                .tint(.blue)
+                            }
+                        }
+                        .contextMenu {
+                            Button("Edit", systemImage: "pencil") { editing = routine }
+                            if case .mark(let cycle) = model.ringControls(routine, at: Date()).last {
+                                Button("Done for \(StepText.when(cycle.at))", systemImage: "checkmark.circle") {
+                                    Task { await model.mark(routine, cycle: cycle, .done) }
+                                }
+                                Button("Skip \(StepText.when(cycle.at))", systemImage: "forward") {
+                                    Task { await model.mark(routine, cycle: cycle, .skipped) }
                                 }
                             }
-                            .accessibilityIdentifier("make-step-of")
+                            let others = model.routines.filter { $0.id != routine.id }
+                            if !others.isEmpty {
+                                Menu("Make a Step of…", systemImage: "arrow.turn.down.right") {
+                                    ForEach(others) { parent in
+                                        Button(
+                                            "\(parent.label), \(RoutineText.time(hour: parent.hour, minute: parent.minute))"
+                                        ) {
+                                            moving = Moving(child: routine, parent: parent)
+                                        }
+                                    }
+                                }
+                                .accessibilityIdentifier("make-step-of")
+                            }
+                            if !routine.steps.isEmpty {
+                                Button("Steps, This Time and Next", systemImage: "checklist") { checklist = routine }
+                                    .accessibilityIdentifier("open-checklist")
+                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                Task { await model.deleteRoutine(routine) }
+                            }
+                            .accessibilityIdentifier("context-delete")
                         }
-                        if !routine.steps.isEmpty {
-                            Button("Steps, This Time and Next", systemImage: "checklist") { checklist = routine }
-                                .accessibilityIdentifier("open-checklist")
+                        if !selecting {
+                            ForEach(model.ringControls(routine, at: Date()), id: \.self) { control in
+                                RingControlRow(model: model, routine: routine, control: control) { cycle in
+                                    delaying = Delaying(routineID: routine.id, cycle: cycle)
+                                }
+                            }
                         }
-                        Button("Delete", systemImage: "trash", role: .destructive) {
-                            Task { await model.deleteRoutine(routine) }
-                        }
-                        .accessibilityIdentifier("context-delete")
-                    }
-                    if !selecting {
-                        ForEach(model.ringControls(routine, at: Date()), id: \.self) { control in
-                            RingControlRow(model: model, routine: routine, control: control) { cycle in
-                                delaying = Delaying(routineID: routine.id, cycle: cycle)
+                        if !selecting, !routine.steps.isEmpty {
+                            let open = model.stepsOpen(routine, at: Date())
+                            StepsToggleRow(model: model, routine: routine, open: open)
+                            if open {
+                                StepRows(
+                                    model: model, routine: routine, ticking: onScreen,
+                                    open: { cycle, ring in
+                                        openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring)
+                                    },
+                                    separate: { step in separating = Separating(step: step, parent: routine) })
                             }
                         }
                     }
-                    if !selecting, !routine.steps.isEmpty {
-                        let open = model.stepsOpen(routine, at: Date())
-                        StepsToggleRow(model: model, routine: routine, open: open)
-                        if open {
-                            StepRows(
-                                model: model, routine: routine, ticking: onScreen,
-                                open: { cycle, ring in
-                                    openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring)
-                                },
-                                separate: { step in separating = Separating(step: step, parent: routine) })
-                        }
-                    }
+                }
+                .onChange(of: model.testRingsAt) { _, at in
+                    guard at != nil else { return }
+                    withAnimation { proxy.scrollTo(Self.testAlarmCard, anchor: .top) }
                 }
             }
             .navigationTitle("Alarms")
@@ -261,7 +281,7 @@ struct RoutinesView: View {
                 }
             }
             .confirmationDialog(
-                confirmingDelete.map { $0.count == 1 ? "Delete 1 alarm?" : "Delete \($0.count) alarms?" } ?? "",
+                confirmingDelete.map(deleteTitle) ?? "",
                 isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
                 titleVisibility: .visible,
                 presenting: confirmingDelete
@@ -274,8 +294,8 @@ struct RoutinesView: View {
                     }
                 }
                 .accessibilityIdentifier("confirm-delete-routines")
-            } message: { _ in
-                Text("They are deleted on this phone and on abera.tech.")
+            } message: { ids in
+                Text("\(ids.count == 1 ? "It is" : "They are") deleted on this phone and on abera.tech.")
             }
             .sheet(isPresented: $timer) {
                 TimerSheet(model: model)
@@ -336,14 +356,19 @@ struct RoutineRow: View {
     var open: () -> Void = {}
 
     var body: some View {
-        HStack {
+        // The switch lines up with the time, so a line under the label that
+        // comes or goes never moves it. Centered on the whole row, it rose
+        // about 10 pt when Saved to abera.tech went away after a switch-off,
+        // and a second tap where the first one was missed it (CI, 2026-12-19).
+        HStack(alignment: .routineTime) {
             // The tap that opens the editor covers the text and the space
             // beside it, never the switch. On the whole row, iOS 27 sent
             // some taps on the switch to the editor instead.
-            HStack {
+            HStack(alignment: .routineTime) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(RoutineText.time(hour: routine.hour, minute: routine.minute))
                         .font(.system(size: 44, weight: .light).monospacedDigit())
+                        .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
                     Text("\(routine.label), \(routine.repeatText)")
                         .font(.subheadline)
                     if let status = model.syncStatus(routine) {
@@ -383,11 +408,21 @@ struct RoutineRow: View {
             )
             .labelsHidden()
             .disabled(selecting)
+            .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
             .accessibilityIdentifier("routine-switch-\(routine.label)")
         }
         .foregroundStyle(routine.enabled ? .primary : .secondary)
         .animation(.easeInOut(duration: 0.2), value: model.syncStatus(routine))
     }
+}
+
+extension VerticalAlignment {
+    private enum RoutineTime: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    /// The middle of an alarm's time, where its switch sits.
+    static let routineTime = VerticalAlignment(RoutineTime.self)
 }
 
 /// One small line under a routine while its change travels to abera.tech.

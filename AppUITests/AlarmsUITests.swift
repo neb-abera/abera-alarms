@@ -94,6 +94,17 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
         cancel.tap()
         XCTAssertTrue(waitFor(type, labelContaining: "Ring until stopped"))
+        // The menu checks the choice in use. Build 408 showed no check
+        // (2026-12-19).
+        type.tap()
+        let untilStopped = app.buttons["Ring until stopped"]
+        XCTAssertTrue(untilStopped.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(untilStopped.isSelected, app.debugDescription)
+        XCTAssertFalse(app.buttons["Ring once"].isSelected, app.debugDescription)
+        untilStopped.tap()
+        let cancelAgain = app.navigationBars["Edit Event"].buttons["Cancel"]
+        XCTAssertTrue(cancelAgain.waitForExistence(timeout: 5), app.debugDescription)
+        cancelAgain.tap()
 
         show("Alarms", in: app)
         let dinner = row(app, "dinner")
@@ -199,6 +210,22 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(rings.waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["heard-test"].tap()
         XCTAssertTrue(waitForGone(rings))
+    }
+
+    /// The test alarm's card comes into view from anywhere on the list.
+    /// In build 408 it sat at the top, off screen once the list was
+    /// scrolled, and the bell seemed to do nothing (2026-12-19).
+    func testATestAlarmTappedFarDownTheListShowsItsCard() {
+        let app = launch("-demo-ring-soon", "-demo-weekly", tab: nil)
+        let button = app.buttons["test-alarm"]
+        XCTAssertTrue(button.waitForExistence(timeout: 15))
+        XCTAssertTrue(routine(app, "Gym").waitForExistence(timeout: 10), app.debugDescription)
+        for _ in 0..<4 { app.collectionViews.firstMatch.swipeUp() }
+        button.tap()
+        let heard = app.buttons["heard-test"]
+        XCTAssertTrue(heard.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(poll(5) { heard.isHittable }, "the test alarm card is out of view")
+        heard.tap()
     }
 
     func testASilentTestAlarmShowsTheVolumeSettingAndRingsAgain() {
@@ -964,6 +991,10 @@ final class AlarmsUITests: AlarmsUITestCase {
         // A dialog's buttons carry their label, not the identifier.
         let confirm = app.buttons["Delete Alarm"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
+        // One alarm is named, in the singular. Build 408 read "Delete 1
+        // alarm? They are deleted..." (2026-12-19).
+        XCTAssertTrue(app.staticTexts["Delete Wake?"].exists, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["It is deleted on this phone and on abera.tech."].exists, app.debugDescription)
         confirm.tap()
         XCTAssertTrue(waitForGone(wake))
         XCTAssertTrue(routine(app, "Weekend").waitForExistence(timeout: 5), app.debugDescription)

@@ -363,7 +363,11 @@ final class AppModel {
         id.map { .update(id: $0, draft: draft) } ?? .create(local: UUID(), draft: draft)
     }
 
+    /// The list holds its order, so the row stays under the finger. In
+    /// build 408 a switched-off alarm went to the bottom at once and a
+    /// second tap turned off the alarm that slid up (2026-12-19).
     func setRoutine(_ routine: Routine, enabled: Bool) async {
+        holdOrder()
         var draft = routine.draft
         draft.enabled = enabled
         _ = await saveRoutine(id: routine.id, draft)
@@ -406,7 +410,8 @@ final class AppModel {
     func undoDelete() async {
         guard let back = deleted else { return }
         deleted = nil
-        await changeRoutines(back.routines.map { .create(local: UUID(), draft: $0.draft) }, stopOnRefusal: false)
+        // Each comes back under its own id with its delays and check-offs.
+        await changeRoutines(back.routines.map { .restore(id: $0.id, draft: $0.draft) }, stopOnRefusal: false)
     }
 
     /// The changes one tap makes, all on the list at once, then sent in
@@ -678,7 +683,7 @@ final class AppModel {
             .map(\.element)
     }
 
-    /// The list's order when Done, Skip, or Undo was tapped, kept until the
+    /// The list's order when Done, Skip, Undo, or a switch was tapped, kept until the
     /// next sync. Done moved the alarm below the ones that ring before its
     /// next ring, out of view with its Undo (build 335, 2026-12-15).
     private(set) var heldOrder: [UUID]?
