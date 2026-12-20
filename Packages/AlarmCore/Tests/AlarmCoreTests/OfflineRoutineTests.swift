@@ -132,6 +132,57 @@ import Testing
         #expect(await rig.server.state.routines.isEmpty)
     }
 
+    // MARK: Undo of a delete
+
+    /// Undo brings the alarm back under its own id with that day's delay.
+    /// Build 408 made a new alarm, and the delay was gone (2026-12-19).
+    @Test func undoOfADeleteRestoresTheSameAlarmWithItsDelay() async {
+        let rig = Fixtures.rig([])
+        let wake = Routine(id: b, label: "Wake", hour: 6, minute: 0, days: [1, 2, 3, 4, 5, 6, 7])
+        await rig.server.setRoutines([wake])
+        _ = await rig.sync.sync()
+        _ = await rig.sync.setDelay(RoutineDelay(routineId: b, cycle: "2026-12-19T06:00", minutes: 90, at: Date()))
+
+        _ = await rig.sync.changeRoutine(.delete(id: b))
+        #expect(await rig.server.state.routines.isEmpty)
+        let report = await rig.sync.changeRoutine(.restore(id: b, draft: wake.draft))
+
+        #expect(report.error == nil)
+        #expect(await rig.server.state.routines.map(\.id) == [b])
+        // The delay is the alarm's again: it names the same id.
+        #expect(await rig.server.state.routineDelays.map(\.routineId) == [b])
+        #expect(report.state?.routineDelays.contains { $0.routineId == b && $0.minutes == 90 } == true)
+        #expect(await rig.server.requests.contains("POST /api/alerts/routines/\(b.uuidString.lowercased())/restore"))
+        #expect(await held(rig)[b] != nil)
+    }
+
+    /// A server from before the restore route, or one past the day it
+    /// keeps a deleted alarm, gets the alarm as a new one.
+    @Test func aServerThatCannotRestoreGetsTheAlarmAsANewOne() async {
+        let rig = Fixtures.rig([])
+        let wake = Routine(id: b, label: "Wake", hour: 6, minute: 0, days: [1])
+        await rig.server.setRoutines([wake])
+        await rig.server.setRestores(false)
+        _ = await rig.sync.sync()
+        _ = await rig.sync.changeRoutine(.delete(id: b))
+
+        let report = await rig.sync.changeRoutine(.restore(id: b, draft: wake.draft))
+
+        #expect(report.error == nil)
+        let routines = await rig.server.state.routines
+        #expect(routines.map(\.label) == ["Wake"])
+        #expect(routines.first?.id != b)
+    }
+
+    @Test func aDeleteAndItsUndoWhileOfflineSendNothing() {
+        #expect(RoutineChange.coalesce([.delete(id: b), .restore(id: b, draft: draft(6))]).isEmpty)
+    }
+
+    @Test func undoOfAnUnsentAlarmIsItsCreation() {
+        let changes = RoutineChange.coalesce([.create(local: a, draft: draft(6)), .restore(id: a, draft: draft(6))])
+        #expect(changes == [.create(local: a, draft: draft(6))])
+    }
+
     @Test func anOtherActionKeepsTheWaitingChangeOnScreen() async {
         let rig = Fixtures.rig([Fixtures.alert("x", inMinutes: 30)])
         _ = await rig.sync.sync()

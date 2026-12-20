@@ -409,6 +409,15 @@ public actor AlarmSync {
                     state = try await client.updateRoutine(id: ids[id] ?? id, draft)
                 case .delete(let id):
                     state = try await client.deleteRoutine(id: ids[id] ?? id)
+                case .restore(let id, let draft):
+                    do {
+                        state = try await client.restoreRoutine(id: ids[id] ?? id)
+                    } catch .notFound {
+                        // Gone for good, or a server before the restore route.
+                        let known = Set(state.routines.map(\.id))
+                        state = try await client.createRoutine(draft)
+                        if let made = state.routines.first(where: { !known.contains($0.id) }) { ids[id] = made.id }
+                    }
                 }
             } catch .notFound {
                 // Deleted elsewhere: nothing left to change.

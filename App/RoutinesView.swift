@@ -345,14 +345,19 @@ struct RoutineRow: View {
     var open: () -> Void = {}
 
     var body: some View {
-        HStack {
+        // The switch lines up with the time, so a line under the label that
+        // comes or goes never moves it. Centered on the whole row, it rose
+        // about 10 pt when Saved to abera.tech went away after a switch-off,
+        // and a second tap where the first one was missed it (CI, 2026-12-19).
+        HStack(alignment: .routineTime) {
             // The tap that opens the editor covers the text and the space
             // beside it, never the switch. On the whole row, iOS 27 sent
             // some taps on the switch to the editor instead.
-            HStack {
+            HStack(alignment: .routineTime) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(RoutineText.time(hour: routine.hour, minute: routine.minute))
                         .font(.system(size: 44, weight: .light).monospacedDigit())
+                        .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
                     Text("\(routine.label), \(routine.repeatText)")
                         .font(.subheadline)
                     if let status = model.syncStatus(routine) {
@@ -392,11 +397,21 @@ struct RoutineRow: View {
             )
             .labelsHidden()
             .disabled(selecting)
+            .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
             .accessibilityIdentifier("routine-switch-\(routine.label)")
         }
         .foregroundStyle(routine.enabled ? .primary : .secondary)
         .animation(.easeInOut(duration: 0.2), value: model.syncStatus(routine))
     }
+}
+
+extension VerticalAlignment {
+    private enum RoutineTime: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    /// The middle of an alarm's time, where its switch sits.
+    static let routineTime = VerticalAlignment(RoutineTime.self)
 }
 
 /// One small line under a routine while its change travels to abera.tech.

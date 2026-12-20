@@ -410,7 +410,8 @@ final class AppModel {
     func undoDelete() async {
         guard let back = deleted else { return }
         deleted = nil
-        await changeRoutines(back.routines.map { .create(local: UUID(), draft: $0.draft) }, stopOnRefusal: false)
+        // Each comes back under its own id with its delays and check-offs.
+        await changeRoutines(back.routines.map { .restore(id: $0.id, draft: $0.draft) }, stopOnRefusal: false)
     }
 
     /// The changes one tap makes, all on the list at once, then sent in
