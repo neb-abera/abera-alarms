@@ -438,7 +438,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(any(app, "day-off-Run-\(day(5))").waitForExistence(timeout: 5), app.debugDescription)
         // The editor on the Alarms tab lists it too.
         open("Alarms", in: app)
-        routine(app, "Run").tap()
+        openRoutine(app, "Run")
         let listed = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'exception-' AND label CONTAINS 'Off'")
         )
@@ -501,7 +501,7 @@ final class DayUITests: AlarmsUITestCase {
 
     func testAnExceptionAddedInTheEditorMovesTheRingAndDeletingItBringsTheTimeBack() {
         let app = launch("-demo-exception", tab: "Alarms")
-        routine(app, "Run").tap()
+        openRoutine(app, "Run")
         let add = app.buttons["add-exception"]
         reach(add, in: app)
         add.tap()
@@ -518,7 +518,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(today, labelContaining: "04:30"), app.debugDescription)
 
         open("Alarms", in: app)
-        routine(app, "Run").tap()
+        openRoutine(app, "Run")
         let delete = app.buttons["delete-exception-1"]
         reach(delete, in: app)
         delete.tap()
@@ -544,7 +544,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(added.label.contains("08:00"), added.label)
         // The editor names it by its weekday, and the sheet offers the weekdays.
         open("Alarms", in: app)
-        routine(app, "Commute").tap()
+        openRoutine(app, "Commute")
         let row = any(app, "exception-0")
         reach(row, in: app)
         XCTAssertTrue(row.label.contains("Rings at 08:00"), row.label)

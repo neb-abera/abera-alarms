@@ -98,11 +98,17 @@ final class TabLayoutUITests: AlarmsUITestCase {
     /// Scrolled partway, the Day tab shows no row under the tab bar and none
     /// behind the navigation bar's buttons.
     func testNoDayRowShowsThroughTheBars() {
-        // At XXXL the demo day overflows the screen at any hour. At default
-        // text, late in the day, it fit, the drag did not scroll, and the
-        // band below measured the large title.
-        let app = launch("-demo-day", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL", tab: "Day")
+        // Tomorrow with twelve meetings overflows the screen at any hour.
+        // Today, late in the day, fit: the drag did not scroll, and the band
+        // below measured the large title. XXXL text did not take on the
+        // Xcode 27 runner (CI, 2026-12-20).
+        let app = launch("-demo-day", "-demo-long-day", tab: "Day")
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: tomorrow)
+        let chip = app.buttons[String(format: "day-chip-%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        chip.tap()
         let window = app.windows.firstMatch.frame
         let large = app.navigationBars.firstMatch.frame.height
         let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))

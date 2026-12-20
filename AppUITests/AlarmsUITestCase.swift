@@ -115,6 +115,21 @@ class AlarmsUITestCase: XCTestCase {
         app.descendants(matching: .any)["routine-\(label)"].firstMatch
     }
 
+    /// Opens an alarm's editor from the Alarms list. The row is first
+    /// dragged clear of the tab bar: the hard scroll edge over the tab bar
+    /// takes a tap on a row behind it. On CI on 2026-12-20 Commute sat at
+    /// y 722 to 857, the tap landed on the edge, and the editor never opened.
+    func openRoutine(_ app: XCUIApplication, _ label: String) {
+        let row = routine(app, label)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        let bar = app.tabBars.firstMatch
+        let top = bar.exists && !bar.frame.isEmpty ? bar.frame.minY : app.windows.firstMatch.frame.maxY - 100
+        for _ in 0..<6 where row.frame.maxY > top - 8 {
+            nudge(app, up: true)
+        }
+        row.tap()
+    }
+
     /// One short drag of the alarm editor, about a quarter of the screen,
     /// so no row is jumped over. It starts above the keyboard and at the
     /// form's right edge, clear of the time wheel. A full swipe moved the

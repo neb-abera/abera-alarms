@@ -92,6 +92,20 @@
                 initial.alerts += dayEvents(now: dayStart(now: Date()))
                 initial.alerts.sort { $0.startsAt < $1.startsAt }
             }
+            if arguments.contains("-demo-long-day") {
+                // Twelve events tomorrow, hourly from 09:00, so tomorrow's
+                // list overflows the screen at any hour and any text size.
+                let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+                let nine = Calendar.current.startOfDay(for: tomorrow).addingTimeInterval(9 * 3600)
+                initial.alerts += (0..<12).map { hour in
+                    let start = nine.addingTimeInterval(Double(hour) * 3600)
+                    return PlannedAlert(
+                        key: "long-\(hour)", title: "Meeting \(hour + 1)", startsAt: start,
+                        alertAt: start.addingTimeInterval(-300), type: AlertType.none,
+                        endsAt: start.addingTimeInterval(1800))
+                }
+                initial.alerts.sort { $0.startsAt < $1.startsAt }
+            }
             if arguments.contains("-demo-exception") {
                 initial.routines.append(run(now: Date()))
                 initial.routines.append(commute(now: Date()))
