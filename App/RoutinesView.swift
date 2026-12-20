@@ -52,6 +52,15 @@ struct RoutinesView: View {
     }
     var onScreen = true
 
+    /// One alarm is named. Build 408 read "Delete 1 alarm? They are
+    /// deleted..." for one alarm (2026-12-19).
+    private func deleteTitle(_ ids: Set<UUID>) -> String {
+        if ids.count == 1, let one = model.routines.first(where: { ids.contains($0.id) }) {
+            return "Delete \(one.label)?"
+        }
+        return "Delete \(ids.count) alarms?"
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -261,7 +270,7 @@ struct RoutinesView: View {
                 }
             }
             .confirmationDialog(
-                confirmingDelete.map { $0.count == 1 ? "Delete 1 alarm?" : "Delete \($0.count) alarms?" } ?? "",
+                confirmingDelete.map(deleteTitle) ?? "",
                 isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
                 titleVisibility: .visible,
                 presenting: confirmingDelete
@@ -274,8 +283,8 @@ struct RoutinesView: View {
                     }
                 }
                 .accessibilityIdentifier("confirm-delete-routines")
-            } message: { _ in
-                Text("They are deleted on this phone and on abera.tech.")
+            } message: { ids in
+                Text("\(ids.count == 1 ? "It is" : "They are") deleted on this phone and on abera.tech.")
             }
             .sheet(isPresented: $timer) {
                 TimerSheet(model: model)
