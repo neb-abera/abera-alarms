@@ -98,7 +98,8 @@ final class DelayRingUITests: AlarmsUITestCase {
         if !stop.waitForExistence(timeout: 150) {
             app.activate()
             let list = app.descendants(matching: .any)["demo-system-alarms"].firstMatch
-            XCTFail("the delayed ring did not ring. AlarmKit holds: \(list.waitForExistence(timeout: 5) ? list.label : "no list")")
+            let held = list.waitForExistence(timeout: 5) ? list.label : "no list"
+            XCTFail("the delayed ring did not ring. AlarmKit holds: \(held)")
             return
         }
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

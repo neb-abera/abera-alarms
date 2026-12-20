@@ -64,7 +64,9 @@ final class TabLayoutUITests: AlarmsUITestCase {
     /// line scrolls into view above the tab bar.
     func testTheTimersLastLineScrollsAboveTheTabBarAtLargeText() {
         let app = launch("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL", tab: "Timer")
-        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Each press of a Lock Screen")).firstMatch
+        let footer = app.staticTexts
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Each press of a Lock Screen"))
+            .firstMatch
         scrollToEnd(app)
         XCTAssertTrue(footer.waitForExistence(timeout: 5), "the Timer's last line never came into view")
         let bar = tabBar(app)

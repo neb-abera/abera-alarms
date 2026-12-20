@@ -48,7 +48,9 @@ public enum RingClock {
     static func rang(_ cycle: RoutineCycle, _ routine: Routine, _ state: AlertsState, now: Date, calendar: Calendar)
         -> String
     {
-        guard let planned = cycle.planned(in: routine) else { return RingDay.time(cycle.at, now: now, calendar: calendar) }
+        guard let planned = cycle.planned(in: routine) else {
+            return RingDay.time(cycle.at, now: now, calendar: calendar)
+        }
         if cycle.rangBeforeDelay(in: routine, state: state) == true {
             return RingDay.time(planned, now: now, calendar: calendar) + " and again at "
                 + RingDay.clock(cycle.at, calendar: calendar)
