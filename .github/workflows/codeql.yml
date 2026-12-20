@@ -62,7 +62,7 @@ jobs:
         if: matrix.language == 'swift'
         run: >-
           xcodebuild build -project AberaAlarms.xcodeproj -scheme AberaAlarms
-          -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData.noindex
           CODE_SIGNING_ALLOWED=NO
 
       - name: perform CodeQL analysis
