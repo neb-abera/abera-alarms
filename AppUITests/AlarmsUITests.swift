@@ -212,6 +212,22 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(waitForGone(rings))
     }
 
+    /// The test alarm's card comes into view from anywhere on the list.
+    /// In build 408 it sat at the top, off screen once the list was
+    /// scrolled, and the bell seemed to do nothing (2026-12-19).
+    func testATestAlarmTappedFarDownTheListShowsItsCard() {
+        let app = launch("-demo-ring-soon", "-demo-weekly", tab: nil)
+        let button = app.buttons["test-alarm"]
+        XCTAssertTrue(button.waitForExistence(timeout: 15))
+        XCTAssertTrue(routine(app, "Gym").waitForExistence(timeout: 10), app.debugDescription)
+        for _ in 0..<4 { app.collectionViews.firstMatch.swipeUp() }
+        button.tap()
+        let heard = app.buttons["heard-test"]
+        XCTAssertTrue(heard.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(poll(5) { heard.isHittable }, "the test alarm card is out of view")
+        heard.tap()
+    }
+
     func testASilentTestAlarmShowsTheVolumeSettingAndRingsAgain() {
         let app = launch(tab: nil)
         let button = app.buttons["test-alarm"]
