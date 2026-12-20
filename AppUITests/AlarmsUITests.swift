@@ -94,6 +94,17 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
         cancel.tap()
         XCTAssertTrue(waitFor(type, labelContaining: "Ring until stopped"))
+        // The menu checks the choice in use. Build 408 showed no check
+        // (2026-12-19).
+        type.tap()
+        let untilStopped = app.buttons["Ring until stopped"]
+        XCTAssertTrue(untilStopped.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(untilStopped.isSelected, app.debugDescription)
+        XCTAssertFalse(app.buttons["Ring once"].isSelected, app.debugDescription)
+        untilStopped.tap()
+        let cancelAgain = app.navigationBars["Edit Event"].buttons["Cancel"]
+        XCTAssertTrue(cancelAgain.waitForExistence(timeout: 5), app.debugDescription)
+        cancelAgain.tap()
 
         show("Alarms", in: app)
         let dinner = row(app, "dinner")
