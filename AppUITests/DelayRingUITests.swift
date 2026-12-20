@@ -101,7 +101,27 @@ final class DelayRingUITests: AlarmsUITestCase {
             XCTFail("the delayed ring did not ring. AlarmKit holds: \(list.waitForExistence(timeout: 5) ? list.label : "no list")")
             return
         }
-        XCTAssertTrue(springboard.debugDescription.contains("Gym"), springboard.debugDescription)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "the delayed ring"
+        shot.lifetime = .keepAlways
+        add(shot)
+        // Gym and its step Stretch, at offset 0, ring together. iOS shows
+        // one banner on top, either one (Stretch on 2 of 2 runs at 01:11 on
+        // 20 December 2026).
+        let banner = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "Gym", "Stretch")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 5), springboard.debugDescription)
+        // Both of the delayed ring's alarms ring, at the same moved time.
+        app.activate()
+        let list = app.descendants(matching: .any)["demo-system-alarms"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
+        let alerting = list.label.components(separatedBy: "; ").filter { $0.contains(" alerting ") }
+        XCTAssertEqual(alerting.count, 2, list.label)
+        let rang = Set(alerting.compactMap { $0.split(separator: " ").last.map(String.init) })
+        XCTAssertEqual(rang.count, 1, list.label)
+        if times.count == 2, let at = rang.first { XCTAssertEqual(clockMinutes(at), [times[1]], list.label) }
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), springboard.debugDescription)
         stopRings(springboard)
         XCTAssertTrue(poll(15) { !stop.exists }, "Stop did not end the delayed ring")
         // Stop settles Gym, whose one step rang with it, so the alarm moves
