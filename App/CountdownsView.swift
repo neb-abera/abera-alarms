@@ -227,7 +227,7 @@ struct CountdownEditor: View {
                         .accessibilityIdentifier("countdown-alarm")
                     Picker("Repeats", selection: $repeats) {
                         ForEach(CountdownRepeat.allCases, id: \.self) { choice in
-                            Text(choice == .none ? "Never" : "Every \(choice.unit(every))").tag(choice)
+                            Text(choice.menuLabel).tag(choice)
                         }
                     }
                     .accessibilityIdentifier("countdown-repeat")

@@ -674,13 +674,7 @@ final class AppModel {
     func orderedRoutines(at now: Date) -> [Routine] {
         let ordered = AlarmList.ordered(routines, in: state ?? AlertsState(), now: now, calendar: .current)
         guard let held = heldOrder else { return ordered }
-        let place = Dictionary(held.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        // Stable: an alarm not in the held order keeps its place after them.
-        return ordered.enumerated()
-            .sorted {
-                (place[$0.element.id] ?? held.count + $0.offset) < (place[$1.element.id] ?? held.count + $1.offset)
-            }
-            .map(\.element)
+        return HeldOrder.apply(ordered, held: held)
     }
 
     /// The list's order when Done, Skip, Undo, or a switch was tapped, kept until the
