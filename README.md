@@ -136,19 +136,20 @@ scripts/test-app.sh
 
 The first regenerates the Xcode project after an edit to `project.yml`. The second builds the app and runs every UI test on the newest iPhone simulator.
 
-CI runs the UI tests in three shards on each of Xcode 27 and Xcode 26.5, six jobs named `app (build and UI tests, Xcode <version>, <shard>)`. Each job runs `scripts/test-app.sh <shard>`:
+CI runs the UI tests in four shards on each of Xcode 27 and Xcode 26.5, eight jobs named `app (build and UI tests, Xcode <version>, <shard>)`. Each job runs `scripts/test-app.sh <shard>`:
 
-| Shard | Test classes | Tests |
-| --- | --- | --- |
-| `screens` | `AlarmsUITests` | 68 |
-| `steps` | Every class not named in another shard: `StepsUITests` | 35 |
-| `system` | `LockScreenUITests`, `WidgetUITests` | 4 |
+| Shard | Test classes | Tests | Minutes by recorded times |
+| --- | --- | --- | --- |
+| `screens` | `AlarmsUITests:1/3`, `StepsUITests:1/2` | 52 | 51.1 |
+| `mixed` | `AlarmsUITests:2/3`, `DecimalHoursUITests`, `LargeTextUITests`, `WidgetUITests` | 44 | 51.1 |
+| `system` | `DayUITests`, `LockScreenUITests` | 26 | 49.5 |
+| `steps` | Every test not named in another shard: `AlarmsUITests:3/3`, `StepsUITests:2/2` | 51 | 47.0 |
 
-`scripts/ui-shards.sh` holds that table. A new test runs where its class runs, and a new test class runs in `steps`, with nothing to edit. `make gates` fails when a test is in no shard or in two, when a shard has no job in `.github/workflows/ci.yml`, and when a shard passes 80 tests. Shared helpers go in `AlarmsUITestCase`, which holds no test. After adding a test file, run `scripts/xcodegen.sh`.
+`AlarmsUITests:2/3` is the 2nd, 5th, 8th test of the class and so on, in source order. `scripts/ui-shards.sh` holds that table. A new test runs where its class or slice runs, and a new test class runs in `steps`, with nothing to edit. `make gates` fails when a test is in no shard or in two, when a shard has no job in `.github/workflows/ci.yml`, when a shard passes 80 tests, and when a shard's recorded time passes 80% of its step's 70-minute limit. The recorded time is 1,040 seconds for boot, build, and warm-up, plus each test's seconds in `scripts/ui-test-times.tsv`, or 60 for a test not listed there. `scripts/ui-shards.sh --record <log>...` writes that file from the Xcode 27 shard logs. Shared helpers go in `AlarmsUITestCase`, which holds no test. After adding a test file, run `scripts/xcodegen.sh`.
 
 A test that fails runs once more. A test that runs out of time also runs once more, at the end of its job, when no test failed twice and at most three need a run. So does a test that failed once and lost its retry, because XCTest ended the runner after the failure. The job then checks xcodebuild's log: every test of the shard passed or was skipped, and no other test ran.
 
-On the three runs measured on 2026-11-30 one job per Xcode took 51 to 74 minutes. The same tests in two shards come to 28 to 53 minutes a job. Each shard boots a simulator and builds the app for itself, so a pull request uses about 30 more Mac runner minutes: 150 to 178, up from 121 to 144. On 2026-12-14 the Xcode 27 `steps` shard took 61 minutes and its step timed out at 65. Its 4 Home Screen and Lock Screen tests had taken 8.5 of those minutes, and they moved to `system`. The third shard boots and builds once more, about 17 minutes a job on Xcode 27.
+On the three runs measured on 2026-11-30 one job per Xcode took 51 to 74 minutes. The same tests in two shards come to 28 to 53 minutes a job. Each shard boots a simulator and builds the app for itself, so a pull request uses about 30 more Mac runner minutes: 150 to 178, up from 121 to 144. On 2026-12-14 the Xcode 27 `steps` shard took 61 minutes and its step timed out at 65. Its 4 Home Screen and Lock Screen tests had taken 8.5 of those minutes, and they moved to `system`. The third shard boots and builds once more, about 17 minutes a job on Xcode 27. On 2026-12-21 the `steps` shard finished its tests at minute 68 of 70, and the fourth shard came in with the time budget. Its boot and build add about 17 Mac runner minutes a pull request.
 
 ## License
 
