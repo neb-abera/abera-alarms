@@ -110,8 +110,11 @@ final class TabLayoutUITests: AlarmsUITestCase {
         return pixels.filter { max(abs($0.0 - middle.0), abs($0.1 - middle.1), abs($0.2 - middle.2)) > 25 }.count
     }
 
-    /// Scrolled partway, the Day tab shows no row under the tab bar and none
-    /// behind the navigation bar's buttons.
+    /// Scrolled partway, the Day tab shows no row under the tab bar. The top
+    /// keeps the hard scroll edge, so a row shows faint behind the navigation
+    /// bar's buttons. Every fill that hid it also hid the large title, and
+    /// Neb chose the large titles on 2026-12-21. testEveryLargeTitleShows
+    /// guards the top.
     func testNoDayRowShowsThroughTheBars() {
         // Tomorrow with twelve meetings overflows the screen at any hour.
         // Today, late in the day, fit: the drag did not scroll, and the band
@@ -136,15 +139,6 @@ final class TabLayoutUITests: AlarmsUITestCase {
         // Below the floating tab bar, clear of the screen's round corners.
         let below = CGRect(x: 30, y: bar.maxY + 4, width: window.width - 60, height: window.maxY - bar.maxY - 12)
         XCTAssertEqual(marks(in: below, of: shot, window: window), 0, "a row shows under the tab bar")
-        // The band at the foot of the navigation bar, between the back button and the title.
-        let behind = CGRect(x: window.width * 0.17, y: nav.maxY - 26, width: window.width * 0.27, height: 18)
-        // A known defect until Neb picks a design: the hard edge leaves a
-        // row faint there (CI counted 12, then 1, on 2026-12-21), and every
-        // fill that hid it also hid the large title. Not strict, so the fix
-        // he picks passes it as it is.
-        XCTExpectFailure("rows show faint behind the navigation bar until Neb picks a top design", strict: false) {
-            XCTAssertEqual(marks(in: behind, of: shot, window: window), 0, "a row shows behind the navigation bar")
-        }
     }
 
     /// Every large title shows. A fill in the top safe area, meant to keep
