@@ -656,6 +656,86 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(poll(15) { (gym.value as? String) == "1" }, "the second tap missed Gym")
     }
 
+    /// One line under the label at a time. Switching Gym off swapped Rings in
+    /// for Set on this phone, and the going line drew over the coming one in
+    /// the same place for a moment (simulator, 2026-12-21). A line on its way
+    /// out has no accessibility element, so the test reads the screen: while
+    /// the sync line shows, the gap between its icon and its words is blank,
+    /// and Rings in had letters there.
+    func testOneLineUnderAnAlarmAtATime() {
+        // The slow demo answers after 8 s, so the sync line holds still to be measured.
+        let app = launch("-demo-ring-soon", "-demo-slow", tab: nil)
+        let gym = app.switches["routine-switch-Gym"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 10), app.debugDescription)
+        let sync = app.descendants(matching: .any)["routine-sync-Gym"]
+        for (step, on) in [("off", "0"), ("on", "1")] {
+            gym.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            // Every frame the screen gives in the first 1.5 s, before any query waits for the app.
+            var shots: [XCUIScreenshot] = []
+            let end = Date().addingTimeInterval(1.5)
+            while Date() < end { shots.append(XCUIScreen.main.screenshot()) }
+            XCTAssertTrue(poll(15) { (gym.value as? String) == on }, "Gym did not switch \(step)")
+            if step == "off" {
+                XCTAssertTrue(sync.waitForExistence(timeout: 5), "no sync line after switching \(step)")
+                let line = sync.frame
+                // "Set on this phone. Sending to abera.tech." takes two lines
+                // here. A frame shows it once its second line has ink. Rings
+                // in is one line, so before the tap that space is blank.
+                XCTAssertGreaterThan(line.height, 25, "the sync line fits one line: \(line)")
+                let half = line.height / 2
+                let second = CGRect(x: line.minX + 40, y: line.midY + 2, width: 40, height: half - 4)
+                // On the first line the icon ends about 20 pt in and the words start about 38 pt in.
+                let gap = CGRect(x: line.minX + 24, y: line.minY + 2, width: 10, height: half - 4)
+                let showing = shots.enumerated().filter { Self.inked($0.element, second) }
+                XCTAssertFalse(showing.isEmpty, "no frame in the first 1.5 s showed the sync line")
+                if let first = showing.first {
+                    keep(first.element, "sync line, frame \(first.offset) of \(shots.count)")
+                }
+                for (index, shot) in showing where Self.inked(shot, gap) {
+                    keep(shot, "two lines, frame \(index) of \(shots.count)")
+                    XCTFail("Rings in drew under the sync line after switching \(step), frame \(index)")
+                    break
+                }
+            }
+            XCTAssertTrue(poll(20) { !sync.exists }, "the sync line stayed")
+            keep(XCUIScreen.main.screenshot(), "switched \(step), saved")
+        }
+    }
+
+    /// Whether any pixel in the rect, in points, is darker than the card.
+    private static func inked(_ shot: XCUIScreenshot, _ rect: CGRect) -> Bool {
+        guard let image = shot.image.cgImage else { return false }
+        let scale = shot.image.scale
+        let box = CGRect(
+            x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale
+        ).integral
+        guard let crop = image.cropping(to: box) else { return false }
+        let width = crop.width
+        let height = crop.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard
+                let context = CGContext(
+                    data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return false }
+        return stride(from: 0, to: pixels.count, by: 4).contains { i in
+            (Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3 < 200
+        }
+    }
+
+    private func keep(_ shot: XCUIScreenshot, _ name: String) {
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     /// A delayed ring stays where it is when abera.tech answers. In build
     /// 335 the list moved about 20 pt at the answer (2026-12-15).
     func testTheListHoldsStillWhenADelayIsAnswered() {

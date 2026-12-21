@@ -420,26 +420,34 @@ struct RoutineRow: View {
                         .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
                     Text("\(routine.label), \(routine.repeatText)")
                         .font(.subheadline)
-                    if let status = model.syncStatus(routine) {
-                        RoutineSyncLine(status: status)
-                            .accessibilityIdentifier("routine-sync-\(routine.label)")
-                    } else if routine.enabled {
-                        TimelineView(Ticking.schedule(ticking)) { context in
-                            let state = model.state ?? AlertsState()
-                            if let clock = RingClock.text(for: routine, in: state, at: context.date) {
-                                // A ring that has rung with steps left is orange, with Rang beside it.
-                                let rang =
-                                    AlarmList.underWay(routine, in: state, now: context.date, calendar: .current)
-                                    != nil
-                                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    if rang { StatusTag(status: .rang) }
-                                    Text(clock)
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(rang ? Color.orange : Color.secondary)
+                    // One line at a time, swapped with no animation. In the
+                    // list, an animated swap crossfaded the whole row, and
+                    // Rings in drew over the sync line for a moment
+                    // (2026-12-21).
+                    Group {
+                        if let status = model.syncStatus(routine) {
+                            RoutineSyncLine(status: status)
+                                .accessibilityIdentifier("routine-sync-\(routine.label)")
+                        } else if routine.enabled {
+                            TimelineView(Ticking.schedule(ticking)) { context in
+                                let state = model.state ?? AlertsState()
+                                if let clock = RingClock.text(for: routine, in: state, at: context.date) {
+                                    // A ring that has rung with steps left is orange, with Rang beside it.
+                                    let rang =
+                                        AlarmList.underWay(routine, in: state, now: context.date, calendar: .current)
+                                        != nil
+                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                        if rang { StatusTag(status: .rang) }
+                                        Text(clock)
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(rang ? Color.orange : Color.secondary)
+                                    }
+                                    .accessibilityIdentifier("routine-clock-\(routine.label)")
                                 }
                             }
                         }
                     }
+                    .transaction { $0.animation = nil }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("routine-\(routine.label)")
@@ -461,7 +469,6 @@ struct RoutineRow: View {
             .accessibilityIdentifier("routine-switch-\(routine.label)")
         }
         .foregroundStyle(routine.enabled ? .primary : .secondary)
-        .animation(.easeInOut(duration: 0.2), value: model.syncStatus(routine))
     }
 }
 
@@ -483,7 +490,6 @@ struct RoutineSyncLine: View {
             .font(.caption)
             .foregroundStyle(color)
             .symbolEffect(.pulse, isActive: status == .sending)
-            .transition(.opacity)
             .accessibilityElement(children: .combine)
     }
 
