@@ -83,37 +83,29 @@ struct AlarmRow: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // The controls line up with the top of the line, so a status line
-            // under it that comes or goes never moves the switch (2026-12-19).
-            HStack(alignment: .top, spacing: 10) {
-                if let selection {
-                    Button(action: selection.toggle) {
-                        Image(systemName: selection.on ? "checkmark.circle.fill" : "circle")
-                            .font(.title2)
-                            .foregroundStyle(selection.on ? Color.accentColor : Color.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(selection.on ? "Selected \(routine.label)" : "Select \(routine.label)")
-                    .accessibilityIdentifier("select-routine-\(routine.label)")
-                }
+            if stacked {
+                // At the accessibility sizes the line takes the row's whole
+                // width and the controls sit on their own line under it.
+                // Beside them, at the largest size, the line had 136 pt and
+                // a word broke across two lines (CI, 2026-12-21).
                 line
                     .contentShape(Rectangle())
                     .onTapGesture { if !selecting { tapLine() } }
                     .allowsHitTesting(!selecting)
-                if !selecting {
-                    more
-                    if !routine.steps.isEmpty, cycle != nil { stepsButton }
+                HStack(alignment: .center, spacing: 10) {
+                    controls
                 }
-                if place == .alarms {
-                    Toggle(
-                        "\(routine.label) on",
-                        isOn: Binding(
-                            get: { routine.enabled },
-                            set: { on in Task { await model.setRoutine(routine, enabled: on) } })
-                    )
-                    .labelsHidden()
-                    .disabled(selecting)
-                    .accessibilityIdentifier("routine-switch-\(routine.label)")
+            } else {
+                // The controls line up with the top of the line, so a status line
+                // under it that comes or goes never moves the switch (2026-12-19).
+                HStack(alignment: .top, spacing: 10) {
+                    selectionButton
+                    line
+                        .contentShape(Rectangle())
+                        .onTapGesture { if !selecting { tapLine() } }
+                        .allowsHitTesting(!selecting)
+                    rowButtons
+                    alarmSwitch
                 }
             }
             // Under the line at full width: beside the switch it wrapped one
@@ -155,6 +147,53 @@ struct AlarmRow: View {
             }
         }
         .contextMenu { menuItems(context: true) }
+    }
+
+    /// Select mode's circle, then ⋯, the steps arrow, and the switch, on
+    /// their own line at the accessibility sizes.
+    @ViewBuilder
+    private var controls: some View {
+        selectionButton
+        rowButtons
+        Spacer(minLength: 0)
+        alarmSwitch
+    }
+
+    @ViewBuilder
+    private var selectionButton: some View {
+        if let selection {
+            Button(action: selection.toggle) {
+                Image(systemName: selection.on ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .foregroundStyle(selection.on ? Color.accentColor : Color.secondary)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(selection.on ? "Selected \(routine.label)" : "Select \(routine.label)")
+            .accessibilityIdentifier("select-routine-\(routine.label)")
+        }
+    }
+
+    @ViewBuilder
+    private var rowButtons: some View {
+        if !selecting {
+            more
+            if !routine.steps.isEmpty, cycle != nil { stepsButton }
+        }
+    }
+
+    @ViewBuilder
+    private var alarmSwitch: some View {
+        if place == .alarms {
+            Toggle(
+                "\(routine.label) on",
+                isOn: Binding(
+                    get: { routine.enabled },
+                    set: { on in Task { await model.setRoutine(routine, enabled: on) } })
+            )
+            .labelsHidden()
+            .disabled(selecting)
+            .accessibilityIdentifier("routine-switch-\(routine.label)")
+        }
     }
 
     /// The time, the alarm, and one line under it.
