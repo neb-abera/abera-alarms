@@ -666,7 +666,7 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(gym.waitForExistence(timeout: 10), app.debugDescription)
         let sync = app.descendants(matching: .any)["routine-sync-Gym"]
         for (step, on) in [("off", "0"), ("on", "1")] {
-            gym.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            tapRow(gym.switches.firstMatch, in: app, at: CGVector(dx: 0.5, dy: 0.5))
             // Every frame the screen gives in the first 1.5 s, before any query waits for the app.
             var shots: [XCUIScreenshot] = []
             let end = Date().addingTimeInterval(1.5)
