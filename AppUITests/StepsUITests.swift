@@ -826,7 +826,7 @@ final class StepsUITests: AlarmsUITestCase {
         // tests after it found no workout card (CI, 2026-11-20). Pass or
         // fail, every real alarm goes when this test ends.
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -1157,7 +1157,7 @@ final class StepsUITests: AlarmsUITestCase {
     func testADelayedRingRingsAgainThroughIOS() throws {
         executionTimeAllowance = 300
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -1202,7 +1202,7 @@ final class StepsUITests: AlarmsUITestCase {
         // The first ring comes up to 2 minutes 20 s after launch, the second a minute after it.
         executionTimeAllowance = 360
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -1266,7 +1266,7 @@ final class StepsUITests: AlarmsUITestCase {
     func testADoneRingStaysSilentAndItsStepStillRings() throws {
         executionTimeAllowance = 300
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))

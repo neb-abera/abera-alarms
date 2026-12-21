@@ -1,5 +1,21 @@
 import XCTest
 
+/// The app under test, with its os_log kept off its console. xcodebuild
+/// launches the app with OS_ACTIVITY_DT_MODE=YES, which copies every
+/// os_log line to stderr, a pseudo-terminal that xcodebuild reads.
+/// XCTest logs each attribute it reads inside the app, 500 to 3,300 lines
+/// a second. On a loaded CI runner xcodebuild read slowly, each write
+/// waited, and the app's main thread stopped answering: a tap took 16 s
+/// and a 10 s wait ran 78 s (CI run 50766887314, 2026-12-21). The app's
+/// own log still reaches the unified log, where scripts/test-app.sh reads
+/// it. scripts/check-app-launch.sh keeps every test on this function.
+@MainActor
+func aberaAlarms() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
+    return app
+}
+
 /// True once an app launched by this test runner process had its process ID.
 @MainActor private var aLaunchHadItsProcessID = false
 
@@ -52,7 +68,7 @@ class AlarmsUITestCase: XCTestCase {
     /// opens on Day since 2026-12-15.
     func launch(_ arguments: String..., tab: String? = "Calendar") -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         // Each test starts from the default open and closed steps.
         app.launchArguments = ["-demo", "-reset-steps-open"] + arguments
         start(app, in: self)

@@ -128,7 +128,7 @@ final class DayUITests: AlarmsUITestCase {
 
     func testTheAppOpensOnTheAgenda() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         app.launchArguments = ["-demo", "-reset-steps-open"]
         start(app, in: self)
         let agenda = app.tabBars.buttons["Agenda"]
