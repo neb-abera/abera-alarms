@@ -58,6 +58,34 @@ struct RootView: View {
     }
 }
 
+/// The page's own color, opaque, in the safe areas the navigation bar and
+/// the floating tab bar sit over. The hard scroll edge alone let rows show
+/// faded through both: CI on 2026-12-21 counted 12 marks of a row behind
+/// the Day tab's navigation bar, and on 2026-12-20 at 20:20 Neb's iPhone
+/// showed a Day ring's "Skipped ... Undo" and an Alarms row under the tab
+/// bar. Every tab's root view wears it, outside any inset of its own.
+struct BarBackdrops: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) { backdrop }
+            .safeAreaInset(edge: .bottom, spacing: 0) { backdrop }
+    }
+
+    /// No height of its own. Its background fills the safe area beyond it,
+    /// as a background does unless told not to.
+    private var backdrop: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: 0)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// No row shows through the navigation bar or the tab bar.
+    func barBackdrops() -> some View { modifier(BarBackdrops()) }
+}
+
 // MARK: Pairing
 
 struct PairView: View {
@@ -150,6 +178,7 @@ struct AlarmsView: View {
             // A hard edge under the bar, so a row scrolled up does not show
             // through the buttons (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

@@ -232,6 +232,8 @@ struct RoutinesView: View {
                     UndoDeleteBar(model: model, deleted: deleted)
                 }
             }
+            // Outside the Undo bar's inset, so the backdrop fills only the tab bar's.
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
                 // Scrolled, the title squeezed between the buttons read "Al..."

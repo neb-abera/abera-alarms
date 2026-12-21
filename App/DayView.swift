@@ -88,6 +88,7 @@ struct DayView: View {
                 }
             }
             .navigationTitle("Day")
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

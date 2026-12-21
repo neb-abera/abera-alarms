@@ -126,6 +126,33 @@ final class TabLayoutUITests: AlarmsUITestCase {
         XCTAssertEqual(marks(in: behind, of: shot, window: window), 0, "a row shows behind the navigation bar")
     }
 
+    /// Scrolled partway, Alarms and Calendar show no row under the tab bar.
+    /// On 2026-12-20 at 20:20 Neb's iPhone showed the Alarms tab's 21:00 row
+    /// under it.
+    func testNoAlarmsOrCalendarRowShowsUnderTheTabBar() {
+        // Enough alarms and events that both lists overflow the screen.
+        let app = launch(
+            "-demo-day", "-demo-long-day", "-demo-steps", "-demo-alternate", "-demo-weekly",
+            "-demo-interval-soon", "-demo-ring-soon", tab: nil)
+        for tab in ["Alarms", "Calendar"] {
+            open(tab, in: app)
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            let window = app.windows.firstMatch.frame
+            let bar = tabBar(app)
+            let shot = XCUIScreen.main.screenshot()
+            let below = CGRect(x: 30, y: bar.maxY + 4, width: window.width - 60, height: window.maxY - bar.maxY - 12)
+            XCTAssertEqual(marks(in: below, of: shot, window: window), 0, "\(tab): a row shows under the tab bar")
+            // Beside the floating bar, where the hard edge alone left rows faded.
+            let left = CGRect(x: 2, y: bar.minY + 8, width: max(bar.minX - 4, 0), height: bar.height - 16)
+            if left.width > 4 {
+                XCTAssertEqual(marks(in: left, of: shot, window: window), 0, "\(tab): a row shows beside the tab bar")
+            }
+        }
+    }
+
     /// The last row of a long day at the largest text scrolls fully clear
     /// of the tab bar, and a touch there opens it. The tab view's hard edge
     /// takes touches under the bar, so the list's bottom inset decides

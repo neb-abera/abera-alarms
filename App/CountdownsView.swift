@@ -41,6 +41,7 @@ struct CountdownsView: View {
                 }
             }
             .navigationTitle("Countdowns")
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
                 // The date calculator was a tab of its own until the Day tab
