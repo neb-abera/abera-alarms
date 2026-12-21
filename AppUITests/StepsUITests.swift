@@ -678,21 +678,23 @@ final class StepsUITests: AlarmsUITestCase {
             if step == "off" {
                 XCTAssertTrue(sync.waitForExistence(timeout: 5), "no sync line after switching \(step)")
                 let line = sync.frame
-                // "Set on this phone. Sending to abera.tech." takes two lines
-                // here. A frame shows it once its second line has ink. Rings
-                // in is one line, so before the tap that space is blank.
-                XCTAssertGreaterThan(line.height, 25, "the sync line fits one line: \(line)")
-                let half = line.height / 2
-                let second = CGRect(x: line.minX + 40, y: line.midY + 2, width: 40, height: half - 4)
-                // On the first line the icon ends about 20 pt in and the words start about 38 pt in.
-                let gap = CGRect(x: line.minX + 24, y: line.minY + 2, width: 10, height: half - 4)
-                let showing = shots.enumerated().filter { Self.inked($0.element, second) }
+                // On its first line the sync line draws an icon, a gap from
+                // about 20 to 38 pt, then its words. Rings in has ink in that
+                // gap. The line takes one line or two, as the name column allows.
+                let first = min(line.height, 22)
+                let gap = CGRect(x: line.minX + 24, y: line.minY + 2, width: 10, height: first - 4)
+                let words = CGRect(x: line.minX + 40, y: line.minY + 2, width: 40, height: first - 4)
+                let ink = shots.map { Self.darkness($0, gap) }
+                let peak = ink.max() ?? 0
+                let showing = shots.indices.filter { ink[$0] * 10 <= peak && Self.inked(shots[$0], words) }
                 XCTAssertFalse(showing.isEmpty, "no frame in the first 1.5 s showed the sync line")
-                if let first = showing.first {
-                    keep(first.element, "sync line, frame \(first.offset) of \(shots.count)")
+                if let shown = showing.first {
+                    keep(shots[shown], "sync line, frame \(shown) of \(shots.count)")
                 }
-                for (index, shot) in showing where Self.inked(shot, gap) {
-                    keep(shot, "two lines, frame \(index) of \(shots.count)")
+                // Rings in is all there or gone. A frame with part of it drew
+                // both lines at once, as the crossfade fixed on 2026-12-21 did.
+                for (index, value) in ink.enumerated() where value * 5 > peak && value * 5 < peak * 4 {
+                    keep(shots[index], "two lines, frame \(index) of \(shots.count)")
                     XCTFail("Rings in drew under the sync line after switching \(step), frame \(index)")
                     break
                 }
@@ -704,12 +706,18 @@ final class StepsUITests: AlarmsUITestCase {
 
     /// Whether any pixel in the rect, in points, is darker than the card.
     private static func inked(_ shot: XCUIScreenshot, _ rect: CGRect) -> Bool {
-        guard let image = shot.image.cgImage else { return false }
+        darkness(shot, rect) > 0
+    }
+
+    /// How much ink the rect holds: for each pixel darker than the card,
+    /// how far below white it is.
+    private static func darkness(_ shot: XCUIScreenshot, _ rect: CGRect) -> Int {
+        guard let image = shot.image.cgImage else { return 0 }
         let scale = shot.image.scale
         let box = CGRect(
             x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale
         ).integral
-        guard let crop = image.cropping(to: box) else { return false }
+        guard let crop = image.cropping(to: box) else { return 0 }
         let width = crop.width
         let height = crop.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -723,10 +731,10 @@ final class StepsUITests: AlarmsUITestCase {
             context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
-        guard drawn else { return false }
-        return stride(from: 0, to: pixels.count, by: 4).contains { (i: Int) -> Bool in
-            let sum: Int = Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])
-            return sum / 3 < 200
+        guard drawn else { return 0 }
+        return stride(from: 0, to: pixels.count, by: 4).reduce(0) { (total: Int, i: Int) -> Int in
+            let level: Int = (Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3
+            return level < 200 ? total + 255 - level : total
         }
     }
 

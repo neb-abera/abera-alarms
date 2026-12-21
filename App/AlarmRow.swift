@@ -434,18 +434,18 @@ struct AlarmRow: View {
     /// fixed 76 pt left the name about 100 pt on Alarms (2026-12-21). At the
     /// largest text it stops at 110 pt and the time shrinks to fit.
     private func timeColumn<V: View>(_ time: V) -> some View {
-        ZStack(alignment: .leading) {
-            ForEach([10, 22], id: \.self) { hour in
-                Text(RoutineText.time(hour: hour, minute: 58))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .hidden()
+        UpTo(width: 110) {
+            ZStack(alignment: .leading) {
+                ForEach([10, 22], id: \.self) { hour in
+                    Text(RoutineText.time(hour: hour, minute: 58))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .hidden()
+                }
+                time
             }
-            time
+            .font(.body.monospacedDigit().weight(.semibold))
         }
-        .font(.body.monospacedDigit().weight(.semibold))
-        .frame(maxWidth: 110, alignment: .leading)
-        .clipped()
     }
 
     /// A line under the name, starting where the name starts.
@@ -679,5 +679,34 @@ struct AlarmStepRows: View {
             }
             .accessibilityIdentifier("menu-move-step-down")
         }
+    }
+}
+
+/// Takes its content's own width, up to `width`. A frame with a maximum
+/// width takes every point offered up to it, and the time column took
+/// 110 pt on every row (simulator, 2026-12-21).
+private struct UpTo: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let own = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let w = min(width, own)
+        let h = subviews.map { $0.sizeThatFits(ProposedViewSize(width: w, height: proposal.height)).height }.max() ?? 0
+        return CGSize(width: w, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+
+    /// The time's baseline, so it lines up with the name beside it.
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout ()
+    ) -> CGFloat? {
+        guard let first = subviews.first else { return nil }
+        return bounds.minY + first.dimensions(in: ProposedViewSize(bounds.size))[guide]
     }
 }
