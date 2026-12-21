@@ -724,8 +724,9 @@ final class StepsUITests: AlarmsUITestCase {
             return true
         }
         guard drawn else { return false }
-        return stride(from: 0, to: pixels.count, by: 4).contains { i in
-            (Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3 < 200
+        return stride(from: 0, to: pixels.count, by: 4).contains { (i: Int) -> Bool in
+            let sum: Int = Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])
+            return sum / 3 < 200
         }
     }
 

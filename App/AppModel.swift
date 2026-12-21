@@ -786,11 +786,29 @@ final class AppModel {
     /// Opens or closes an alarm's steps for the ring they list, in one tap.
     func toggleSteps(_ routine: Routine, at now: Date) {
         guard let cycle = shownCycle(routine, at: now) else { return }
+        toggleSteps(routine, cycle: cycle, at: now)
+    }
+
+    /// Whether one ring's steps are open: his choice for that ring, else
+    /// open when the ring is today or has rung. The Agenda and the Alarms
+    /// tab read the same choice, so a ring opened on one is open on both.
+    func stepsOpen(_ routine: Routine, cycle: RoutineCycle, at now: Date) -> Bool {
+        AlarmList.isOpen(routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices)
+    }
+
+    /// Opens or closes one ring's steps. A choice holds until its day has passed.
+    func toggleSteps(_ routine: Routine, cycle: RoutineCycle, at now: Date) {
         var choices = stepsOpenChoices
-        choices[cycle.key] = !stepsOpen(routine, at: now)
-        let shown = Set(routines.compactMap { shownCycle($0, at: now)?.key })
-        stepsOpenChoices = AlarmList.pruned(choices, keeping: shown)
+        choices[cycle.key] = !stepsOpen(routine, cycle: cycle, at: now)
+        let yesterday = CivilDate(now, in: .current).adding(days: -1) ?? CivilDate(now, in: .current)
+        stepsOpenChoices = AlarmList.pruned(choices, from: yesterday)
         UserDefaults.standard.set(stepsOpenChoices, forKey: Self.stepsOpenKey)
+    }
+
+    /// The rings that show Done, Skip, and Delay as buttons: the ring under
+    /// way and the next ring. Every other ring offers them in its menu.
+    func currentRings(at now: Date) -> Set<String> {
+        AlarmList.current(routines, in: state ?? AlertsState(), now: now, calendar: .current)
     }
 
     /// The last two weeks from abera.tech, or why they could not be read.

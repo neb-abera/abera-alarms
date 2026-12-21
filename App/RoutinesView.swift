@@ -149,69 +149,23 @@ struct RoutinesView: View {
                             .accessibilityIdentifier("no-routines")
                     }
                     ForEach(model.orderedRoutines(at: Date())) { routine in
-                        HStack {
-                            if selecting {
-                                let on = selected.contains(routine.id)
-                                Button {
-                                    if on { selected.remove(routine.id) } else { selected.insert(routine.id) }
-                                } label: {
-                                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                                        .font(.title2)
-                                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
-                                }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel(on ? "Selected \(routine.label)" : "Select \(routine.label)")
-                                .accessibilityIdentifier("select-routine-\(routine.label)")
-                            }
-                            RoutineRow(model: model, routine: routine, ticking: onScreen, selecting: selecting) {
-                                editing = routine
-                            }
-                        }
-                        .swipeActions {
-                            Button("Delete", role: .destructive) {
-                                Task { await model.deleteRoutine(routine) }
-                            }
-                        }
-                        // A swipe right changes the alarm for a while, and shows or hides its steps.
-                        .swipeActions(edge: .leading) {
-                            if routine.repeats {
-                                Button("Change") { changing = .new(routine) }
-                                    .tint(.indigo)
-                            }
-                            if !routine.steps.isEmpty {
-                                let open = model.stepsOpen(routine, at: Date())
-                                Button(open ? "Hide Steps" : "Show Steps") {
-                                    withAnimation(.easeInOut(duration: 0.2)) { model.toggleSteps(routine, at: Date()) }
-                                }
-                                .tint(.blue)
-                            }
-                        }
-                        .contextMenu { rowMenu(routine) }
-                        if !selecting {
-                            ChangeNotes(routine: routine) { exception in
-                                changing = Changing(routine: routine, editing: .existing(exception))
-                            }
-                        }
-                        if !selecting {
-                            ForEach(model.ringControls(routine, at: Date()), id: \.self) { control in
-                                RingControlRow(model: model, routine: routine, control: control) { cycle in
-                                    delaying = Delaying(routineID: routine.id, cycle: cycle)
-                                }
-                            }
-                        }
-                        if !selecting, !routine.steps.isEmpty {
-                            let open = model.stepsOpen(routine, at: Date())
-                            StepsToggleRow(model: model, routine: routine, open: open)
-                            if open {
-                                StepRows(
-                                    model: model, routine: routine, ticking: onScreen,
-                                    open: { cycle, ring in
-                                        openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring)
-                                    },
-                                    separate: { step in separating = Separating(step: step, parent: routine) },
-                                    change: { step in changing = .new(routine, step: step) })
-                            }
-                        }
+                        AlarmRow(
+                            model: model, routine: routine, cycle: model.shownCycle(routine, at: Date()),
+                            place: .alarms,
+                            actions: actions(routine), ticking: onScreen,
+                            selection: selecting
+                                ? (
+                                    on: selected.contains(routine.id),
+                                    toggle: {
+                                        if selected.contains(routine.id) {
+                                            selected.remove(routine.id)
+                                        } else {
+                                            selected.insert(routine.id)
+                                        }
+                                    }
+                                ) : nil,
+                            others: model.routines.filter { $0.id != routine.id },
+                            makeStep: { parent in moving = Moving(child: routine, parent: parent) })
                     }
                 }
                 .onChange(of: model.testRingsAt) { _, at in
@@ -353,132 +307,18 @@ struct RoutinesView: View {
         }
     }
 
-    /// The long press on an alarm: edit, change for a while, Done or Skip,
-    /// make it a step, its checklist, and delete.
-    @ViewBuilder
-    private func rowMenu(_ routine: Routine) -> some View {
-        Button("Edit", systemImage: "pencil") { editing = routine }
-        if routine.repeats {
-            Button("Change for a While…", systemImage: "calendar.badge.clock") {
-                changing = .new(routine)
-            }
-            .accessibilityIdentifier("context-change")
-        }
-        if case .mark(let cycle) = model.ringControls(routine, at: Date()).last {
-            Button("Done for \(StepText.when(cycle.at))", systemImage: "checkmark.circle") {
-                Task { await model.mark(routine, cycle: cycle, .done) }
-            }
-            Button("Skip \(StepText.when(cycle.at))", systemImage: "forward") {
-                Task { await model.mark(routine, cycle: cycle, .skipped) }
-            }
-        }
-        let others = model.routines.filter { $0.id != routine.id }
-        if !others.isEmpty {
-            Menu("Make a Step of…", systemImage: "arrow.turn.down.right") {
-                ForEach(others) { parent in
-                    Button(
-                        "\(parent.label), \(RoutineText.time(hour: parent.hour, minute: parent.minute))"
-                    ) {
-                        moving = Moving(child: routine, parent: parent)
-                    }
-                }
-            }
-            .accessibilityIdentifier("make-step-of")
-        }
-        if !routine.steps.isEmpty {
-            Button("Steps, This Time and Next", systemImage: "checklist") { checklist = routine }
-                .accessibilityIdentifier("open-checklist")
-        }
-        Button("Delete", systemImage: "trash", role: .destructive) {
-            Task { await model.deleteRoutine(routine) }
-        }
-        .accessibilityIdentifier("context-delete")
+    /// What an alarm row's taps open, on this tab's sheets.
+    private func actions(_ routine: Routine) -> AlarmRowActions {
+        AlarmRowActions(
+            edit: { editing = routine },
+            delay: { cycle in delaying = Delaying(routineID: routine.id, cycle: cycle) },
+            change: { step in changing = .new(routine, step: step) },
+            openStep: { cycle, ring in openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring) },
+            separate: { step in separating = Separating(step: step, parent: routine) },
+            checklist: { checklist = routine },
+            delete: { Task { await model.deleteRoutine(routine) } },
+            openChange: { exception in changing = Changing(routine: routine, editing: .existing(exception)) })
     }
-
-}
-
-struct RoutineRow: View {
-    @Bindable var model: AppModel
-    let routine: Routine
-    var ticking = true
-    var selecting = false
-    var open: () -> Void = {}
-
-    var body: some View {
-        // The switch lines up with the time, so a line under the label that
-        // comes or goes never moves it. Centered on the whole row, it rose
-        // about 10 pt when Saved to abera.tech went away after a switch-off,
-        // and a second tap where the first one was missed it (CI, 2026-12-19).
-        HStack(alignment: .routineTime) {
-            // The tap that opens the editor covers the text and the space
-            // beside it, never the switch. On the whole row, iOS 27 sent
-            // some taps on the switch to the editor instead.
-            HStack(alignment: .routineTime) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(RoutineText.time(hour: routine.hour, minute: routine.minute))
-                        .font(.system(size: 44, weight: .light).monospacedDigit())
-                        .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
-                    Text("\(routine.label), \(routine.repeatText)")
-                        .font(.subheadline)
-                    // One line at a time, swapped with no animation. In the
-                    // list, an animated swap crossfaded the whole row, and
-                    // Rings in drew over the sync line for a moment
-                    // (2026-12-21).
-                    Group {
-                        if let status = model.syncStatus(routine) {
-                            RoutineSyncLine(status: status)
-                                .accessibilityIdentifier("routine-sync-\(routine.label)")
-                        } else if routine.enabled {
-                            TimelineView(Ticking.schedule(ticking)) { context in
-                                let state = model.state ?? AlertsState()
-                                if let clock = RingClock.text(for: routine, in: state, at: context.date) {
-                                    // A ring that has rung with steps left is orange, with Rang beside it.
-                                    let rang =
-                                        AlarmList.underWay(routine, in: state, now: context.date, calendar: .current)
-                                        != nil
-                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                        if rang { StatusTag(status: .rang) }
-                                        Text(clock)
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(rang ? Color.orange : Color.secondary)
-                                    }
-                                    .accessibilityIdentifier("routine-clock-\(routine.label)")
-                                }
-                            }
-                        }
-                    }
-                    .transaction { $0.animation = nil }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("routine-\(routine.label)")
-                Spacer()
-            }
-            .contentShape(Rectangle())
-            // While selecting, the circle beside the row selects it, and the editor stays shut.
-            .onTapGesture { if !selecting { open() } }
-            .allowsHitTesting(!selecting)
-            Toggle(
-                "\(routine.label) on",
-                isOn: Binding(
-                    get: { routine.enabled },
-                    set: { on in Task { await model.setRoutine(routine, enabled: on) } })
-            )
-            .labelsHidden()
-            .disabled(selecting)
-            .alignmentGuide(.routineTime) { $0[VerticalAlignment.center] }
-            .accessibilityIdentifier("routine-switch-\(routine.label)")
-        }
-        .foregroundStyle(routine.enabled ? .primary : .secondary)
-    }
-}
-
-extension VerticalAlignment {
-    private enum RoutineTime: AlignmentID {
-        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
-    }
-
-    /// The middle of an alarm's time, where its switch sits.
-    static let routineTime = VerticalAlignment(RoutineTime.self)
 }
 
 /// One small line under a routine while its change travels to abera.tech.

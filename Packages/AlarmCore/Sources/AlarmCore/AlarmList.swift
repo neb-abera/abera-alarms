@@ -70,4 +70,44 @@ public enum AlarmList {
     public static func pruned(_ choices: [String: Bool], keeping keys: Set<String>) -> [String: Bool] {
         choices.filter { keys.contains($0.key) }
     }
+
+    /// The choices about a ring on `day` or later, by the stamp that ends
+    /// each ring's key. The Agenda opens and closes the steps of rings a
+    /// week ahead, so a choice holds until its day has passed.
+    public static func pruned(_ choices: [String: Bool], from day: CivilDate) -> [String: Bool] {
+        choices.filter { key, _ in
+            let parts = key.split(separator: ":", maxSplits: 2)
+            return parts.count == 3 && String(parts[2].prefix(10)) >= day.iso
+        }
+    }
+
+    /// The rings that show Done, Skip, and Delay as buttons: each ring that
+    /// has rung with steps left, and the one ring, of any alarm, that rings
+    /// next with nothing marked on it. Every other ring offers them in its
+    /// menu. Neb chose this on 2026-12-21 (option C): one tap for the alarm
+    /// that matters now, and one line for each other alarm.
+    public static func current(_ routines: [Routine], in state: AlertsState, now: Date, calendar: Calendar)
+        -> Set<String>
+    {
+        var keys = Set<String>()
+        var next: RoutineCycle?
+        for routine in routines where routine.enabled {
+            if let cycle = underWay(routine, in: state, now: now, calendar: calendar), cycle.outcome(in: state) == nil {
+                keys.insert(cycle.key)
+            }
+            // A ring already marked hands the buttons to the ring after it.
+            var from = now
+            for _ in 0..<4 {
+                guard let cycle = RoutineCycle.around(routine, now: from, calendar: calendar).next, cycle.at > from
+                else { break }
+                if cycle.outcome(in: state) == nil {
+                    if next.map({ cycle.at < $0.at }) ?? true { next = cycle }
+                    break
+                }
+                from = cycle.at
+            }
+        }
+        if let next { keys.insert(next.key) }
+        return keys
+    }
 }

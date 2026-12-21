@@ -1,0 +1,621 @@
+import AlarmCore
+import SwiftUI
+
+/// Where an alarm row sits. The row is the same on both tabs. Alarms adds
+/// its list's own extras: the on/off switch, Delete, selection, and the
+/// alarm's changes listed under it.
+enum AlarmRowPlace {
+    case agenda, alarms
+}
+
+/// What the row's taps open. The tab holds the sheets.
+struct AlarmRowActions {
+    var edit: () -> Void
+    /// The Delay sheet for one ring.
+    var delay: (RoutineCycle) -> Void
+    /// Change for a While, for the alarm (nil) or one step.
+    var change: (RoutineStep?) -> Void
+    /// A step's note or photo.
+    var openStep: (RoutineCycle, RoutineCycle.StepRing) -> Void
+    /// Makes a step an alarm of its own.
+    var separate: (RoutineStep) -> Void = { _ in }
+    /// Steps, This Time and Next.
+    var checklist: (() -> Void)?
+    /// Alarms only: Delete, by a swipe and in the menu.
+    var delete: (() -> Void)?
+    /// Alarms only: a change listed under the alarm, opened to edit.
+    var openChange: ((RoutineException) -> Void)?
+}
+
+/// The one view that draws an alarm, on the Agenda and on the Alarms tab
+/// alike. Neb chose option C on 2026-12-21: each alarm is one line with ⋯
+/// for every action, and only the ring under way or next gets Done, Skip,
+/// and Delay as buttons, on one slim line. A tap on the line opens and
+/// closes its steps. He had said at 20:20 on 2026-12-19 that the Day view
+/// could not collapse steps, that each alarm took too much room, and that
+/// the same alarm had different actions on the two tabs.
+/// `scripts/check-alarm-row.sh` fails if a second view draws an alarm.
+struct AlarmRow: View {
+    @Bindable var model: AppModel
+    let routine: Routine
+    /// The ring the row is about: the day's ring on the Agenda, the ring
+    /// the list shows on Alarms.
+    let cycle: RoutineCycle?
+    let place: AlarmRowPlace
+    let actions: AlarmRowActions
+    /// The Agenda's changed ring: its usual time.
+    var normal: Date?
+    /// What clashes with the ring, and with each step by the step ring's key.
+    var conflicts: [DayConflict] = []
+    var stepConflicts: [String: [DayConflict]] = [:]
+    var conflictID = ""
+    /// False when the ring is silenced: off, or skipped.
+    var sounds = true
+    var ticking = true
+    /// Alarms' Select mode: the circle that selects the alarm.
+    var selection: (on: Bool, toggle: () -> Void)?
+    /// Alarms' Make a Step of… menu.
+    var others: [Routine] = []
+    var makeStep: (Routine) -> Void = { _ in }
+
+    private var now: Date { Date() }
+    private var selecting: Bool { selection != nil }
+
+    var body: some View {
+        header
+        if place == .alarms, !selecting, let openChange = actions.openChange {
+            ChangeNotes(routine: routine, open: openChange)
+        }
+        if !selecting, let cycle, !routine.steps.isEmpty, model.stepsOpen(routine, cycle: cycle, at: now) {
+            AlarmStepRows(
+                model: model, routine: routine, cycle: cycle, place: place, ticking: ticking,
+                conflicts: stepConflicts, conflictID: conflictID, actions: actions)
+        }
+    }
+
+    // MARK: The line
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                if let selection {
+                    Button(action: selection.toggle) {
+                        Image(systemName: selection.on ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(selection.on ? Color.accentColor : Color.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(selection.on ? "Selected \(routine.label)" : "Select \(routine.label)")
+                    .accessibilityIdentifier("select-routine-\(routine.label)")
+                }
+                line
+                    .contentShape(Rectangle())
+                    .onTapGesture { if !selecting { tapLine() } }
+                    .allowsHitTesting(!selecting)
+                if !selecting {
+                    more
+                    if !routine.steps.isEmpty, cycle != nil { stepsButton }
+                }
+                if place == .alarms {
+                    Toggle(
+                        "\(routine.label) on",
+                        isOn: Binding(
+                            get: { routine.enabled },
+                            set: { on in Task { await model.setRoutine(routine, enabled: on) } })
+                    )
+                    .labelsHidden()
+                    .disabled(selecting)
+                    .accessibilityIdentifier("routine-switch-\(routine.label)")
+                }
+            }
+            // Under the line at full width: beside the switch it wrapped one
+            // word to a line (simulator, 2026-12-21).
+            if place == .alarms {
+                status.padding(.leading, 86)
+            }
+            if !selecting {
+                if let marked {
+                    markLine(marked.cycle, marked.outcome)
+                }
+                if let ring, isCurrent(ring) {
+                    strip(ring)
+                }
+                ForEach(conflicts, id: \.self) { conflict in
+                    if let cycle {
+                        ConflictBox(
+                            model: model, routine: routine, cycle: cycle, at: cycle.at, conflict: conflict,
+                            id: conflictID, change: { _, _ in actions.change(nil) })
+                    }
+                }
+            }
+        }
+        .foregroundStyle(routine.enabled ? .primary : .secondary)
+        .swipeActions {
+            if let delete = actions.delete {
+                Button("Delete", role: .destructive, action: delete)
+            }
+        }
+        // A swipe right changes the alarm for a while, and shows or hides its steps.
+        .swipeActions(edge: .leading) {
+            if routine.repeats {
+                Button("Change") { actions.change(nil) }
+                    .tint(.indigo)
+            }
+            if !routine.steps.isEmpty, cycle != nil {
+                Button(open ? "Hide Steps" : "Show Steps") { toggle() }
+                    .tint(.blue)
+            }
+        }
+        .contextMenu { menuItems(context: true) }
+    }
+
+    /// The time, the alarm, and one line under it.
+    private var line: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(timeText)
+                .font(.body.monospacedDigit().weight(.semibold))
+                .frame(minWidth: 76, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(routine.label)
+                    .strikethrough(!sounds)
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let ring, let minutes = ring.delay(in: routine) {
+                    Text("Delayed \(RoutineDelay.words(minutes))")
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                }
+                if let normal {
+                    Text("Changed. Normally \(DayText.time(normal)).")
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                }
+            }
+            Spacer(minLength: 4)
+        }
+        .opacity(sounds ? 1 : 0.55)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(lineID)
+    }
+
+    /// Alarms: the line that says a change is on its way to abera.tech, or
+    /// when the alarm rings next.
+    @ViewBuilder
+    private var status: some View {
+        // One line at a time, swapped with no animation. In the list, an
+        // animated swap crossfaded the whole row, and Rings in drew over the
+        // sync line for a moment (2026-12-21).
+        Group {
+            if let status = model.syncStatus(routine) {
+                RoutineSyncLine(status: status)
+                    .accessibilityIdentifier("routine-sync-\(routine.label)")
+            } else if routine.enabled {
+                TimelineView(Ticking.schedule(ticking)) { context in
+                    let state = model.state ?? AlertsState()
+                    if let clock = RingClock.text(for: routine, in: state, at: context.date) {
+                        // A ring that has rung with steps left is orange, with Rang beside it.
+                        let rang =
+                            AlarmList.underWay(routine, in: state, now: context.date, calendar: .current) != nil
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            if rang { StatusTag(status: .rang) }
+                            Text(clock)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(rang ? Color.orange : Color.secondary)
+                        }
+                        .accessibilityIdentifier("routine-clock-\(routine.label)")
+                    }
+                }
+            }
+        }
+        .transaction { $0.animation = nil }
+    }
+
+    /// The chevron that opens and closes the steps, as the line's tap does.
+    private var stepsButton: some View {
+        Button(action: toggle) {
+            Image(systemName: "chevron.right")
+                .rotationEffect(.degrees(open ? 90 : 0))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 32, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(open ? "Hide steps of \(routine.label)" : "Show steps of \(routine.label)")
+        .accessibilityValue(open ? "Open" : "Closed")
+        .accessibilityIdentifier(place == .alarms ? "steps-toggle-\(routine.label)" : "\(lineID)-steps")
+    }
+
+    /// ⋯: every action on the alarm, on both tabs.
+    private var more: some View {
+        Menu {
+            menuItems(context: false)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.title3)
+                .frame(minWidth: 32, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("More for \(routine.label)")
+        .accessibilityIdentifier("\(lineID)-more")
+    }
+
+    @ViewBuilder
+    private func menuItems(context: Bool) -> some View {
+        if let ring, ring.outcome(in: model.state ?? AlertsState()) == nil {
+            Button("Done for \(StepText.when(ring.at))", systemImage: "checkmark.circle") {
+                Task { await model.mark(routine, cycle: ring, .done) }
+            }
+            .accessibilityIdentifier("menu-done")
+            Button("Skip \(StepText.when(ring.at))", systemImage: "forward") {
+                Task { await model.mark(routine, cycle: ring, .skipped) }
+            }
+            .accessibilityIdentifier("menu-skip")
+            Button("Delay…", systemImage: "clock.arrow.circlepath") { actions.delay(ring) }
+                .accessibilityIdentifier("menu-delay")
+        }
+        if let marked {
+            Button("Undo \(marked.outcome.status == .done ? "Done" : "Skip")", systemImage: "arrow.uturn.backward") {
+                Task { await model.unmark(routine, cycle: marked.cycle) }
+            }
+            .accessibilityIdentifier("menu-undo")
+        }
+        if routine.repeats {
+            Button("Change for a While…", systemImage: "calendar.badge.clock") { actions.change(nil) }
+                .accessibilityIdentifier(context ? "context-change" : "menu-change")
+        }
+        Button("Edit", systemImage: "pencil", action: actions.edit)
+            .accessibilityIdentifier("menu-edit")
+        if !routine.steps.isEmpty, cycle != nil {
+            Button(open ? "Hide Steps" : "Show Steps", systemImage: "list.bullet.indent") { toggle() }
+            if let checklist = actions.checklist {
+                Button("Steps, This Time and Next", systemImage: "checklist", action: checklist)
+                    .accessibilityIdentifier("open-checklist")
+            }
+        }
+        if !others.isEmpty {
+            Menu("Make a Step of…", systemImage: "arrow.turn.down.right") {
+                ForEach(others) { parent in
+                    Button("\(parent.label), \(RoutineText.time(hour: parent.hour, minute: parent.minute))") {
+                        makeStep(parent)
+                    }
+                }
+            }
+            .accessibilityIdentifier("make-step-of")
+        }
+        if let delete = actions.delete {
+            Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+                .accessibilityIdentifier(context ? "context-delete" : "menu-delete")
+        }
+    }
+
+    // MARK: Done, Skip, and Delay
+
+    /// One slim line of buttons, for the ring under way or next. Each has a
+    /// 44 pt hit region around a smaller shape.
+    private func strip(_ ring: RoutineCycle) -> some View {
+        HStack(spacing: 8) {
+            stripButton("Done", .green, id: "done") { Task { await model.mark(routine, cycle: ring, .done) } }
+            stripButton("Skip", .orange, id: "skip") { Task { await model.mark(routine, cycle: ring, .skipped) } }
+            stripButton("Delay", .blue, id: "delay") { actions.delay(ring) }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 86)
+    }
+
+    private func stripButton(_ title: String, _ tint: Color, id: String, action: @escaping () -> Void) -> some View {
+        // Words alone, which a button never trades for its icon. Build 234
+        // showed Done and Skip as icons only on Neb's iPhone (2026-11-21).
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .tint(tint)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityIdentifier(ids(id))
+    }
+
+    /// What a Done or Skip left, with Undo.
+    private func markLine(_ cycle: RoutineCycle, _ outcome: RoutineOutcome) -> some View {
+        HStack {
+            Label(
+                outcome.status == .done ? "Done for \(StepText.when(cycle.at))" : "Skipped \(StepText.when(cycle.at))",
+                systemImage: outcome.status == .done ? "checkmark.circle.fill" : "forward.fill"
+            )
+            .font(.subheadline)
+            .foregroundStyle(outcome.status == .done ? Color.green : Color.orange)
+            // One element. iOS 26.5 read the icon apart, as "Selected" (CI, 2026-11-21).
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(ids("mark"))
+            Spacer()
+            Button {
+                Task { await model.unmark(routine, cycle: cycle) }
+            } label: {
+                Text("Undo").lineLimit(1).fixedSize().frame(minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier(ids("undo"))
+        }
+        .padding(.leading, 86)
+    }
+
+    // MARK: State
+
+    /// The ring that Done, Skip, and Delay act on.
+    private var ring: RoutineCycle? {
+        guard routine.enabled else { return nil }
+        switch place {
+        case .agenda:
+            return cycle
+        case .alarms:
+            for control in model.ringControls(routine, at: now) {
+                if case .mark(let cycle) = control { return cycle }
+            }
+            return nil
+        }
+    }
+
+    /// The ring marked Done or Skipped, kept with its Undo for 12 hours.
+    private var marked: (cycle: RoutineCycle, outcome: RoutineOutcome)? {
+        guard routine.enabled, let state = model.state else { return nil }
+        switch place {
+        case .agenda:
+            guard let cycle, let outcome = cycle.outcome(in: state) else { return nil }
+            return (cycle, outcome)
+        case .alarms:
+            for control in model.ringControls(routine, at: now) {
+                if case .marked(let cycle, let outcome) = control { return (cycle, outcome) }
+            }
+            return nil
+        }
+    }
+
+    private func isCurrent(_ ring: RoutineCycle) -> Bool {
+        ring.outcome(in: model.state ?? AlertsState()) == nil && model.currentRings(at: now).contains(ring.key)
+    }
+
+    private var open: Bool {
+        guard let cycle else { return false }
+        return model.stepsOpen(routine, cycle: cycle, at: now)
+    }
+
+    private func toggle() {
+        guard let cycle else { return }
+        withAnimation(.easeInOut(duration: 0.2)) { model.toggleSteps(routine, cycle: cycle, at: now) }
+    }
+
+    /// A tap on the line opens and closes the steps. An alarm with none opens its editor.
+    private func tapLine() {
+        if !routine.steps.isEmpty, cycle != nil { toggle() } else { actions.edit() }
+    }
+
+    private var timeText: String {
+        if let cycle { return DayText.time(cycle.at) }
+        return RoutineText.time(hour: routine.hour, minute: routine.minute)
+    }
+
+    /// "Every day, 5 steps, 1 of 5 done". The count is of this ring's
+    /// steps: one that sits it out cannot be done.
+    private var summary: String {
+        // The Agenda's day heading already says when it rings.
+        var text = place == .alarms ? routine.repeatText : ""
+        guard !routine.steps.isEmpty else { return text.isEmpty ? "Alarm" : text }
+        let rings = cycle?.steps ?? []
+        let total = cycle == nil ? routine.steps.count : rings.count
+        let done = cycle == nil ? 0 : rings.filter { model.completion(routine, $0) != nil }.count
+        var parts = text.isEmpty ? [] : [text]
+        parts.append("\(total) step\(total == 1 ? "" : "s")")
+        if done > 0 || open { parts.append("\(done) of \(total) done") }
+        text = parts.joined(separator: ", ")
+        return text
+    }
+
+    /// "routine-Wake" on Alarms, "day-ring-Wake-<stamp>" on the Agenda, so
+    /// a test names the row it means.
+    private var lineID: String {
+        switch place {
+        case .alarms: "routine-\(routine.label)"
+        case .agenda: "day-ring-\(routine.label)-\(cycle?.stamp ?? "")"
+        }
+    }
+
+    /// "ring-done-Wake" on Alarms, "day-ring-Wake-<stamp>-done" on the Agenda.
+    private func ids(_ what: String) -> String {
+        switch place {
+        case .alarms: "ring-\(what)-\(routine.label)"
+        case .agenda: "\(lineID)-\(what)"
+        }
+    }
+}
+
+/// An alarm's steps for one ring, indented under it, on both tabs. The
+/// circle checks a step off in one tap. A tap on the step adds a note or a
+/// photo. Its ⋯ changes it for a while, moves it, makes it an alarm of its
+/// own, or deletes it. Holding a step lifts it, to drag among its alarm's
+/// steps (Neb, 2026-12-13).
+struct AlarmStepRows: View {
+    @Bindable var model: AppModel
+    let routine: Routine
+    let cycle: RoutineCycle
+    let place: AlarmRowPlace
+    var ticking = true
+    var conflicts: [String: [DayConflict]] = [:]
+    var conflictID = ""
+    let actions: AlarmRowActions
+
+    /// "" on Alarms, "day-" on the Agenda.
+    private var prefix: String { place == .agenda ? "day-" : "" }
+
+    var body: some View {
+        let rings = Dictionary(cycle.steps.map { ($0.step.id, $0) }, uniquingKeysWith: { first, _ in first })
+        ForEach(routine.steps) { step in
+            if let ring = rings[step.id] {
+                row(ring)
+            } else {
+                resting(step)
+            }
+        }
+        .onMove { source, destination in
+            guard let from = source.first, source.count == 1 else { return }
+            Task { await model.moveStep(in: routine, from: from, to: destination) }
+        }
+    }
+
+    /// A step that sits this ring out, such as tretinoin on a night serum
+    /// night: no circle to check, and the day it rings next. Neb said on
+    /// 2026-11-29 that he could not see his two routines had become one.
+    private func resting(_ step: RoutineStep) -> some View {
+        let day = cycle.plannedDay(calendar: .current) ?? cycle.at
+        return HStack(alignment: .top) {
+            Image(systemName: "circle.dashed")
+                .font(.title2)
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.label)
+                Text("Not this time. \(step.restingWords(on: day) ?? "")")
+                    .font(.caption)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("\(prefix)resting-step-\(step.label)-\(cycle.stamp)")
+            Spacer()
+            // The same button as a step that rings this time, so a resting
+            // step can move, separate, or go (Neb, 2026-12-03).
+            Menu {
+                moveButtons(step)
+                Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(step) }
+                Button("Delete Step", systemImage: "trash", role: .destructive) {
+                    Task { await model.deleteStep(step, from: routine) }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    .frame(minWidth: 32, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("More for \(step.label)")
+            .accessibilityIdentifier("\(prefix)more-resting-step-\(step.label)-\(cycle.stamp)")
+        }
+        .padding(.leading, 28)
+        .foregroundStyle(.secondary)
+    }
+
+    private func row(_ ring: RoutineCycle.StepRing) -> some View {
+        let done = model.completion(routine, ring)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top) {
+                Button {
+                    Task {
+                        if done == nil {
+                            await model.completeStep(routine, cycle: cycle, step: ring.step)
+                        } else {
+                            await model.undoStep(routine, cycle: cycle, step: ring.step)
+                        }
+                    }
+                } label: {
+                    TimelineView(Ticking.schedule(ticking)) { context in
+                        let status = StepStatus.of(ringAt: ring.at, done: done != nil, now: context.date)
+                        Image(systemName: done == nil ? "circle" : "checkmark.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(StepText.color(status, idle: .secondary))
+                    }
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(done == nil ? "Check off \(ring.step.label)" : "Undo \(ring.step.label)")
+                .accessibilityIdentifier("\(prefix)check-\(ring.step.label)-\(cycle.stamp)")
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ring.step.label)
+                            .strikethrough(done != nil)
+                        TimelineView(Ticking.schedule(ticking)) { context in
+                            let status = StepText.status(ring, done: done, now: context.date)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                StatusTag(status: status)
+                                Text(StepText.line(ring: ring, done: done, now: context.date))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(StepText.color(status, idle: .secondary))
+                            }
+                        }
+                        if let change = routine.stepChange(ring.step.id, forStamp: cycle.stamp) {
+                            Text("Changed: \(change.behaviorText.lowercased()), \(change.lastsText.lowercased())")
+                                .font(.caption)
+                                .foregroundStyle(.blue)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("\(prefix)step-\(ring.step.label)-\(cycle.stamp)")
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { actions.openStep(cycle, ring) }
+                // In view on the row: Neb could not find the swipe or the long
+                // press that separate and delete a step (2026-12-02).
+                Menu {
+                    Button("Note or Photo", systemImage: "square.and.pencil") { actions.openStep(cycle, ring) }
+                    if routine.repeats {
+                        Button("Change for a While…", systemImage: "calendar.badge.clock") {
+                            actions.change(ring.step)
+                        }
+                        .accessibilityIdentifier("menu-change-step")
+                    }
+                    moveButtons(ring.step)
+                    Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(ring.step) }
+                        .accessibilityIdentifier("menu-separate-step")
+                    Button("Delete Step", systemImage: "trash", role: .destructive) {
+                        Task { await model.deleteStep(ring.step, from: routine) }
+                    }
+                    .accessibilityIdentifier("menu-delete-step")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title3)
+                        .frame(minWidth: 32, minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("More for \(ring.step.label)")
+                .accessibilityIdentifier("\(prefix)more-step-\(ring.step.label)-\(cycle.stamp)")
+            }
+            ForEach(conflicts[ring.key] ?? [], id: \.self) { conflict in
+                ConflictBox(
+                    model: model, routine: routine, cycle: cycle, at: ring.at, conflict: conflict,
+                    id: "\(conflictID)-\(ring.step.label)", change: { _, _ in actions.change(ring.step) })
+            }
+        }
+        .padding(.leading, 28)
+        .foregroundStyle(routine.enabled ? .primary : .secondary)
+        .swipeActions {
+            Button("Delete", role: .destructive) {
+                Task { await model.deleteStep(ring.step, from: routine) }
+            }
+            Button("Separate") { actions.separate(ring.step) }
+                .tint(.blue)
+        }
+        // No long-press menu: holding a step lifts it to drag. The button
+        // at the end of the row holds every item that menu held.
+    }
+
+    /// Move Up and Move Down, offered only where the step can go. Neb
+    /// could not reorder steps from this menu (2026-12-03).
+    @ViewBuilder
+    private func moveButtons(_ step: RoutineStep) -> some View {
+        let at = routine.steps.firstIndex { $0.id == step.id } ?? 0
+        if StepOrder.canMove(at: at, .up, count: routine.steps.count) {
+            Button("Move Up", systemImage: "arrow.up") {
+                Task { await model.moveStep(step, in: routine, .up) }
+            }
+            .accessibilityIdentifier("menu-move-step-up")
+        }
+        if StepOrder.canMove(at: at, .down, count: routine.steps.count) {
+            Button("Move Down", systemImage: "arrow.down") {
+                Task { await model.moveStep(step, in: routine, .down) }
+            }
+            .accessibilityIdentifier("menu-move-step-down")
+        }
+    }
+}

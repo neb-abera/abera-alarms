@@ -23,6 +23,7 @@ struct DayView: View {
         case step(RoutinesView.StepOpened)
         case travel
         case event(EditRequest)
+        case change(RoutinesView.Changing)
 
         var id: String {
             switch self {
@@ -31,6 +32,7 @@ struct DayView: View {
             case .step(let opened): "step-" + opened.id
             case .travel: "travel"
             case .event(let request): "event-" + request.id
+            case .change(let changing): "change-" + changing.id
             }
         }
     }
@@ -57,7 +59,7 @@ struct DayView: View {
                                         .foregroundStyle(.secondary)
                                         .accessibilityIdentifier("day-empty-\(plan.day.iso)")
                                 }
-                                ForEach(plan.items) { item in
+                                ForEach(plan.items.filter(\.drawnOnItsOwn)) { item in
                                     row(item, plan: plan, now: context.date)
                                         .id(item.id)
                                 }
@@ -120,6 +122,14 @@ struct DayView: View {
                     TravelSettingsView(model: model)
                 case .event(let request):
                     EventEditor(model: model, alert: request.alert, asksLead: request.asksLead)
+                case .change(let changing):
+                    let routine = model.routines.first { $0.id == changing.routine.id } ?? changing.routine
+                    ExceptionSheet(
+                        editing: changing.editing, schedule: routine.schedule, routineDays: routine.days,
+                        steps: routine.steps.map { .init(id: $0.id, label: $0.label, offsetMinutes: $0.offsetMinutes) },
+                        others: routine.exceptions,
+                        save: { exception in Task { await model.saveException(routine, exception) } },
+                        delete: { id in Task { await model.deleteException(routine, id: id) } })
                 }
             }
         }
@@ -129,23 +139,21 @@ struct DayView: View {
     private func row(_ item: DayItem, plan: DayPlan, now: Date) -> some View {
         switch item.kind {
         case .ring(let routine, let cycle, let normal):
-            DayRingRow(
-                model: model, routine: routine, cycle: cycle, normal: normal, item: item,
-                edit: { sheet = .edit(routine) },
-                change: { _, _ in sheet = .edit(routine) },
-                delay: { sheet = .delay(RoutinesView.Delaying(routineID: routine.id, cycle: cycle)) })
-        case .step(let routine, let cycle, let ring):
-            DayStepRow(
-                model: model, routine: routine, cycle: cycle, ring: ring, item: item, ticking: onScreen,
-                open: { sheet = .step(RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring)) },
-                change: { sheet = .edit(routine) })
-        case .resting(let routine, let cycle, let step):
-            Label("\(step.label) rests today. \(routine.label) rings it on other days.", systemImage: "moon.zzz")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 20)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("day-resting-\(step.label)-\(cycle.stamp)")
+            AlarmRow(
+                model: model, routine: routine, cycle: cycle, place: .agenda,
+                actions: AlarmRowActions(
+                    edit: { sheet = .edit(routine) },
+                    delay: { cycle in sheet = .delay(RoutinesView.Delaying(routineID: routine.id, cycle: cycle)) },
+                    change: { step in sheet = .change(RoutinesView.Changing.new(routine, step: step)) },
+                    openStep: { cycle, ring in
+                        sheet = .step(RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring))
+                    },
+                    separate: { _ in sheet = .edit(routine) }),
+                normal: normal, conflicts: item.conflicts, stepConflicts: plan.stepConflicts(of: cycle),
+                conflictID: item.id, sounds: item.sounds, ticking: onScreen)
+        case .step, .resting:
+            // Drawn under their ring, which opens and closes them.
+            EmptyView()
         case .off(let routine, let exception, let day):
             AgendaLine(
                 at: nil, timeText: "All day", symbol: "alarm.waves.left.and.right", tint: .secondary,
@@ -210,6 +218,29 @@ struct DayView: View {
                 }
             }
         }
+    }
+}
+
+extension DayItem {
+    /// A step and a resting step are drawn under their ring, not as rows of their own.
+    var drawnOnItsOwn: Bool {
+        switch kind {
+        case .step, .resting: false
+        default: true
+        }
+    }
+}
+
+extension DayPlan {
+    /// What clashes with each step of one ring, by the step ring's key.
+    func stepConflicts(of cycle: RoutineCycle) -> [String: [DayConflict]] {
+        var found: [String: [DayConflict]] = [:]
+        for item in items {
+            if case .step(_, let ringCycle, let ring) = item.kind, ringCycle.key == cycle.key, !item.conflicts.isEmpty {
+                found[ring.key] = item.conflicts
+            }
+        }
+        return found
     }
 }
 
@@ -343,132 +374,6 @@ enum DayText {
         case "transit": "by transit"
         default: "drive"
         }
-    }
-}
-
-/// A routine's own ring on the Agenda: its time, the alarm, and Done,
-/// Delay, and Skip, and what clashes with one tap to fix it. A tap on the
-/// line opens the alarm, where its changes are made.
-struct DayRingRow: View {
-    @Bindable var model: AppModel
-    let routine: Routine
-    let cycle: RoutineCycle
-    let normal: Date?
-    let item: DayItem
-    let edit: () -> Void
-    let change: (Int?, Int?) -> Void
-    let delay: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            AgendaLine(
-                at: cycle.at, symbol: "alarm.fill", title: routine.label, detail: detail, struck: !item.sounds,
-                dimmed: !item.sounds
-            )
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("day-ring-\(routine.label)-\(cycle.stamp)")
-            .contentShape(Rectangle())
-            .onTapGesture { edit() }
-            if let normal {
-                Text("Changed. Normally \(DayText.time(normal)).")
-                    .font(.caption)
-                    .foregroundStyle(.blue)
-                    .padding(.leading, 108)
-                    .accessibilityIdentifier("day-exception-\(routine.label)-\(cycle.stamp)")
-            }
-            switch control {
-            case .mark(let cycle):
-                GoOffButtons(
-                    id: "day-ring-\(routine.label)-\(cycle.stamp)",
-                    done: { Task { await model.mark(routine, cycle: cycle, .done) } },
-                    delay: { minutes in Task { await model.delay(routine, cycle: cycle, minutes: minutes) } },
-                    otherDelay: delay,
-                    skip: { Task { await model.mark(routine, cycle: cycle, .skipped) } })
-            case .marked(let cycle, let outcome):
-                GoOffMark(
-                    id: "day-ring-\(routine.label)-\(cycle.stamp)",
-                    text: outcome.status == .done ? "Done" : "Skipped", done: outcome.status == .done,
-                    undo: { Task { await model.unmark(routine, cycle: cycle) } })
-            case nil:
-                EmptyView()
-            }
-            ForEach(item.conflicts, id: \.self) { conflict in
-                ConflictBox(
-                    model: model, routine: routine, cycle: cycle, at: cycle.at, conflict: conflict, id: item.id,
-                    change: change)
-            }
-        }
-    }
-
-    /// "Rings every day", or the steps it holds.
-    private var detail: String {
-        let steps = cycle.steps.count
-        return steps == 0 ? "Alarm" : "Alarm, then \(steps) step\(steps == 1 ? "" : "s")"
-    }
-
-    private var control: AppModel.RingControl? {
-        guard routine.enabled, let state = model.state else { return nil }
-        if let outcome = cycle.outcome(in: state) { return .marked(cycle, outcome) }
-        return .mark(cycle)
-    }
-}
-
-/// One step on the Agenda, checked off with the same circle as on the
-/// Alarms tab, and what clashes with it. A change to the step shows under it.
-struct DayStepRow: View {
-    @Bindable var model: AppModel
-    let routine: Routine
-    let cycle: RoutineCycle
-    let ring: RoutineCycle.StepRing
-    let item: DayItem
-    var ticking = true
-    let open: () -> Void
-    let change: () -> Void
-
-    var body: some View {
-        let done = model.completion(routine, ring)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                AgendaLine(
-                    at: ring.at, symbol: "arrow.turn.down.right", tint: .secondary, title: ring.step.label,
-                    detail: detail, struck: done != nil, dimmed: done != nil
-                )
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("day-step-\(ring.step.label)-\(cycle.stamp)")
-                .contentShape(Rectangle())
-                .onTapGesture { open() }
-                Button {
-                    Task {
-                        if done == nil {
-                            await model.completeStep(routine, cycle: cycle, step: ring.step)
-                        } else {
-                            await model.undoStep(routine, cycle: cycle, step: ring.step)
-                        }
-                    }
-                } label: {
-                    Image(systemName: done == nil ? "circle" : "checkmark.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(done == nil ? Color.secondary : Color.green)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(done == nil ? "Check off \(ring.step.label)" : "Undo \(ring.step.label)")
-                .accessibilityIdentifier("day-check-\(ring.step.label)-\(cycle.stamp)")
-            }
-            ForEach(item.conflicts, id: \.self) { conflict in
-                ConflictBox(
-                    model: model, routine: routine, cycle: cycle, at: ring.at, conflict: conflict, id: item.id,
-                    change: { _, _ in change() })
-            }
-        }
-    }
-
-    private var detail: String {
-        var text = "Step of \(routine.label)"
-        if let change = routine.stepChange(ring.step.id, forStamp: cycle.stamp) {
-            text += ". Changed: \(change.behaviorText.lowercased()), \(change.lastsText.lowercased())"
-        }
-        return text
     }
 }
 
