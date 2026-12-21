@@ -207,7 +207,11 @@ final class TabLayoutUITests: AlarmsUITestCase {
         chip.tap()
         let last = app.descendants(matching: .any)["day-event-long-11"].firstMatch
         let list = app.collectionViews.firstMatch
-        for _ in 0..<30 where !(last.exists && last.isHittable) {
+        // On screen by its frame. isHittable throws on a row the list is
+        // still laying out ("Activation point invalid"), as it did on the
+        // MacBook at 17:21 on 2026-12-21.
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<30 where !(last.exists && screen.contains(last.frame)) {
             list.swipeUp()
         }
         // To the end of the list, as far as a thumb can take it.
