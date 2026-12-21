@@ -22,7 +22,7 @@ final class LargeTextUITests: AlarmsUITestCase {
         var all = ["-UIPreferredContentSizeCategoryName", Self.largest]
         all.append(contentsOf: arguments)
         continueAfterFailure = true
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         app.launchArguments = ["-demo", "-reset-steps-open"] + all
         app.launch()
         if let tab { open(tab, in: app) }
@@ -132,7 +132,7 @@ final class LargeTextUITests: AlarmsUITestCase {
     /// wrapped to two in build 335.
     func testAStepsButtonsKeepTheirWordsWhole() {
         for size in [Self.largest, "UICTContentSizeCategoryL"] {
-            let app = XCUIApplication()
+            let app = aberaAlarms()
             executionTimeAllowance = 400
             app.launchArguments = ["-demo", "-reset-steps-open", "-UIPreferredContentSizeCategoryName", size]
             app.launch()

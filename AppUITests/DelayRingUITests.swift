@@ -51,7 +51,7 @@ final class DelayRingUITests: AlarmsUITestCase {
     func testADelayWhileTheAlarmRingsSaysItRangAndRingsAgain() throws {
         executionTimeAllowance = 420
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -136,7 +136,7 @@ final class DelayRingUITests: AlarmsUITestCase {
     func testADelayBeforeTheRingCancelsThePlannedRing() throws {
         executionTimeAllowance = 420
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
