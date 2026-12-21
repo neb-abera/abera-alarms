@@ -62,11 +62,20 @@ final class DayUITests: AlarmsUITestCase {
             let frame = element.frame
             return frame.maxY <= bottom || (frame.height > bottom / 2 && frame.minY < bottom - 120)
         }
+        let bar = app.navigationBars.firstMatch
+        let top = bar.exists ? bar.frame.maxY : 120
+        // Once the list has built the row, quarter-screen drags toward it.
+        // A fast swipe moves about a screen: it built the reminder row off
+        // screen, the next swipe carried it past, and the swipes back
+        // jumped over it again (CI at 08:01 UTC, 2026-12-21).
         func reached() -> Bool {
-            guard element.exists, element.isHittable else { return false }
-            if clear() { return true }
-            // Built and on screen, but under the bar: a quarter screen up.
-            nudge(app, up: true)
+            for _ in 0..<8 {
+                guard element.exists else { return false }
+                if element.isHittable && clear() { return true }
+                // Above the screen or under the navigation bar: drag down.
+                // Below the screen or under the tab bar: drag up.
+                nudge(app, up: element.frame.minY >= top)
+            }
             return element.exists && element.isHittable && clear()
         }
         for _ in 0..<swipes {
@@ -80,9 +89,11 @@ final class DayUITests: AlarmsUITestCase {
     }
 
     func revealRow(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        if element.waitForExistence(timeout: 3) && element.isHittable { return true }
+        // The same test of reached as scrollTo: hittable alone let a row
+        // under the tab bar through.
+        _ = element.waitForExistence(timeout: 3)
         scrollTo(element, in: app)
-        return element.exists
+        return element.exists && element.isHittable
     }
 
     /// The flag on a step or ring whose text holds `text`.
@@ -183,16 +194,27 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Agenda")
         let hour = any(app, "day-note-dentist#60")
         XCTAssertTrue(revealRow(hour, in: app), app.debugDescription)
-        // Delay moves it 10 minutes, and says from when.
-        app.buttons["note-dentist#60-delay"].tap()
+        // Delay moves it 10 minutes, and says from when. The buttons sit
+        // under the row's text, so scroll to the button itself.
+        let delay = app.buttons["note-dentist#60-delay"]
+        scrollTo(delay, in: app, fast: false)
+        delay.tap()
         let ten = app.buttons["10 min"]
         XCTAssertTrue(ten.waitForExistence(timeout: 5), app.debugDescription)
         ten.tap()
-        XCTAssertTrue(waitFor(any(app, "day-note-dentist#60"), labelContaining: "Delayed from"), app.debugDescription)
+        // The delay moves the reminder 10 minutes later, below the Leave
+        // row, and the list may not have built it there: scroll to it again
+        // (simulator, 2026-12-21).
+        let delayed = any(app, "day-note-dentist#60")
+        XCTAssertTrue(
+            poll(15) {
+                if !delayed.exists { self.scrollTo(delayed, in: app, swipes: 2, fast: false) }
+                return delayed.exists && delayed.label.contains("Delayed from")
+            }, app.debugDescription)
         // Skip on the second, then Undo.
-        let quarter = any(app, "day-note-dentist#15")
-        scrollTo(quarter, in: app)
-        app.buttons["note-dentist#15-skip"].tap()
+        let skip = app.buttons["note-dentist#15-skip"]
+        scrollTo(skip, in: app, fast: false)
+        skip.tap()
         let mark = any(app, "note-dentist#15-mark")
         XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"), app.debugDescription)
         app.buttons["note-dentist#15-undo"].tap()
