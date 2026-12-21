@@ -10,6 +10,10 @@
 # scripts/ui-shards.sh names the shards and the tests in each.
 
 set -euo pipefail
+
+# Spotlight skips a folder whose name ends in .noindex. On 2026-12-20, 16
+# Spotlight workers ran beside a UI pass on the MacBook at a load near 300.
+DERIVED=build/DerivedData.noindex
 cd "$(dirname "$0")/.."
 
 # The tests to run, as xcodebuild options. An unknown shard stops here.
@@ -101,7 +105,7 @@ xcodebuild build-for-testing \
   -project AberaAlarms.xcodeproj \
   -scheme AberaAlarms \
   -destination "id=$device" \
-  -derivedDataPath build/DerivedData \
+  -derivedDataPath "$DERIVED" \
   "${signing[@]}" \
   > build/build-for-testing.log 2>&1 || { tail -80 build/build-for-testing.log >&2; exit 1; }
 echo "timing: built at ${SECONDS} s"
@@ -117,7 +121,7 @@ xcodebuild test-without-building \
   -scheme AberaAlarms \
   -destination "id=$device" \
   -resultBundlePath build/WarmUp.xcresult \
-  -derivedDataPath build/DerivedData \
+  -derivedDataPath "$DERIVED" \
   $warm_up \
   -test-timeouts-enabled YES \
   -default-test-execution-time-allowance 300 \
@@ -140,7 +144,7 @@ xcodebuild test-without-building \
   -scheme AberaAlarms \
   -destination "id=$device" \
   -resultBundlePath build/AberaAlarms.xcresult \
-  -derivedDataPath build/DerivedData \
+  -derivedDataPath "$DERIVED" \
   "${selection[@]}" \
   -retry-tests-on-failure -test-iterations 2 \
   -test-timeouts-enabled YES \
@@ -171,7 +175,7 @@ if [ "$status" -ne 0 ] && again="$(scripts/ui-shards.sh --timed-out build/xcodeb
     -scheme AberaAlarms \
     -destination "id=$device" \
     -resultBundlePath build/Rerun.xcresult \
-    -derivedDataPath build/DerivedData \
+    -derivedDataPath "$DERIVED" \
     "${rerun[@]}" \
     -test-timeouts-enabled YES \
     -default-test-execution-time-allowance 120 \

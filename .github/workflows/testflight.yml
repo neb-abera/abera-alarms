@@ -3,8 +3,11 @@ name: TestFlight
 # Every pull request builds the Release archive, unsigned, so a change that
 # breaks the Release build is caught before it merges. Every merge to main
 # signs that archive with the App Store Connect API key and uploads it, and
-# TestFlight offers it on Neb's iPhone once Apple has processed it.
+# TestFlight offers it on Neb's iPhone once Apple has processed it. A manual
+# run (gh workflow run testflight.yml --ref <branch>) signs and uploads that
+# branch, so a fix is checked on the iPhone before it merges.
 on:
+  workflow_dispatch:
   pull_request:
   merge_group:
   push:
