@@ -180,6 +180,39 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # A pull request compiles the app and its UI tests on Xcode 26.5, the
+  # Xcode on Neb's Intel MacBook. The full 26.5 UI run is on main only (see
+  # the app job), so #127 merged a test that 26.5 could not type-check, and
+  # every 26.5 build of main failed until #129. This job builds for testing
+  # and runs nothing, so a pull request adds one macOS job: four Xcode 27
+  # shards and this make five, the macOS jobs this plan runs at a time.
+  compile-legacy:
+    name: app (compile, Xcode 26.5)
+    if: github.event_name == 'pull_request'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      # harden-runner supports Linux runners only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: select Xcode
+        env:
+          XCODE_VERSION: "26.5"
+        run: scripts/select-xcode.sh
+
+      - name: build the app and its tests for the simulator
+        # Signed ad hoc, as scripts/test-app.sh builds them.
+        run: >-
+          xcodebuild build-for-testing
+          -project AberaAlarms.xcodeproj
+          -scheme AberaAlarms
+          -destination "generic/platform=iOS Simulator"
+          -derivedDataPath build/DerivedData.noindex
+          CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=
+          -quiet
+
   dependency-review:
     name: dependency review
     if: github.event_name == 'pull_request'
