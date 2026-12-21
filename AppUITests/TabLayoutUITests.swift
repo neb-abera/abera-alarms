@@ -192,9 +192,13 @@ final class TabLayoutUITests: AlarmsUITestCase {
     /// of the tab bar, and a touch there opens it. The tab view's hard edge
     /// takes touches under the bar, so the list's bottom inset decides
     /// whether a person can reach its last row.
+    ///
+    /// Without -demo-day. Its Get ready rings 20 minutes after launch every
+    /// day, so after 19:40 its rows sort below Meeting 12 and the meeting is
+    /// no longer the last row. CI run 50862795783 launched at 20:50.
     func testTheLastRowOfALongDayScrollsClearOfTheTabBarAndOpens() {
         let app = launch(
-            "-demo-day", "-demo-long-day", "-UIPreferredContentSizeCategoryName",
+            "-demo-long-day", "-UIPreferredContentSizeCategoryName",
             "UICTContentSizeCategoryAccessibilityXXXL", tab: "Day")
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: tomorrow)
