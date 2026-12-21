@@ -238,13 +238,22 @@ struct RoutinesView: View {
             .toolbar {
                 // Scrolled, the title squeezed between the buttons read "Al..."
                 // (Neb's iPhone, 2026-11-21). The tab bar names the page.
-                ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+                if !BarBackdrops.inlineTitles {
+                    ToolbarItem(placement: .principal) {
+                        Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+                    }
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(selecting ? "Done" : "Select") {
+                    Button {
                         selecting.toggle()
                         selected = []
+                    } label: {
+                        // Inline titles need the room: Select as an icon there.
+                        if BarBackdrops.inlineTitles && !selecting {
+                            Label("Select", systemImage: "checklist").labelStyle(.iconOnly)
+                        } else {
+                            Text(selecting ? "Done" : "Select")
+                        }
                     }
                     .disabled(model.routines.isEmpty && !selecting)
                     .accessibilityIdentifier("select-routines")
