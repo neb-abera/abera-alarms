@@ -170,7 +170,13 @@ struct RoutinesView: View {
                 }
                 .onChange(of: model.testRingsAt) { _, at in
                     guard at != nil else { return }
-                    withAnimation { proxy.scrollTo(Self.testAlarmCard, anchor: .top) }
+                    // The card joins the list in this update. A scroll in the
+                    // same update stopped short of it once the rows grew
+                    // (simulator, 2026-12-21), so it waits for the card's layout.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(100))
+                        withAnimation { proxy.scrollTo(Self.testAlarmCard, anchor: .top) }
+                    }
                 }
             }
             .navigationTitle("Alarms")

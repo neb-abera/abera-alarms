@@ -224,7 +224,7 @@ final class LargeTextUITests: AlarmsUITestCase {
     /// screen, and the Delay sheet shows "Delay by" and its unit whole.
     func testTheRingRowAndTheDelaySheetFitAtTheLargestText() {
         let app = launchLargest("-demo-ring-soon", tab: "Alarms")
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         XCTAssertTrue(time.waitForExistence(timeout: 15), app.debugDescription)
         scroll(to: time, in: app)
         showsWhole(time, time.label, .subheadline, in: app)

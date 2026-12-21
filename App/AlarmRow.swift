@@ -77,7 +77,9 @@ struct AlarmRow: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 10) {
+            // The controls line up with the top of the line, so a status line
+            // under it that comes or goes never moves the switch (2026-12-19).
+            HStack(alignment: .top, spacing: 10) {
                 if let selection {
                     Button(action: selection.toggle) {
                         Image(systemName: selection.on ? "checkmark.circle.fill" : "circle")
@@ -151,6 +153,24 @@ struct AlarmRow: View {
 
     /// The time, the alarm, and one line under it.
     private var line: some View {
+        // The line reads as one element that holds still. The status under
+        // it ticks as its own element: a line rebuilt each second made each
+        // UI test about 10 times slower (simulator, 2026-12-21).
+        lineContent
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(lineWords)
+            .accessibilityIdentifier(lineID)
+    }
+
+    /// "07:30, wake up, Every day, 5 steps, Delayed 10 min".
+    private var lineWords: String {
+        var words = [timeText, routine.label, summary]
+        if let ring, let minutes = ring.delay(in: routine) { words.append("Delayed \(RoutineDelay.words(minutes))") }
+        if let normal { words.append("Changed. Normally \(DayText.time(normal)).") }
+        return words.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private var lineContent: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(timeText)
                 .font(.body.monospacedDigit().weight(.semibold))
@@ -177,8 +197,6 @@ struct AlarmRow: View {
             Spacer(minLength: 4)
         }
         .opacity(sounds ? 1 : 0.55)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(lineID)
     }
 
     /// Alarms: the line that says a change is on its way to abera.tech, or
@@ -205,6 +223,7 @@ struct AlarmRow: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(rang ? Color.orange : Color.secondary)
                         }
+                        .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("routine-clock-\(routine.label)")
                     }
                 }

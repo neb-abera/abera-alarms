@@ -195,7 +195,7 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         choose("hours", from: "delay-span-unit", in: app)
         XCTAssertTrue(app.buttons["delay-save"].isEnabled)
         app.buttons["delay-save"].tap()
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 1 h 30 min"), time.label)
     }
 

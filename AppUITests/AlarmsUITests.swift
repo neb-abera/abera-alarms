@@ -894,7 +894,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let added = routine(app, "Alarm")
         XCTAssertTrue(added.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(added.label.contains("Alarm, Every 97 minutes"), added.label)
-        XCTAssertTrue(waitFor(added, labelContaining: "Rings in ", timeout: 15), added.label)
+        XCTAssertTrue(waitFor(ringClock(app, "Alarm"), labelContaining: "Rings in ", timeout: 15), app.debugDescription)
 
         // The editor opens on what was saved.
         added.tap()
@@ -1465,11 +1465,12 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch(tab: nil)
         let wake = routine(app, "Wake")
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitFor(wake, labelContaining: "Rings in "), wake.label)
-        let first = wake.label
-        XCTAssertTrue(waitForChange(wake, from: first), "the clock did not tick: \(first)")
-        let weekend = routine(app, "Weekend")
-        XCTAssertFalse(weekend.label.contains("Rings in"), weekend.label)
+        let wakeClock = ringClock(app, "Wake")
+        XCTAssertTrue(waitFor(wakeClock, labelContaining: "Rings in "), app.debugDescription)
+        let first = wakeClock.label
+        XCTAssertTrue(waitForChange(wakeClock, from: first), "the clock did not tick: \(first)")
+        XCTAssertTrue(routine(app, "Weekend").exists, app.debugDescription)
+        XCTAssertFalse(ringClock(app, "Weekend").exists, ringClock(app, "Weekend").label)
     }
 
     func testACalendarAlarmCountsDownToItsAlert() {

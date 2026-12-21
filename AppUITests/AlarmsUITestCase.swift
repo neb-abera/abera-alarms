@@ -115,6 +115,11 @@ class AlarmsUITestCase: XCTestCase {
         app.descendants(matching: .any)["routine-\(label)"].firstMatch
     }
 
+    /// The line under an alarm that says when it rings next, or that it rang.
+    func ringClock(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.descendants(matching: .any)["routine-clock-\(label)"].firstMatch
+    }
+
     /// Opens an alarm's editor from its row's ⋯ menu. A tap on the line of
     /// an alarm with steps opens and closes its steps (option C, 2026-12-21).
     func edit(_ label: String, in app: XCUIApplication) {
