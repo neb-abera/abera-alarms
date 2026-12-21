@@ -389,6 +389,7 @@ struct RoutineRow: View {
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(rang ? Color.orange : Color.secondary)
                                 }
+                                .accessibilityIdentifier("routine-clock-\(routine.label)")
                             }
                         }
                     }
