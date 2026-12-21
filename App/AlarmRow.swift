@@ -113,7 +113,7 @@ struct AlarmRow: View {
             // Under the line at full width: beside the switch it wrapped one
             // word to a line (simulator, 2026-12-21).
             if place == .alarms {
-                status.padding(.leading, 86)
+                underName(status)
             }
             if !selecting {
                 if let marked {
@@ -172,17 +172,21 @@ struct AlarmRow: View {
 
     private var lineContent: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(timeText)
-                .font(.body.monospacedDigit().weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(minWidth: 76, alignment: .leading)
+            timeColumn(
+                Text(timeText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7))
             VStack(alignment: .leading, spacing: 2) {
+                // Whole, on as many lines as it takes. On Alarms, beside the
+                // menu, the arrow, and the switch, "take out trash and recycle
+                // bins" ended in "..." (simulator, 2026-12-21).
                 Text(routine.label)
                     .strikethrough(!sounds)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(summary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let ring, let minutes = ring.delay(in: routine) {
                     Text("Delayed \(RoutineDelay.words(minutes))")
                         .font(.caption)
@@ -320,7 +324,7 @@ struct AlarmRow: View {
         // per line at the largest text. At Accessibility L the indented
         // line ran 0.7 pt past the screen (simulator, 2026-12-21).
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { stripButtons(ring) }.padding(.leading, 86)
+            underName(HStack(spacing: 8) { stripButtons(ring) })
             HStack(spacing: 8) { stripButtons(ring) }
             VStack(alignment: .leading, spacing: 4) { stripButtons(ring) }
         }
@@ -423,6 +427,35 @@ struct AlarmRow: View {
     /// A tap on the line opens and closes the steps. An alarm with none opens its editor.
     private func tapLine() {
         if !routine.steps.isEmpty, cycle != nil { toggle() } else { actions.edit() }
+    }
+
+    /// The time column, as wide as the widest time this phone writes
+    /// ("22:58" or "10:58 PM"), so every name starts at the same place. A
+    /// fixed 76 pt left the name about 100 pt on Alarms (2026-12-21). At the
+    /// largest text it stops at 110 pt and the time shrinks to fit.
+    private func timeColumn<V: View>(_ time: V) -> some View {
+        ZStack(alignment: .leading) {
+            ForEach([10, 22], id: \.self) { hour in
+                Text(RoutineText.time(hour: hour, minute: 58))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .hidden()
+            }
+            time
+        }
+        .font(.body.monospacedDigit().weight(.semibold))
+        .frame(maxWidth: 110, alignment: .leading)
+        .clipped()
+    }
+
+    /// A line under the name, starting where the name starts.
+    private func underName<V: View>(_ content: V) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            timeColumn(EmptyView())
+                .frame(height: 0)
+                .accessibilityHidden(true)
+            content
+        }
     }
 
     private var timeText: String {
