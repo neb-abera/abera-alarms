@@ -4,9 +4,16 @@
 # runs in exactly one shard.
 #
 # A shard is a set of test classes in AppUITests, named in SHARDS below.
-# The last shard skips the classes the others run, so a new test class
-# lands in it with no list to edit, and a new test in an old class runs
-# where its class runs. scripts/test-app.sh asks this script which tests to
+# A class too long for one shard is cut in slices: AlarmsUITests:2/3 is
+# its 2nd, 5th, 8th test and so on, in source order. The last shard skips
+# what the others run, so a new test class lands in it with no list to
+# edit, and a new test in an old class runs where its class or slice runs.
+#
+# Each shard has a time budget: 80% of the time limit of the CI step that
+# runs it. The check adds the recorded time of each of its tests
+# (scripts/ui-test-times.tsv, 60 seconds for a test not in it) to the
+# job's own time before the first test, and fails when the sum passes the
+# budget. --record reads CI logs and prints the times file anew. scripts/test-app.sh asks this script which tests to
 # pass to xcodebuild, so the check and the run read one definition.
 #
 #   scripts/ui-shards.sh                        check the split
@@ -16,6 +23,7 @@
 #   scripts/ui-shards.sh --tests <shard>        the tests, as Class/test
 #   scripts/ui-shards.sh --verify <shard> <log>...
 #   scripts/ui-shards.sh --timed-out <log>
+#   scripts/ui-shards.sh --record <log>...      the times file, from CI logs
 #
 # <shard> is a name from --names, or `all` for every test, or `warm-up`.
 #
@@ -49,14 +57,27 @@ WARM_UP=WarmUpUITests
 # <shard> skip <class>...   the shard runs every other class
 # The Xcode 27 steps shard ran 61 minutes of its 65 on 2026-12-14, with
 # the Home Screen and Lock Screen tests in it. Those 4 tests took 8.5
-# minutes, so they run in a shard of their own.
-SHARDS="${UI_SHARDS:-screens only AlarmsUITests
-system only LockScreenUITests WidgetUITests DayUITests
-steps skip AlarmsUITests LockScreenUITests WidgetUITests DayUITests}"
+# minutes, so they run in a shard of their own. On 2026-12-21 the steps
+# shard finished its tests at minute 68 of 70 (CI run 50756732576), so the
+# tests were cut into four shards of about 50 minutes each, by time.
+SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/3 StepsUITests:1/2
+mixed only AlarmsUITests:2/3 DecimalHoursUITests LargeTextUITests WidgetUITests
+system only DayUITests LockScreenUITests
+steps skip AlarmsUITests:1/3 AlarmsUITests:2/3 StepsUITests:1/2 DecimalHoursUITests LargeTextUITests WidgetUITests DayUITests LockScreenUITests}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3
 WORKFLOW=.github/workflows/ci.yml
+# The CI step whose time limit sets the budget.
+STEP_NAME="build, then run one shard of the UI tests in the simulator"
+TIMES="${UI_TEST_TIMES:-scripts/ui-test-times.tsv}"
+BUDGET_PERCENT=80
+# Seconds from the start of the step to the end of the tests, less the
+# tests' own times: boot, build, warm-up, and each test's launch. The
+# most on 18 Xcode 27 shard runs of 20 and 21 December 2026 was 1033.
+OVERHEAD="${UI_SHARDS_OVERHEAD:-1040}"
+# Seconds for a test the times file does not list.
+DEFAULT_TEST=60
 
 # The test classes and tests under <root>/AppUITests:
 #   class <name> <superclass>, extension <name>, test <class> <test>,
@@ -98,7 +119,7 @@ model() { # model <root>
     }
     $1 == "extension" { extended[$2] = 1 }
     $1 == "stray" { problem("the test " $3 " in " $2 " is outside a test class, or not indented by 4 spaces") }
-    $1 == "test" { tests[++n] = $2 "/" $3; class_of[n] = $2; has_tests[$2] = 1 }
+    $1 == "test" { tests[++n] = $2 "/" $3; class_of[n] = $2; has_tests[$2] = 1; index_in[n] = ++seen[$2] }
     function problem(message) { print "error", message; bad = 1 }
     END {
       for (c in extended) if (!(c in declared)) problem("the extension of " c " adds to a class that AppUITests does not declare")
@@ -111,10 +132,16 @@ model() { # model <root>
         fields = split(lines[s], f, " ")
         name[s] = f[1]; mode[s] = f[2]
         if (fields < 3 || (mode[s] != "only" && mode[s] != "skip")) { problem("cannot read the shard line: " lines[s]); continue }
+        entries[s] = fields - 2
         for (i = 3; i <= fields; i++) {
-          named[s, f[i]] = 1
-          if (!(f[i] in has_tests)) problem("the shard " name[s] " names " f[i] ", which is not a test class in AppUITests")
-          if (f[i] == warm) problem("the shard " name[s] " names the warm-up class " warm)
+          entry[s, i - 2] = f[i]; c = f[i]
+          if (c ~ /:/) {
+            if (c !~ /^[A-Za-z0-9_]+:[0-9]+\/[0-9]+$/) { problem("cannot read the slice " c " in the shard " name[s] ": write Class:k/n"); entry[s, i - 2] = ""; continue }
+            split(c, part, /[:\/]/); c = part[1]
+            if (part[2] + 0 < 1 || part[2] + 0 > part[3] + 0 || part[3] + 0 < 2) { problem("the slice " f[i] " in the shard " name[s] " needs 1 <= k <= n and n >= 2"); entry[s, i - 2] = "" }
+          }
+          if (!(c in has_tests)) problem("the shard " name[s] " names " c ", which is not a test class in AppUITests")
+          if (c == warm) problem("the shard " name[s] " names the warm-up class " warm)
         }
       }
       for (t = 1; t <= n; t++) {
@@ -123,7 +150,15 @@ model() { # model <root>
         print "run all", tests[t]
         hits = 0
         for (s = 1; s <= shard_count; s++) {
-          inside = ((s, c) in named)
+          inside = 0
+          for (i = 1; i <= entries[s]; i++) {
+            e = entry[s, i]
+            if (e == c) inside = 1
+            else if (index(e, c ":") == 1) {
+              split(e, part, /[:\/]/)
+              if ((index_in[t] - 1) % part[3] == part[2] - 1) { inside = 1; print "pick", name[s], e, tests[t] }
+            }
+          }
           if ((mode[s] == "only" && inside) || (mode[s] == "skip" && !inside)) {
             print "run", name[s], tests[t]; total[s]++; hits++
           }
@@ -155,10 +190,16 @@ args() { # args <shard>
     warm-up) echo "-only-testing:$TARGET/$WARM_UP" ;;
     all) echo "-skip-testing:$TARGET/$WARM_UP" ;;
     *)
-      printf '%s\n' "$SHARDS" | awk -v shard="$1" -v target="$TARGET" -v warm="$WARM_UP" '
-        $1 == shard {
-          for (i = 3; i <= NF; i++) print "-" $2 "-testing:" target "/" $i
-          if ($2 == "skip") print "-skip-testing:" target "/" warm
+      # A slice is named test by test.
+      { model .; printf '%s\n' "$SHARDS" | sed 's/^/shard /'; } | awk -v shard="$1" -v target="$TARGET" -v warm="$WARM_UP" '
+        $1 == "pick" && $2 == shard { picked[$3] = picked[$3] " " $4 }
+        $1 == "shard" && $2 == shard {
+          for (i = 4; i <= NF; i++) {
+            if ($i !~ /:/) { print "-" $3 "-testing:" target "/" $i; continue }
+            k = split(picked[$i], one, " ")
+            for (j = 1; j <= k; j++) print "-" $3 "-testing:" target "/" one[j]
+          }
+          if ($3 == "skip") print "-skip-testing:" target "/" warm
         }'
       ;;
   esac
@@ -180,6 +221,40 @@ workflow_shards() { # workflow_shards <root>
     /^    [a-z-]+:/ { flush() }
     END { flush() }
   ' "$1/$WORKFLOW"
+}
+
+# The timeout-minutes of the step that runs a shard.
+step_limit() { # step_limit <root>
+  awk -v step="$STEP_NAME" '
+    index($0, "- name: " step) { inside = 1; next }
+    inside && /^ +- / { exit }
+    inside && /^ +timeout-minutes: *[0-9]+/ { sub(/^[^:]*: */, ""); print $1 + 0; exit }
+  ' "$1/$WORKFLOW"
+}
+
+# The times file, from CI logs. Each class takes its times from the log
+# where its tests took longest in all, so the file holds a real slow run
+# of each class, not the slowest moment of each test from different runs.
+# A test's retries in one log are added. A test that slowest log lacks
+# takes its most from the other logs. Seconds are rounded up.
+record() { # record <log>...
+  local f
+  echo "# Seconds each UI test took on CI, from scripts/ui-shards.sh --record."
+  echo "# Refresh it from the Xcode 27 shard logs when a shard nears its budget."
+  for f in "$@"; do
+    sed -nE "s/^.*Test Case '-\\[[A-Za-z0-9_]+\\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\\]' (passed|failed|skipped) \\(([0-9.]+) seconds\\).*/\\1 \\2 \\4/p" "$f" \
+      | awk -v src="$f" -v warm="$WARM_UP" '$1 != warm { print src, $1, $2, $3 }'
+  done | awk '
+    { key = $1 SUBSEP $2 SUBSEP $3; if (!(key in sec)) { order[++n] = key }; sec[key] += $4; class_sum[$1, $2] += $4 }
+    END {
+      for (k in class_sum) { split(k, p, SUBSEP); if (!(p[2] in top) || class_sum[k] > top[p[2]]) { top[p[2]] = class_sum[k]; slow[p[2]] = p[1] } }
+      for (i = 1; i <= n; i++) {
+        split(order[i], p, SUBSEP); t = p[2] "/" p[3]
+        if (p[1] == slow[p[2]]) chosen[t] = sec[order[i]]
+        if (sec[order[i]] > most[t]) most[t] = sec[order[i]]
+      }
+      for (t in most) { v = (t in chosen) ? chosen[t] : most[t]; s = int(v); if (s < v) s++; printf "%s\t%d\n", t, s }
+    }' | LC_ALL=C sort
 }
 
 check() ( # check <root>
@@ -215,9 +290,35 @@ check() ( # check <root>
     grep -qF -- "$line" "$root/$WORKFLOW" || { echo "error: $WORKFLOW lacks the line '$line'" >&2; status=1; }
   done
 
+  # Each shard's recorded time against its budget.
+  limit="$(step_limit "$root")"
+  if [ -z "$limit" ]; then
+    echo "error: $WORKFLOW has no timeout-minutes on the step '$STEP_NAME'" >&2
+    status=1
+    limit=0
+  fi
+  [ -f "$root/$TIMES" ] || { echo "error: $TIMES not found" >&2; status=1; }
+  budget=$((limit * 60 * BUDGET_PERCENT / 100))
+  times="$( { [ -f "$root/$TIMES" ] && grep -v '^#' "$root/$TIMES" | sed 's/^/time /'; printf '%s\n' "$out"; } \
+    | awk -v overhead="$OVERHEAD" -v fallback="$DEFAULT_TEST" -v budget="$budget" -v limit="$limit" '
+      $1 == "time" { recorded[$2] = $3; next }
+      $1 == "run" && $2 != "all" && $2 != "warm-up" { sum[$2] += ($3 in recorded) ? recorded[$3] : fallback; next }
+      $1 == "count" { order[++n] = $2; tests[$2] = $3 }
+      END {
+        for (i = 1; i <= n; i++) {
+          s = order[i]; total = overhead + sum[s]
+          printf "  - %s: %d tests, %.1f of %d minutes\n", s, tests[s], total / 60, limit
+          if (total > budget) printf "error the shard %s takes %.1f minutes by its recorded times, more than %d%% of the %d-minute limit: move a class or a slice to another shard, or add a shard\n", s, total / 60, budget * 100 / (limit * 60), limit
+        }
+      }')"
+  if grep -q '^error ' <<<"$times"; then
+    printf '%s\n' "$times" | sed -n 's/^error /error: /p' >&2
+    status=1
+  fi
+
   if [ "$status" -eq 0 ]; then
-    echo "every UI test runs in exactly one shard, and CI runs each shard on Xcode $(printf '%s' "$xcodes" | tr '\n' ' ' | sed 's/ / and /g'):"
-    printf '%s\n' "$out" | awk '$1 == "count" { printf "  - %s: %d tests\n", $2, $3 }'
+    echo "every UI test runs in exactly one shard, CI runs each shard on Xcode $(printf '%s' "$xcodes" | tr '\n' ' ' | sed 's/ / and /g'), and each fits $BUDGET_PERCENT% of its $limit-minute limit by its recorded times:"
+    printf '%s\n' "$times"
   fi
   exit "$status"
 )
@@ -333,13 +434,15 @@ self_test() {
     mkdir -p "$dir/$1/$(dirname "$WORKFLOW")"
     cp -R AppUITests "$dir/$1/AppUITests"
     cp "$WORKFLOW" "$dir/$1/$WORKFLOW"
+    mkdir -p "$dir/$1/$(dirname "$TIMES")"
+    cp "$TIMES" "$dir/$1/$TIMES"
     plant="$dir/$1"
   }
   # Written to a new file and moved over: sed -i differs on GNU and BSD.
   edit() { # edit <file> <awk program>
     awk "$2" "$1" > "$1.planted" && mv "$1.planted" "$1"
   }
-  first_class="$(printf '%s\n' "$SHARDS" | awk 'NR == 1 { print $3 }')"
+  first_class="$(printf '%s\n' "$SHARDS" | awk 'NR == 1 { sub(/:.*/, "", $3); print $3 }')"
 
   fresh healthy
   expect 0 "every UI test runs in exactly one shard" "the real files pass" check "$dir/healthy"
@@ -356,6 +459,28 @@ b only $first_class
 c skip $first_class" "$0" --check-root "$plant"
   expect 1 "runs in no shard" "a class in no shard is reported" \
     env UI_SHARDS="a only $first_class" "$0" --check-root "$plant"
+
+  fresh sliced
+  expect 1 "runs in no shard" "a slice no shard runs is reported" \
+    env UI_SHARDS="a only $first_class:1/2
+b skip $first_class" "$0" --check-root "$plant"
+  expect 1 "cannot read the slice" "a slice written wrong is reported" \
+    env UI_SHARDS="a only $first_class:x
+b skip $first_class:x" "$0" --check-root "$plant"
+  expect 1 "needs 1 <= k <= n" "a slice past its count is reported" \
+    env UI_SHARDS="a only $first_class:3/2
+b skip $first_class:3/2" "$0" --check-root "$plant"
+  expect 0 "-only-testing:$TARGET/$first_class/" "a slice is selected test by test" args "$(names | sed -n 1p)"
+
+  fresh slow
+  expect 1 "more than $BUDGET_PERCENT% of the" "a shard over its time budget is reported" \
+    env UI_SHARDS_OVERHEAD=100000 "$0" --check-root "$plant"
+  printf '%s/testNeverRecorded\t1\n' "$first_class" > "$plant/$TIMES"
+  expect 1 "more than $BUDGET_PERCENT% of the" "an unrecorded test counts $DEFAULT_TEST seconds, so a budget holds them" \
+    env UI_SHARDS_OVERHEAD=$(( $(step_limit .) * 60 * BUDGET_PERCENT / 100 - DEFAULT_TEST + 1 )) "$0" --check-root "$plant"
+  awk -v step="$STEP_NAME" '{ if (index($0, "- name: " step)) skip = 1; if (skip && /timeout-minutes/) { skip = 0; next } print }' \
+    "$plant/$WORKFLOW" > "$plant/$WORKFLOW.planted" && mv "$plant/$WORKFLOW.planted" "$plant/$WORKFLOW"
+  expect 1 "no timeout-minutes on the step" "a test step without a time limit is reported" check "$plant"
 
   fresh inherited
   edit "$plant/AppUITests/AlarmsUITestCase.swift" '{ print } /^class AlarmsUITestCase/ { print "    func testPlanted() {}"; print "" }'
@@ -444,9 +569,13 @@ c skip $first_class" "$0" --check-root "$plant"
   { cat "$log"; tests "$dir/healthy" "$(names | sed -n 1p)" | sed -n 1,4p | while IFS= read -r t; do line "$t" "$timeout"; done; } \
     | grep -vF -- "]' passed" > "$log.many"
   expect 1 "more than $MAX_RERUN" "no rerun when the simulator times out again and again" timed_out "$log.many"
+  { line "$first" "passed (12.200 seconds)."; line "$second" "failed (40.000 seconds)."; line "$second" "passed (41.500 seconds)."; } > "$log.times"
+  line "$first" "passed (20.100 seconds)." > "$log.times2"
+  expect 0 "$(printf '%s\t13' "$first")" "--record takes each test from the log where its class took longest, rounded up" record "$log.times" "$log.times2"
+  expect 0 "$(printf '%s\t82' "$second")" "and adds a test's retry to its first run" record "$log.times" "$log.times2"
 
   if [ "$SELF_TEST_FAILED" -eq 0 ]; then
-    echo "self-test: a test in two shards, in none, in the base class and outside a class, a lost class, a lost warm-up, a full shard and a workflow without a shard were caught; logs are read for what ran and what timed out"
+    echo "self-test: a test in two shards, in none, in the base class and outside a class, a lost class, a lost warm-up, a full shard, a shard over its time budget, a wrong or missing slice and a workflow without a shard were caught; logs are read for what ran and what timed out"
   fi
   return "$SELF_TEST_FAILED"
 }
@@ -465,5 +594,10 @@ case "${1:-}" in
     verify . "$shard" "$@"
     ;;
   --timed-out) timed_out "${2:?usage: $0 --timed-out <log>}" ;;
-  *) echo "usage: $0 [--self-test | --names | --args <shard> | --tests <shard> | --verify <shard> <log>... | --timed-out <log>]" >&2; exit 2 ;;
+  --record)
+    shift
+    [ "$#" -ge 1 ] || { echo "usage: $0 --record <log>..." >&2; exit 2; }
+    record "$@"
+    ;;
+  *) echo "usage: $0 [--self-test | --names | --args <shard> | --tests <shard> | --verify <shard> <log>... | --timed-out <log> | --record <log>...]" >&2; exit 2 ;;
 esac
