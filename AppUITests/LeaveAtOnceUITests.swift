@@ -40,7 +40,7 @@ final class LeaveAtOnceUITests: AlarmsUITestCase {
         let app = launch("-demo-real-timer", tab: nil)
         let button = app.buttons["test-alarm"]
         XCTAssertTrue(button.waitForExistence(timeout: 15), app.debugDescription)
-        try allowAlarms(app) { button.tap() }
+        try allowAlarms(app, refusal: "test-error") { button.tap() }
         // The first tap asked for permission. Ring again and leave at once.
         let heard = app.buttons["heard-test"]
         if heard.waitForExistence(timeout: 5) { heard.tap() }
@@ -55,15 +55,20 @@ final class LeaveAtOnceUITests: AlarmsUITestCase {
         executionTimeAllowance = 360
         let app = launch("-demo-ring-soon", "-demo-real-alarms", tab: nil)
         let allow = springboard.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        var asked = allow.waitForExistence(timeout: 5)
+        if asked { allow.tap() }
         let gym = app.switches["routine-switch-Gym"]
         XCTAssertTrue(gym.waitForExistence(timeout: 15), app.debugDescription)
         tapSwitch(gym)
         if !poll(10, { (gym.value as? String) == "0" }) {
             // On a fresh simulator the alarm prompt can come after the first tap.
-            if allow.waitForExistence(timeout: 5) { allow.tap() }
+            if allow.waitForExistence(timeout: 5) {
+                asked = true
+                allow.tap()
+            }
             if (gym.value as? String) != "0" { tapSwitch(gym) }
         }
+        try skipIfRefusedUnasked(app, asked: asked, shown: "check-refused")
         XCTAssertTrue(poll(15) { (gym.value as? String) == "0" }, "Gym did not switch off")
         // Let the off reach AlarmKit, then switch on and leave at once.
         RunLoop.current.run(until: Date().addingTimeInterval(3))
@@ -78,13 +83,23 @@ final class LeaveAtOnceUITests: AlarmsUITestCase {
 
     /// Runs the first tap, answers the alarm prompt, and skips where the
     /// iOS 27.0 simulator refuses alarms without asking.
-    private func allowAlarms(_ app: XCUIApplication, _ tap: () -> Void) throws {
+    private func allowAlarms(_ app: XCUIApplication, refusal: String = "countdown-error", _ tap: () -> Void) throws {
         tap()
         let allow = springboard.buttons["Allow"].firstMatch
         let asked = allow.waitForExistence(timeout: 3)
         if asked { allow.tap() }
+        try skipIfRefusedUnasked(app, asked: asked, shown: refusal)
+    }
+
+    /// The iOS 27.0 simulator refuses alarms with no prompt, and the app
+    /// says so. With nothing set there is no ring to wait for. CI's steps
+    /// shard failed these tests on 2026-12-21 after the app showed "iOS
+    /// refused the test alarm" before Home. A ring that was set and did not
+    /// come still fails: the skip needs the app's own refusal on screen.
+    private func skipIfRefusedUnasked(_ app: XCUIApplication, asked: Bool, shown refusal: String) throws {
         let ios = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        if !asked && ios >= 27 && app.staticTexts["countdown-error"].waitForExistence(timeout: 2) {
+        guard !asked, ios >= 27 else { return }
+        if app.descendants(matching: .any)[refusal].firstMatch.waitForExistence(timeout: 10) {
             throw XCTSkip("The iOS \(ios) simulator denied alarms without asking")
         }
     }

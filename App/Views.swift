@@ -1111,6 +1111,7 @@ struct TestAlarmControls: View {
         }
         if let error = model.testError {
             Text(error).foregroundStyle(.red).font(.subheadline)
+                .accessibilityIdentifier("test-error")
         }
     }
 }
