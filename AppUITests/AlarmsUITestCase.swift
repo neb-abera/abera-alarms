@@ -178,10 +178,16 @@ class AlarmsUITestCase: XCTestCase {
         // reads as hittable, and its tap goes to the bar: Move Down after Move
         // Up sat at y 73 and did nothing (CI, Xcode 27, 2026-12-21). The bar
         // of the screen behind a sheet is not hittable and does not count.
-        let top = app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).map(\.frame.maxY).max() ?? 0
-        func under() -> Bool { element.exists && element.frame.minY < top }
+        let bars = app.navigationBars.allElementsBoundByIndex.filter(\.isHittable)
+        let top = bars.map(\.frame.maxY).max() ?? 0
+        // A control in the bar itself, as Save is, is reached where it is.
+        // Counted as under the bar, the drags pulled the event editor down
+        // (simulator, 2026-12-21).
+        let id = element.exists ? element.identifier : ""
+        let inBar = !id.isEmpty && bars.contains { $0.descendants(matching: .any)[id].exists }
+        func under() -> Bool { !inBar && element.exists && element.frame.minY < top }
         func reached() -> Bool {
-            element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY < bottom
+            element.exists && element.isHittable && (inBar || element.frame.minY >= top) && element.frame.maxY < bottom
         }
         for _ in 0..<10 {
             if reached() { return }
