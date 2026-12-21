@@ -61,6 +61,12 @@ struct AlarmRow: View {
     private var now: Date { Date() }
     private var selecting: Bool { selection != nil }
 
+    /// At the accessibility text sizes the time sits above the name. Beside
+    /// it, at Accessibility L, the name had about 60 pt and "Gym" broke
+    /// into "Gy" and "m" (simulator, 2026-12-21).
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var stacked: Bool { typeSize.isAccessibilitySize }
+
     var body: some View {
         header
         if place == .alarms, !selecting, let openChange = actions.openChange {
@@ -171,36 +177,56 @@ struct AlarmRow: View {
     }
 
     private var lineContent: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            timeColumn(
-                Text(timeText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7))
-            VStack(alignment: .leading, spacing: 2) {
-                // Whole, on as many lines as it takes. On Alarms, beside the
-                // menu, the arrow, and the switch, "take out trash and recycle
-                // bins" ended in "..." (simulator, 2026-12-21).
-                Text(routine.label)
-                    .strikethrough(!sounds)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let ring, let minutes = ring.delay(in: routine) {
-                    Text("Delayed \(RoutineDelay.words(minutes))")
-                        .font(.caption)
-                        .foregroundStyle(.blue)
+        Group {
+            if stacked {
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(timeText)
+                            .font(.body.monospacedDigit().weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        names
+                    }
+                    Spacer(minLength: 4)
                 }
-                if let normal {
-                    Text("Changed. Normally \(DayText.time(normal)).")
-                        .font(.caption)
-                        .foregroundStyle(.blue)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    timeColumn(
+                        Text(timeText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7))
+                    names
+                    Spacer(minLength: 4)
                 }
             }
-            Spacer(minLength: 4)
         }
         .opacity(sounds ? 1 : 0.55)
+    }
+
+    /// The name and the words under it.
+    private var names: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            // Whole, on as many lines as it takes. On Alarms, beside the
+            // menu, the arrow, and the switch, "take out trash and recycle
+            // bins" ended in "..." (simulator, 2026-12-21).
+            Text(routine.label)
+                .strikethrough(!sounds)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let ring, let minutes = ring.delay(in: routine) {
+                Text("Delayed \(RoutineDelay.words(minutes))")
+                    .font(.caption)
+                    .foregroundStyle(.blue)
+            }
+            if let normal {
+                Text("Changed. Normally \(DayText.time(normal)).")
+                    .font(.caption)
+                    .foregroundStyle(.blue)
+            }
+        }
     }
 
     /// Alarms: the line that says a change is on its way to abera.tech, or
@@ -449,12 +475,17 @@ struct AlarmRow: View {
     }
 
     /// A line under the name, starting where the name starts.
+    @ViewBuilder
     private func underName<V: View>(_ content: V) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            timeColumn(EmptyView())
-                .frame(height: 0)
-                .accessibilityHidden(true)
+        if stacked {
             content
+        } else {
+            HStack(alignment: .top, spacing: 10) {
+                timeColumn(EmptyView())
+                    .frame(height: 0)
+                    .accessibilityHidden(true)
+                content
+            }
         }
     }
 

@@ -45,6 +45,8 @@ gates:
 	scripts/check-responsive-edits.sh
 	scripts/check-alarm-row.sh --self-test
 	scripts/check-alarm-row.sh
+	scripts/check-app-launch.sh --self-test
+	scripts/check-app-launch.sh
 	scripts/check-required-contexts.sh --self-test
 	scripts/check-required-contexts.sh
 	scripts/ui-shards.sh --self-test
