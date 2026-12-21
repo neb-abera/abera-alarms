@@ -31,19 +31,31 @@ final class TabLayoutUITests: AlarmsUITestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1))
     }
 
-    /// The text that reaches lowest on screen, out of the tab bar's own.
-    private func lowestText(_ app: XCUIApplication) -> XCUIElement? {
+    /// The text that reaches lowest on screen, out of the tab bar's own,
+    /// read from one snapshot of the app. Asking each text for its frame
+    /// and label took 2 to 3 s a text on a loaded runner, and the Day tab
+    /// alone ran the test past its 5 minutes (CI, 2026-12-21).
+    private func lowestText(_ app: XCUIApplication) -> (label: String, frame: CGRect)? {
         let bar = tabBar(app)
         let window = app.windows.firstMatch.frame
-        return app.staticTexts.allElementsBoundByIndex
-            .filter { text in
-                let frame = text.frame
-                let tabLabel =
-                    ["Day", "Alarms", "Timer", "Calendar", "Countdowns"].contains(text.label)
-                    && bar.contains(CGPoint(x: frame.midX, y: frame.midY))
-                return !frame.isEmpty && frame.minY < window.maxY && frame.maxY > 0 && !tabLabel
+        guard let root = try? app.snapshot() else {
+            XCTFail("no snapshot of the app")
+            return nil
+        }
+        var texts: [(label: String, frame: CGRect)] = []
+        var queue: [XCUIElementSnapshot] = [root]
+        while let node = queue.popLast() {
+            queue.append(contentsOf: node.children)
+            guard node.elementType == .staticText else { continue }
+            let frame = node.frame
+            let tabLabel =
+                ["Day", "Alarms", "Timer", "Calendar", "Countdowns"].contains(node.label)
+                && bar.contains(CGPoint(x: frame.midX, y: frame.midY))
+            if !frame.isEmpty && frame.minY < window.maxY && frame.maxY > 0 && !tabLabel {
+                texts.append((node.label, frame))
             }
-            .max { $0.frame.maxY < $1.frame.maxY }
+        }
+        return texts.max { $0.frame.maxY < $1.frame.maxY }
     }
 
     func testEveryTabsLastLineShowsAboveTheTabBar() {
@@ -52,7 +64,10 @@ final class TabLayoutUITests: AlarmsUITestCase {
             open(tab, in: app)
             scrollToEnd(app)
             let bar = tabBar(app)
-            guard let last = lowestText(app) else { continue }
+            guard let last = lowestText(app) else {
+                XCTFail("\(tab): no text on screen")
+                continue
+            }
             XCTAssertLessThanOrEqual(
                 last.frame.maxY, bar.minY + 1,
                 "\(tab): \"\(last.label)\" ends at y \(Int(last.frame.maxY)), under the tab bar from \(Int(bar.minY))")
