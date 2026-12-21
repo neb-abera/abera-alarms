@@ -40,7 +40,9 @@ import Testing
     }
 
     @Test func aReminderSentWholeKeepsEveryField() throws {
-        let json = #"{"key":"e#30","kind":"leaveBy","leadMinutes":30,"alertAt":0,"acknowledged":true,"skipped":true,"delayedTo":60}"#
+        let json =
+            #"{"key":"e#30","kind":"leaveBy","leadMinutes":30,"alertAt":0,"#
+            + #""acknowledged":true,"skipped":true,"delayedTo":60}"#
         let note = try JSONDecoder().decode(EventNotification.self, from: Data(json.utf8))
         #expect(note.kind == .leaveBy)
         #expect(note.leadMinutes == 30)
@@ -145,10 +147,12 @@ import Testing
     let step = UUID(uuidString: "5A1E0000-0000-4000-8000-000000000001")!
 
     @Test func aChangeSaysWhatItDoes() {
-        #expect(RoutineException(from: "2026-12-21", to: "2026-12-21", hour: nil, minute: nil, off: true).behaviorText
-            == "Off")
-        #expect(RoutineException(from: "2026-12-21", to: "2026-12-21", hour: 5, minute: 30).behaviorText
-            == "Rings at 05:30")
+        #expect(
+            RoutineException(from: "2026-12-21", to: "2026-12-21", hour: nil, minute: nil, off: true).behaviorText
+                == "Off")
+        #expect(
+            RoutineException(from: "2026-12-21", to: "2026-12-21", hour: 5, minute: 30).behaviorText
+                == "Rings at 05:30")
         #expect(
             RoutineException(
                 from: "2026-12-21", to: "2026-12-21", hour: nil, minute: nil, stepID: step, offsetMinutes: 7
