@@ -402,6 +402,9 @@ final class DayUITests: AlarmsUITestCase {
         let row = any(app, "day-event-lunch")
         scrollTo(row, in: app, swipes: 20)
         XCTAssertTrue(row.exists, app.debugDescription)
+        // Clear of the bar: at y 97 under a bar ending at 116, the touch
+        // went to the bar (simulator, 2026-12-21).
+        reach(row, in: app)
         // A touch on the row's title, as a finger gives it. XCUITest's tap
         // on this row's element opened nothing in 6 runs of 6, where touches
         // at the same point opened the editor every time (simulator pass of
