@@ -37,7 +37,7 @@ final class LeaveAtOnceUITests: AlarmsUITestCase {
     }
 
     func testATestAlarmThenHomeAtOnceStillRings() throws {
-        let app = launch(tab: nil)
+        let app = launch("-demo-real-timer", tab: nil)
         let button = app.buttons["test-alarm"]
         XCTAssertTrue(button.waitForExistence(timeout: 15), app.debugDescription)
         try allowAlarms(app) { button.tap() }
@@ -59,6 +59,11 @@ final class LeaveAtOnceUITests: AlarmsUITestCase {
         let gym = app.switches["routine-switch-Gym"]
         XCTAssertTrue(gym.waitForExistence(timeout: 15), app.debugDescription)
         tapSwitch(gym)
+        if !poll(10, { (gym.value as? String) == "0" }) {
+            // On a fresh simulator the alarm prompt can come after the first tap.
+            if allow.waitForExistence(timeout: 5) { allow.tap() }
+            if (gym.value as? String) != "0" { tapSwitch(gym) }
+        }
         XCTAssertTrue(poll(15) { (gym.value as? String) == "0" }, "Gym did not switch off")
         // Let the off reach AlarmKit, then switch on and leave at once.
         RunLoop.current.run(until: Date().addingTimeInterval(3))
@@ -90,9 +95,14 @@ final class LeaveAtOnceUITests: AlarmsUITestCase {
             XCTFail("\(what) did not ring after Home at once:\n\(springboard.debugDescription)")
             return
         }
+        // The ring came, which is what each test asks. Stop it by its place
+        // on the screen: a tap on the element failed when iOS swapped the
+        // button underneath between the look and the tap (2026-12-20).
         for _ in 0..<5 {
             guard stop.exists else { break }
-            if stop.isHittable { stop.tap() }
+            let spot = stop.frame
+            springboard.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: spot.midX, dy: spot.midY)).tap()
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
     }

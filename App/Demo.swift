@@ -15,8 +15,8 @@
     /// `-demo-held` answers every read at once and every change after
     /// 10 minutes, so a test sees what the screen shows before abera.tech
     /// answers.
-    /// `-demo-real-timer` gives the timer to AlarmKit, so a UI test hears
-    /// it ring through iOS and stops it there.
+    /// `-demo-real-timer` gives the timer and the test alarm to AlarmKit, so
+    /// a UI test hears them ring through iOS and stops them there.
     /// `-demo-started` adds an event that started 10 minutes ago and ends in 20.
     /// `-demo-invited` refuses every event edit as Google refuses one of an
     /// event someone else organized.
@@ -447,7 +447,13 @@
 
         var testHeardAt: Date? { heard.withLock { $0 } }
         func markTestHeard(_ at: Date) { heard.withLock { $0 = at } }
-        func ringTest(sound: String) async -> Bool { true }
+        func ringTest(sound: String) async -> Bool {
+            guard realTimer else { return true }
+            if AlarmManager.shared.authorizationState == .notDetermined {
+                _ = try? await AlarmManager.shared.requestAuthorization()
+            }
+            return await SystemDevice().ringTest(sound: sound)
+        }
 
         private let timer = Mutex<Date?>(nil)
         private let label = Mutex("Timer")
