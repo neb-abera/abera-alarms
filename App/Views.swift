@@ -63,26 +63,12 @@ struct RootView: View {
 /// showed a Day ring's "Skipped ... Undo" and an Alarms row under the tab
 /// bar, where the hard scroll edge left them faded. The top keeps the hard
 /// edge and the large titles: a fill there hid the titles, which iOS 26
-/// draws under the navigation bar (669dd43). Inline titles with a fill at
-/// the top too are a design for Neb to pick, drawn in debug builds by
-/// `-demo-inline-titles` for the before-and-after page.
+/// draws under the navigation bar (669dd43). Neb chose this over inline
+/// titles with a fill at the top too, on 2026-12-21.
 /// Every tab's root view wears it, outside any inset of its own.
 struct BarBackdrops: ViewModifier {
-    #if DEBUG
-        static let inlineTitles = ProcessInfo.processInfo.arguments.contains("-demo-inline-titles")
-    #else
-        static let inlineTitles = false
-    #endif
-
     func body(content: Content) -> some View {
-        if Self.inlineTitles {
-            content
-                .navigationBarTitleDisplayMode(.inline)
-                .safeAreaInset(edge: .top, spacing: 0) { backdrop }
-                .safeAreaInset(edge: .bottom, spacing: 0) { backdrop }
-        } else {
-            content.safeAreaInset(edge: .bottom, spacing: 0) { backdrop }
-        }
+        content.safeAreaInset(edge: .bottom, spacing: 0) { backdrop }
     }
 
     /// No height of its own. Its background fills the safe area beyond it,
