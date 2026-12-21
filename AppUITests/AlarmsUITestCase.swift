@@ -150,20 +150,28 @@ class AlarmsUITestCase: XCTestCase {
         // Clear of the bottom edge, where a tap on the last row of the
         // editor landed on nothing (simulator, 2026-12-17).
         let bottom = app.windows.firstMatch.frame.maxY - 80
-        func reached() -> Bool { element.exists && element.isHittable && element.frame.maxY < bottom }
+        // Clear of the sheet's own bar too. A control scrolled under it still
+        // reads as hittable, and its tap goes to the bar: Move Down after Move
+        // Up sat at y 73 and did nothing (CI, Xcode 27, 2026-12-21). The bar
+        // of the screen behind a sheet is not hittable and does not count.
+        let top = app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).map(\.frame.maxY).max() ?? 0
+        func under() -> Bool { element.exists && element.frame.minY < top }
+        func reached() -> Bool {
+            element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY < bottom
+        }
         for _ in 0..<10 {
             if reached() { return }
             let before = element.exists ? element.frame : .null
-            nudge(app, up: !above)
+            nudge(app, up: !above && !under())
             // The form's last row stays where it is at the end of the form,
             // and may sit inside that margin: Delete Event under the event's
             // Reminders (simulator, 2026-12-19). Dragging on would turn and
             // pull the sheet down.
-            if element.exists && element.isHittable && element.frame == before { return }
+            if element.exists && element.isHittable && !under() && element.frame == before { return }
         }
         for _ in 0..<(above ? 6 : 10) {
             if reached() { return }
-            nudge(app, up: above)
+            nudge(app, up: above && !under())
         }
     }
 
