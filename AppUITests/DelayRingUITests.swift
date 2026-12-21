@@ -78,7 +78,7 @@ final class DelayRingUITests: AlarmsUITestCase {
         app.activate()
         XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(delay, in: app)
-        delay.tap()
+        tapRow(delay, in: app)
         let minutes = app.buttons["delay-2"]
         XCTAssertTrue(minutes.waitForExistence(timeout: 5), app.debugDescription)
         minutes.tap()
@@ -152,7 +152,7 @@ final class DelayRingUITests: AlarmsUITestCase {
         scrollTo(delay, in: app)
         let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
         let planned = clockMinutes(gymClock(app).label).last
-        delay.tap()
+        tapRow(delay, in: app)
         let minutes = app.buttons["delay-2"]
         XCTAssertTrue(minutes.waitForExistence(timeout: 5), app.debugDescription)
         minutes.tap()

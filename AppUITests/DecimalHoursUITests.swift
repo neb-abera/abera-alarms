@@ -95,7 +95,7 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         // The editor opens on what was saved: 1.5 hours.
         let dinner = row(app, "dinner")
         scrollTo(dinner, in: app)
-        dinner.tap()
+        tapRow(dinner, in: app)
         XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(lead.value as? String, "1.5")
         XCTAssertTrue(
@@ -183,7 +183,7 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         let delay = app.buttons["ring-delay-Gym"]
         XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(delay, in: app)
-        delay.tap()
+        tapRow(delay, in: app)
         let amount = app.textFields["delay-span-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
         type(text, into: amount)
@@ -218,7 +218,7 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         XCTAssertTrue(added.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(added.label.contains("Alarm, Every 90 minutes"), added.label)
 
-        added.tap()
+        tapRow(added, in: app)
         XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(amount.value as? String, "1.5")
         XCTAssertTrue(

@@ -50,6 +50,8 @@ gates:
 	scripts/check-prose.sh --self-test
 	scripts/check-prose.sh
 	scripts/rerun-capacity.sh --self-test
+	scripts/check-row-taps.sh --self-test
+	scripts/check-row-taps.sh
 
 check: lint coverage gates
 

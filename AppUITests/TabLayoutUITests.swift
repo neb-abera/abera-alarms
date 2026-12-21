@@ -125,4 +125,37 @@ final class TabLayoutUITests: AlarmsUITestCase {
         let behind = CGRect(x: window.width * 0.17, y: nav.maxY - 26, width: window.width * 0.27, height: 18)
         XCTAssertEqual(marks(in: behind, of: shot, window: window), 0, "a row shows behind the navigation bar")
     }
+
+    /// The last row of a long day at the largest text scrolls fully clear
+    /// of the tab bar, and a touch there opens it. The tab view's hard edge
+    /// takes touches under the bar, so the list's bottom inset decides
+    /// whether a person can reach its last row.
+    func testTheLastRowOfALongDayScrollsClearOfTheTabBarAndOpens() {
+        let app = launch(
+            "-demo-day", "-demo-long-day", "-UIPreferredContentSizeCategoryName",
+            "UICTContentSizeCategoryAccessibilityXXXL", tab: "Day")
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: tomorrow)
+        let chip = app.buttons[String(format: "day-chip-%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        chip.tap()
+        let last = app.descendants(matching: .any)["day-event-long-11"].firstMatch
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<30 where !(last.exists && last.isHittable) {
+            list.swipeUp()
+        }
+        // To the end of the list, as far as a thumb can take it.
+        list.swipeUp()
+        list.swipeUp()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(last.exists, app.debugDescription)
+        let bar = tabBar(app)
+        XCTAssertLessThanOrEqual(
+            last.frame.maxY, bar.minY, "the last row ends at \(last.frame.maxY), under a bar at \(bar.minY)")
+        // A touch on the row's title, as DayUITests gives an event row.
+        tapRow(last, in: app, at: CGVector(dx: 0.3, dy: 0.25))
+        let title = app.textFields["edit-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(title.value as? String, "Meeting 12")
+    }
 }
