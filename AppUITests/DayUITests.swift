@@ -786,4 +786,30 @@ final class DayUITests: AlarmsUITestCase {
         }
         XCTAssertLessThanOrEqual(save.frame.maxX, width + 1)
     }
+
+    /// The Agenda with an alarm that rings every minute: 10,678 rings over
+    /// the 8 days. On 2026-12-21 it held the app at full CPU for about 30 s
+    /// at launch and again each minute, and a test of it ran 116 s against
+    /// 35 s on the one-day Day tab. The app answers within 40 s of launch
+    /// and within 1 s of the minute's tick.
+    func testTheAgendaWithARingEveryMinuteAnswersQuickly() {
+        let started = Date()
+        let app = launch("-demo-interval-soon", tab: "Agenda")
+        let water = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Water-'")).firstMatch
+        XCTAssertTrue(water.waitForExistence(timeout: 40), app.debugDescription)
+        let launched = Date().timeIntervalSince(started)
+        XCTAssertLessThan(launched, 40, "launch to the first ring took \(launched) s")
+
+        // Just after the next minute's tick, one read of the screen waits
+        // for the app to be idle.
+        let now = Date()
+        let tick = Calendar.current.dateInterval(of: .minute, for: now)!.end
+        RunLoop.current.run(until: tick.addingTimeInterval(0.5))
+        let asked = Date()
+        XCTAssertTrue(app.tabBars.buttons["Agenda"].exists)
+        let answered = Date().timeIntervalSince(asked)
+        XCTAssertLessThan(answered, 1, "the app took \(answered) s to answer after the minute's tick")
+        print("agenda-every-minute launch \(launched) s, tick \(answered) s")
+    }
 }

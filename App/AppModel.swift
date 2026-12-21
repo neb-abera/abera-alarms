@@ -45,11 +45,34 @@ final class AppModel {
 
     /// One day of the Day tab: rings, steps, and events, with the changes
     /// tapped on this phone already in place, and when to leave.
+    ///
+    /// Each day's plan is kept until what it was made from changes. The
+    /// plan does not read the time, so the Agenda's tick each minute plans
+    /// nothing. Planning 8 days of a ring every minute on each tick held
+    /// the app at full CPU for about 30 s (simulator, 2026-12-21).
     func dayPlan(_ day: CivilDate, now: Date) -> DayPlan {
-        DayTimeline.plan(
-            state: sending.shown(state) ?? AlertsState(), day: day, now: now, calendar: .current,
-            travel: travel.estimates, bufferMinutes: phone.leaveBufferMinutes)
+        let inputs = PlanInputs(
+            state: sending.shown(state) ?? AlertsState(), travel: travel.estimates,
+            bufferMinutes: phone.leaveBufferMinutes, zone: Calendar.current.timeZone)
+        if let kept = plans[day], kept.inputs == inputs { return kept.plan }
+        let plan = DayTimeline.plan(
+            state: inputs.state, day: day, now: now, calendar: .current,
+            travel: inputs.travel, bufferMinutes: inputs.bufferMinutes)
+        plans[day] = (inputs, plan)
+        if plans.count > 32 { plans = plans.filter { $0.key >= CivilDate(now, in: .current) } }
+        return plan
     }
+
+    /// What a day's plan is made from.
+    private struct PlanInputs: Equatable {
+        var state: AlertsState
+        var travel: [String: TravelEstimate]
+        var bufferMinutes: Int
+        var zone: TimeZone
+    }
+
+    /// The plans made, by day, with what each was made from.
+    @ObservationIgnored private var plans: [CivilDate: (inputs: PlanInputs, plan: DayPlan)] = [:]
 
     /// All events, or only the ones that ring on this phone.
     var showAll = true

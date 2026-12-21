@@ -59,9 +59,19 @@ struct DayView: View {
                                         .foregroundStyle(.secondary)
                                         .accessibilityIdentifier("day-empty-\(plan.day.iso)")
                                 }
+                                // One list row per item, in one stack, so the List
+                                // knows the count without building the row and
+                                // builds only the rows on screen. A row that could
+                                // be none, one, or two made it build all of them:
+                                // 8 days of a ring every minute, about 11,500 rows,
+                                // held the app at full CPU for 30 s at launch
+                                // (simulator, 2026-12-21).
+                                let steps = plan.stepConflictsByRing()
                                 ForEach(plan.items.filter(\.drawnOnItsOwn)) { item in
-                                    row(item, plan: plan, now: context.date)
-                                        .id(item.id)
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        row(item, plan: plan, steps: steps, now: context.date)
+                                    }
+                                    .id(item.id)
                                 }
                             } header: {
                                 Text(DayStrip.heading(plan.day, today: today))
@@ -136,7 +146,9 @@ struct DayView: View {
     }
 
     @ViewBuilder
-    private func row(_ item: DayItem, plan: DayPlan, now: Date) -> some View {
+    private func row(
+        _ item: DayItem, plan: DayPlan, steps: [String: [String: [DayConflict]]], now: Date
+    ) -> some View {
         switch item.kind {
         case .ring(let routine, let cycle, let normal):
             AlarmRow(
@@ -149,7 +161,7 @@ struct DayView: View {
                         sheet = .step(RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring))
                     },
                     separate: { _ in sheet = .edit(routine) }),
-                normal: normal, conflicts: item.conflicts, stepConflicts: plan.stepConflicts(of: cycle),
+                normal: normal, conflicts: item.conflicts, stepConflicts: steps[cycle.key] ?? [:],
                 conflictID: item.id, sounds: item.sounds, ticking: onScreen)
         case .step, .resting:
             // Drawn under their ring, which opens and closes them.
@@ -232,12 +244,14 @@ extension DayItem {
 }
 
 extension DayPlan {
-    /// What clashes with each step of one ring, by the step ring's key.
-    func stepConflicts(of cycle: RoutineCycle) -> [String: [DayConflict]] {
-        var found: [String: [DayConflict]] = [:]
+    /// What clashes with each step, by its ring's key, then the step ring's
+    /// key. Made once for the day: made for each ring, it read the whole day
+    /// once a row, and 1,440 rings a day took seconds (simulator, 2026-12-21).
+    func stepConflictsByRing() -> [String: [String: [DayConflict]]] {
+        var found: [String: [String: [DayConflict]]] = [:]
         for item in items {
-            if case .step(_, let ringCycle, let ring) = item.kind, ringCycle.key == cycle.key, !item.conflicts.isEmpty {
-                found[ring.key] = item.conflicts
+            if case .step(_, let ringCycle, let ring) = item.kind, !item.conflicts.isEmpty {
+                found[ringCycle.key, default: [:]][ring.key] = item.conflicts
             }
         }
         return found

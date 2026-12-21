@@ -269,8 +269,22 @@ public enum DayTimeline {
         var entries: [Entry] = []
         var seen = Set<String>()
         var planned: [Date] = []
-        var probe = schedule.nextFire(after: from.addingTimeInterval(-2 * 86_400), calendar: calendar)
-        while let ring = probe, ring < through.addingTimeInterval(86_400), planned.count < 2000 {
+        // How far before the day a ring can start and still reach into it.
+        // A ring on a weekday reaches back 2 days and ahead 1. One that
+        // repeats every few minutes walks only the rings whose steps or delay
+        // can reach the day, plus 2 hours: from 2 days back, the first 2,000
+        // rings of one every minute all fell before the day, and the Agenda
+        // showed no ring of it on any day (2026-12-21).
+        var back: TimeInterval = 2 * 86_400
+        var ahead: TimeInterval = 86_400
+        if routine.repeatMode == .interval {
+            let steps = routine.steps.map(\.offsetMinutes) + routine.exceptions.compactMap(\.offsetMinutes)
+            let reach = (steps.max() ?? 0) + max(routine.delays.values.max() ?? 0, 0) + 120
+            back = min(back, TimeInterval(reach * 60))
+            ahead = 0
+        }
+        var probe = schedule.nextFire(after: from.addingTimeInterval(-back), calendar: calendar)
+        while let ring = probe, ring < through.addingTimeInterval(ahead), planned.count < 5000 {
             planned.append(ring)
             probe = schedule.nextFire(after: ring, calendar: calendar)
         }
