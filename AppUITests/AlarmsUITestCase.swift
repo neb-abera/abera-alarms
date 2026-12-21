@@ -115,6 +115,25 @@ class AlarmsUITestCase: XCTestCase {
         app.descendants(matching: .any)["routine-\(label)"].firstMatch
     }
 
+    /// Opens an alarm's editor from its row's ⋯ menu. A tap on the line of
+    /// an alarm with steps opens and closes its steps (option C, 2026-12-21).
+    func edit(_ label: String, in app: XCUIApplication) {
+        let more = app.buttons["routine-\(label)-more"]
+        reach(more, in: app)
+        XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
+        more.tap()
+        let edit = app.buttons["menu-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), app.debugDescription)
+        edit.tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    /// Opens a ring's steps on the Agenda, by the chevron on its row, when they are closed.
+    func openRing(_ ringID: String, in app: XCUIApplication) {
+        let chevron = app.buttons["\(ringID)-steps"]
+        if chevron.exists, chevron.value as? String == "Closed" { chevron.tap() }
+    }
+
     /// One short drag of the alarm editor, about a quarter of the screen,
     /// so no row is jumped over. It starts above the keyboard and at the
     /// form's right edge, clear of the time wheel. A full swipe moved the

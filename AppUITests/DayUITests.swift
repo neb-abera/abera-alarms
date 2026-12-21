@@ -152,13 +152,16 @@ final class DayUITests: AlarmsUITestCase {
         let quarter = any(app, "day-note-dentist#15")
         let dentist = any(app, "day-event-dentist")
         XCTAssertTrue(revealRow(ring, in: app), app.debugDescription)
-        // Get ready at 20, then Team sync and Shower at 30. Each pair is
-        // compared where both rows are built. DayTimelineTests checks the whole order.
-        XCTAssertTrue(sync.exists, app.debugDescription)
-        XCTAssertLessThan(ring.frame.minY, sync.frame.minY)
+        // Get ready at 20 with its steps under it, Shower at 30 among them,
+        // then Team sync at 30. A ring's steps sit under the ring, which
+        // opens and closes them (option C, 2026-12-21). Each pair is compared
+        // where both rows are built. DayTimelineTests checks the whole order.
         scrollTo(shower, in: app)
-        XCTAssertTrue(sync.exists, app.debugDescription)
-        XCTAssertLessThan(sync.frame.minY, shower.frame.minY)
+        XCTAssertTrue(ring.exists, app.debugDescription)
+        XCTAssertLessThan(ring.frame.minY, shower.frame.minY)
+        scrollTo(sync, in: app)
+        XCTAssertTrue(shower.exists, app.debugDescription)
+        XCTAssertLessThan(shower.frame.minY, sync.frame.minY)
         scrollTo(leave, in: app)
         XCTAssertTrue(leave.label.contains("Leave for Office visit"), leave.label)
         XCTAssertTrue(leave.label.contains("40 min drive from here"), leave.label)
@@ -241,8 +244,8 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertFalse(any(app, "conflict-event-sync").exists)
         // The Alarms tab shows the ring delayed too.
         open("Alarms", in: app)
-        let time = any(app, "ring-time-Get ready")
-        XCTAssertTrue(waitFor(time, labelContaining: "Delayed"), app.debugDescription)
+        let row = routine(app, "Get ready")
+        XCTAssertTrue(waitFor(row, labelContaining: "Delayed"), app.debugDescription)
     }
 
     func testSkipThisRingClearsTheFlag() {
@@ -268,9 +271,10 @@ final class DayUITests: AlarmsUITestCase {
         // Dress ends at 45, leave at 50 less 10 to spare: 5 minutes over.
         XCTAssertTrue(earlier.label.contains("This Day"), earlier.label)
         earlier.tap()
-        let changed = starting(app, "day-exception-Get ready-")
-        scrollTo(changed, in: app)
-        XCTAssertTrue(changed.waitForExistence(timeout: 5), app.debugDescription)
+        // The ring's line says it moved, and from when.
+        let ring = starting(app, "day-ring-Get ready-")
+        scrollTo(ring, in: app)
+        XCTAssertTrue(waitFor(ring, labelContaining: "Changed. Normally"), app.debugDescription)
         XCTAssertFalse(starting(app, "fix-earlier-").exists)
     }
 
@@ -402,6 +406,14 @@ final class DayUITests: AlarmsUITestCase {
         // on this row's element opened nothing in 6 runs of 6, where touches
         // at the same point opened the editor every time (simulator pass of
         // 2026-12-19).
+        // Once the list has stopped: a tap while it still slides stops it
+        // and opens nothing (simulator, 2026-12-21).
+        var last = CGRect.null
+        _ = poll(3) {
+            let now = row.frame
+            defer { last = now }
+            return now == last
+        }
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).tap()
         let title = app.textFields["edit-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
@@ -441,7 +453,7 @@ final class DayUITests: AlarmsUITestCase {
         ).firstMatch
         scrollTo(resting, in: app, swipes: 20)
         XCTAssertTrue(resting.exists, app.debugDescription)
-        XCTAssertTrue(resting.label.contains("rests today"), resting.label)
+        XCTAssertTrue(resting.label.contains("Not this time"), resting.label)
         let off = any(app, "day-off-Run-\(day(4))")
         scrollTo(off, in: app, swipes: 25)
         XCTAssertTrue(off.exists, app.debugDescription)
@@ -468,7 +480,8 @@ final class DayUITests: AlarmsUITestCase {
         scrollTo(tomorrow, in: app)
         XCTAssertTrue(tomorrow.exists, app.debugDescription)
         XCTAssertTrue(tomorrow.label.contains(clock(4, 45)), tomorrow.label)
-        XCTAssertTrue(any(app, "day-exception-Run-\(day(1))T05:30").exists)
+        XCTAssertTrue(tomorrow.label.contains("Changed. Normally"), tomorrow.label)
+        openRing("day-ring-Run-\(day(1))T05:30", in: app)
         let stretch = any(app, "day-step-Stretch-\(day(1))T05:30")
         scrollTo(stretch, in: app)
         XCTAssertTrue(stretch.label.contains(clock(4, 55)), stretch.label)
@@ -491,7 +504,11 @@ final class DayUITests: AlarmsUITestCase {
         let ring = any(app, "day-ring-Run-\(day(5))T05:30")
         scrollTo(ring, in: app, swipes: 25)
         XCTAssertTrue(ring.exists, app.debugDescription)
+        openRing("day-ring-Run-\(day(5))T05:30", in: app)
         XCTAssertFalse(any(app, "day-step-Stretch-\(day(5))T05:30").exists)
+        let seventh = any(app, "day-ring-Run-\(day(7))T05:30")
+        scrollTo(seventh, in: app, swipes: 25)
+        openRing("day-ring-Run-\(day(7))T05:30", in: app)
         let back = any(app, "day-step-Stretch-\(day(7))T05:30")
         scrollTo(back, in: app, swipes: 25)
         XCTAssertTrue(back.exists, app.debugDescription)
@@ -578,7 +595,7 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-exception", tab: "Alarms")
         let run = routine(app, "Run")
         scrollTo(run, in: app)
-        run.tap()
+        edit("Run", in: app)
         let add = app.buttons["add-exception"]
         reach(add, in: app)
         add.tap()
@@ -629,6 +646,42 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(any(app, "routine-sync-Commute").waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// A one-time alarm takes no change for a day: its editor says so, and
+    /// in build 470 the Day tab still offered "Change for This Day…", which
+    /// opened a sheet that could not save (2026-12-21). The row's menu and
+    /// its swipe offer none.
+    func testAOneTimeAlarmOffersNoChangeForThisDay() {
+        let app = launch(tab: "Alarms")
+        XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))
+        app.buttons["add-routine"].tap()
+        let save = app.buttons["save-routine"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        reach(app.textFields["routine-label"], in: app)
+        app.textFields["routine-label"].tap()
+        app.textFields["routine-label"].typeText("Once")
+        save.tap()
+        XCTAssertTrue(routine(app, "Once").waitForExistence(timeout: 10), app.debugDescription)
+        // A new alarm rings at 06:00, today or tomorrow.
+        let calendar = Calendar.current
+        let now = Date()
+        let six = calendar.date(bySettingHour: 6, minute: 0, second: 0, of: now)!
+        let date = iso(six > now ? six : calendar.date(byAdding: .day, value: 1, to: six)!)
+        open("Agenda", in: app)
+        let ring = any(app, "day-ring-Once-\(date)T06:00")
+        XCTAssertTrue(revealRow(ring, in: app), app.debugDescription)
+        let more = app.buttons["day-ring-Once-\(date)T06:00-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
+        more.tap()
+        XCTAssertTrue(app.buttons["menu-edit"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["menu-change"].exists, app.debugDescription)
+        app.buttons["menu-edit"].tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 5), app.debugDescription)
+        app.navigationBars.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(revealRow(ring, in: app), app.debugDescription)
+        ring.swipeRight()
+        XCTAssertFalse(app.buttons["Change"].waitForExistence(timeout: 2), app.debugDescription)
+    }
+
     /// On 2026-12-17 an Off change for one day, limited to weekdays that
     /// left that day out, saved. It changed no day, and the editor listed
     /// the day as "Off". Save now waits for a day the change covers.
@@ -636,7 +689,7 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-exception", tab: "Alarms")
         let run = routine(app, "Run")
         scrollTo(run, in: app)
-        run.tap()
+        edit("Run", in: app)
         let add = app.buttons["add-exception"]
         reach(add, in: app)
         add.tap()

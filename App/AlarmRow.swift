@@ -154,6 +154,8 @@ struct AlarmRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(timeText)
                 .font(.body.monospacedDigit().weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(minWidth: 76, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(routine.label)
@@ -295,13 +297,21 @@ struct AlarmRow: View {
     /// One slim line of buttons, for the ring under way or next. Each has a
     /// 44 pt hit region around a smaller shape.
     private func strip(_ ring: RoutineCycle) -> some View {
-        HStack(spacing: 8) {
-            stripButton("Done", .green, id: "done") { Task { await model.mark(routine, cycle: ring, .done) } }
-            stripButton("Skip", .orange, id: "skip") { Task { await model.mark(routine, cycle: ring, .skipped) } }
-            stripButton("Delay", .blue, id: "delay") { actions.delay(ring) }
-            Spacer(minLength: 0)
+        // Under the name when it fits, else from the row's edge, and one
+        // per line at the largest text. At Accessibility L the indented
+        // line ran 0.7 pt past the screen (simulator, 2026-12-21).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { stripButtons(ring) }.padding(.leading, 86)
+            HStack(spacing: 8) { stripButtons(ring) }
+            VStack(alignment: .leading, spacing: 4) { stripButtons(ring) }
         }
-        .padding(.leading, 86)
+    }
+
+    @ViewBuilder
+    private func stripButtons(_ ring: RoutineCycle) -> some View {
+        stripButton("Done", .green, id: "done") { Task { await model.mark(routine, cycle: ring, .done) } }
+        stripButton("Skip", .orange, id: "skip") { Task { await model.mark(routine, cycle: ring, .skipped) } }
+        stripButton("Delay", .blue, id: "delay") { actions.delay(ring) }
     }
 
     private func stripButton(_ title: String, _ tint: Color, id: String, action: @escaping () -> Void) -> some View {
@@ -343,7 +353,7 @@ struct AlarmRow: View {
             .buttonStyle(.borderless)
             .accessibilityIdentifier(ids("undo"))
         }
-        .padding(.leading, 86)
+        .padding(.leading, 20)
     }
 
     // MARK: State

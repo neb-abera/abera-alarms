@@ -483,8 +483,10 @@ struct ConflictBox: View {
                 Button {
                     Task { await model.saveException(routine, earlier) }
                 } label: {
+                    // Wraps at a large text size: under a step's indent it
+                    // ran past the screen's edge at Accessibility L (2026-12-21).
                     Text("Ring at \(RoutineText.time(hour: earlier.hour ?? 0, minute: earlier.minute ?? 0)) This Day")
-                        .fontWeight(.semibold).lineLimit(1).fixedSize()
+                        .fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("fix-earlier-\(id)")
@@ -494,6 +496,9 @@ struct ConflictBox: View {
         }
         .font(.subheadline)
         .foregroundStyle(.orange)
+        // Inside the row's width at every text size: at Accessibility L the
+        // fix sat 0.7 pt past the screen's left edge (2026-12-21).
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func delayButton(_ minutes: Int, _ event: PlannedAlert) -> some View {
