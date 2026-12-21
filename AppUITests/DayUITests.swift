@@ -69,8 +69,17 @@ final class DayUITests: AlarmsUITestCase {
             list.swipeUp()
         }
         for _ in 0..<8 {
-            if element.exists && element.isHittable { return }
+            if element.exists && element.isHittable { break }
             list.swipeDown()
+        }
+        // A row under the tab bar's hard edge reads as hittable, but a tap
+        // there misses it. Shower sat at y 767 under a bar at 791, and its
+        // page never opened (CI, 2026-12-21 00:32 UTC). Short drags lift it
+        // clear without jumping past it.
+        let bar = app.tabBars.firstMatch
+        let middle = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        for _ in 0..<4 where element.exists && bar.exists && element.frame.maxY > bar.frame.minY - 8 {
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -180)))
         }
     }
 
