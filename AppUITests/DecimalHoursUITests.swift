@@ -96,7 +96,10 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         let dinner = row(app, "dinner")
         scrollTo(dinner, in: app)
         dinner.tap()
-        XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
+        // At large text the reminders sit below the fold, unbuilt until scrolled to.
+        XCTAssertTrue(app.buttons["save-event"].waitForExistence(timeout: 5), app.debugDescription)
+        reach(lead, in: app)
+        XCTAssertTrue(lead.exists, app.debugDescription)
         XCTAssertEqual(lead.value as? String, "1.5")
         XCTAssertTrue(
             app.buttons["event-lead-0-unit"].firstMatch.label.contains("hours"),
