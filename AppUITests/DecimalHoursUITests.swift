@@ -27,10 +27,19 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         button.tap()
     }
 
+    /// Scrolls down the list, then back up it, until `element` can be
+    /// tapped. The list builds only the rows near the screen, and a row the
+    /// list sorted below the fold does not exist until it is scrolled to.
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<8 {
-            guard !(element.exists && element.isHittable) else { break }
-            app.collectionViews.firstMatch.swipeUp()
+            if element.exists && element.isHittable { return }
+            list.swipeUp()
+        }
+        for _ in 0..<10 {
+            if element.exists && element.isHittable { return }
+            list.swipeDown()
         }
     }
 
@@ -175,14 +184,20 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         delay(launch("-demo-ring-soon", "-AppleLocale", "de_DE", tab: nil), typing: "1,5", mark: ",")
     }
 
+    /// Pills, Floss, and Water ring near launch, so a delay of 1.5 hours
+    /// moves Gym below them, off the screen at large text. Wake at 05:30 did
+    /// the same on CI at 04:51 (2026-12-21), and the row was never found.
     func testADelayTakesDecimalHoursAtLargeText() {
-        delay(launch("-demo-ring-soon", Self.largeText[0], Self.largeText[1], tab: nil), typing: "1.5", mark: ".")
+        let app = launch(
+            "-demo-ring-soon", "-demo-step-soon", "-demo-step-rang", "-demo-interval-soon",
+            Self.largeText[0], Self.largeText[1], tab: nil)
+        delay(app, typing: "1.5", mark: ".")
     }
 
     private func delay(_ app: XCUIApplication, typing text: String, mark: String) {
         let delay = app.buttons["ring-delay-Gym"]
-        XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(delay, in: app)
+        XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         tapRow(delay, in: app)
         let amount = app.textFields["delay-span-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
@@ -192,7 +207,10 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         choose("hours", from: "delay-span-unit", in: app)
         XCTAssertTrue(app.buttons["delay-save"].isEnabled)
         app.buttons["delay-save"].tap()
+        // The delay sorts Gym after every alarm that rings sooner.
         let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        scrollTo(time, in: app)
+        XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 1 h 30 min"), time.label)
     }
 
