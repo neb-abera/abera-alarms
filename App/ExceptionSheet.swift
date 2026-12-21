@@ -263,7 +263,13 @@ struct ExceptionSheet: View {
         if step == nil, !schedule.isElapsedInterval, let next = exception.end?.adding(days: 1),
             let following = schedule.exception(on: next, in: others.filter { $0.id != exception.id })
         {
-            let then = following.off ? "is off" : "rings at \(following.timeText)"
+            // The phone's own time, as the first half of the sentence writes
+            // it. "Rings at 4:30 AM … then rings at 04:45" failed in CI on a
+            // 12-hour simulator (2026-12-21).
+            let then =
+                following.off
+                ? "is off"
+                : "rings at \(RoutineText.time(hour: following.hour ?? schedule.hour, minute: following.minute ?? 0))"
             return "\(what) \(lasts), then \(then) from \(RoutineException.dayText(next))."
         }
         let normal =

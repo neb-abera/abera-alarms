@@ -46,15 +46,35 @@ final class DayUITests: AlarmsUITestCase {
     /// below the fold does not exist yet.
     /// `fast` swipes cover the eight days in few steps. A slow swipe does
     /// not jump past a short row between two the test already found.
+    /// A row counts as reached only once it clears the tab bar. A row half
+    /// under the bar is hittable at its center, and a tap near its top
+    /// landed on the Agenda tab, which scrolled the list back to the top
+    /// (CI at 07:59 UTC, 2026-12-21). Where a row stops depends on the hour,
+    /// since the day's rings at fixed times sit above or below it.
     func scrollTo(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 12, fast: Bool = true) {
         let list = app.collectionViews.firstMatch
         let velocity: XCUIGestureVelocity = fast ? .fast : .default
+        let tab = app.tabBars.buttons.firstMatch
+        let bottom = tab.exists ? tab.frame.minY : app.windows.firstMatch.frame.maxY - 80
+        // A row taller than half the screen, at the largest text, never
+        // clears the bar whole: its top 120 points above the bar will do.
+        func clear() -> Bool {
+            let frame = element.frame
+            return frame.maxY <= bottom || (frame.height > bottom / 2 && frame.minY < bottom - 120)
+        }
+        func reached() -> Bool {
+            guard element.exists, element.isHittable else { return false }
+            if clear() { return true }
+            // Built and on screen, but under the bar: a quarter screen up.
+            nudge(app, up: true)
+            return element.exists && element.isHittable && clear()
+        }
         for _ in 0..<swipes {
-            if element.exists && element.isHittable { return }
+            if reached() { return }
             list.swipeUp(velocity: velocity)
         }
         for _ in 0..<(swipes * 2) {
-            if element.exists && element.isHittable { return }
+            if reached() { return }
             list.swipeDown(velocity: velocity)
         }
     }
@@ -75,7 +95,9 @@ final class DayUITests: AlarmsUITestCase {
     /// Opens the change sheet for an alarm with a swipe right on its row, then Change.
     func openChange(_ label: String, in app: XCUIApplication) {
         let row = routine(app, label)
-        reach(row, in: app)
+        // The Alarms list is in the order the alarms next ring, so a row's
+        // place depends on the hour. After 07:00 Commute sorts last.
+        scrollTo(row, in: app)
         row.swipeRight()
         let change = app.buttons["Change"]
         if change.waitForExistence(timeout: 5) {
@@ -490,9 +512,12 @@ final class DayUITests: AlarmsUITestCase {
     func testAStepChangeFromTheStepsMenuNamesTheStep() {
         let app = launch("-demo-exception", tab: "Alarms")
         let row = routine(app, "Run")
-        reach(row, in: app)
+        scrollTo(row, in: app)
+        // Steps start open on the day the alarm rings and closed after, so
+        // open them only when closed. A tap at any hour closed them once
+        // Run had rung that day (CI at 07:55 UTC, 2026-12-21).
         let toggle = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'steps-toggle-Run'")).firstMatch
-        if toggle.exists { toggle.tap() }
+        if toggle.exists && toggle.value as? String == "Closed" { toggle.tap() }
         let more = starting(app, "more-step-Stretch-")
         reach(more, in: app)
         XCTAssertTrue(more.exists, app.debugDescription)
@@ -529,7 +554,9 @@ final class DayUITests: AlarmsUITestCase {
 
     func testTheAlarmEditorListsChangesAndAddsOne() {
         let app = launch("-demo-exception", tab: "Alarms")
-        routine(app, "Run").tap()
+        let run = routine(app, "Run")
+        scrollTo(run, in: app)
+        run.tap()
         let add = app.buttons["add-exception"]
         reach(add, in: app)
         add.tap()
@@ -556,7 +583,10 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(added.exists, app.debugDescription)
         XCTAssertTrue(added.label.contains(clock(8, 0)), added.label)
         open("Alarms", in: app)
-        routine(app, "Commute").tap()
+        // Last on the list after 07:00, when Commute next rings tomorrow.
+        let commute = routine(app, "Commute")
+        scrollTo(commute, in: app)
+        commute.tap()
         let row = any(app, "exception-0")
         reach(row, in: app)
         XCTAssertTrue(row.label.contains("Rings at \(clock(8, 0))"), row.label)
@@ -582,7 +612,9 @@ final class DayUITests: AlarmsUITestCase {
     /// the day as "Off". Save now waits for a day the change covers.
     func testAChangeThatCoversNoDayCannotBeSaved() {
         let app = launch("-demo-exception", tab: "Alarms")
-        routine(app, "Run").tap()
+        let run = routine(app, "Run")
+        scrollTo(run, in: app)
+        run.tap()
         let add = app.buttons["add-exception"]
         reach(add, in: app)
         add.tap()
@@ -659,7 +691,7 @@ final class DayUITests: AlarmsUITestCase {
             tab: "Alarms")
         // From the editor: at this size an alarm's row is taller than the screen.
         let commute = routine(app, "Commute")
-        reach(commute, in: app)
+        scrollTo(commute, in: app)
         commute.tap()
         let add = app.buttons["add-exception"]
         reach(add, in: app)
