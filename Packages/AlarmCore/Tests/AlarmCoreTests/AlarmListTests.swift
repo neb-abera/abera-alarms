@@ -58,6 +58,26 @@ import Testing
         #expect(!AlarmList.openByDefault(night, cycle: nil, now: at(10, 0), calendar: calendar))
     }
 
+    /// Tomorrow's ring with a step flagged during a meeting opens, so the
+    /// flag shows. A choice to close it holds (CI, 2026-12-22).
+    @Test func aFlaggedRingOpensWhateverItsDayUnlessClosedByHand() throws {
+        let tomorrow = try #require(RoutineCycle.around(morning, now: at(10, 0), calendar: calendar).next)
+        let none: [String: Bool] = [:]
+        #expect(!AlarmList.isOpen(morning, cycle: tomorrow, now: at(10, 0), calendar: calendar, choices: none))
+        #expect(
+            AlarmList.isOpen(morning, cycle: tomorrow, now: at(10, 0), calendar: calendar, choices: none, flagged: true)
+        )
+        let closed = [tomorrow.key: false]
+        #expect(
+            !AlarmList.isOpen(
+                morning, cycle: tomorrow, now: at(10, 0), calendar: calendar, choices: closed, flagged: true))
+        var switchedOff = morning
+        switchedOff.enabled = false
+        #expect(
+            !AlarmList.isOpen(
+                switchedOff, cycle: tomorrow, now: at(10, 0), calendar: calendar, choices: none, flagged: true))
+    }
+
     /// A ring planned for today and delayed past midnight is still today's
     /// ring, so its steps stay open. On CI at 23:42 on 2026-12-20 Gym's
     /// 23:42 ring was delayed 30 minutes to 00:12 and its steps closed.
