@@ -116,25 +116,34 @@ final class TabLayoutUITests: AlarmsUITestCase {
     /// Neb chose the large titles on 2026-12-21. testEveryLargeTitleShows
     /// guards the top.
     func testNoDayRowShowsThroughTheBars() {
-        // Tomorrow with twelve meetings overflows the screen at any hour.
+        // Twelve meetings tomorrow overflow the screen at any hour.
         // Today, late in the day, fit: the drag did not scroll, and the band
         // below measured the large title. XXXL text did not take on the
         // Xcode 27 runner (CI, 2026-12-20).
         let app = launch("-demo-day", "-demo-long-day", tab: "Agenda")
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: tomorrow)
-        let chip = app.buttons[String(format: "day-chip-%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)]
-        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
-        chip.tap()
+        // The Agenda lists every day in one list, so tomorrow's twelve
+        // meetings sit below today's rows (option C, 2026-12-21).
         let window = app.windows.firstMatch.frame
-        let large = app.navigationBars.firstMatch.frame.height
+        // The Agenda opens scrolled to the next thing to go off, its large
+        // title already folded, so a row moving up shows that it scrolled
+        // (simulator, 2026-12-22).
+        // A row in the middle of the screen, which the drag keeps built.
+        // The first row by identifier was off the screen and gone after
+        // the drag (simulator, 2026-12-22).
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'day-'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        let middle = rows.allElementsBoundByIndex.first {
+            $0.exists && $0.frame.minY > window.height * 0.3 && $0.frame.maxY < window.height * 0.7
+        }
+        let probe = app.descendants(matching: .any)[middle?.identifier ?? ""].firstMatch
+        XCTAssertTrue(probe.exists, "no row sits in the middle of the screen:\n\(app.debugDescription)")
+        let before = probe.frame.minY
         let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         let bar = tabBar(app)
-        let nav = app.navigationBars.firstMatch.frame
-        XCTAssertLessThan(nav.height, large, "the Agenda did not scroll, so its large title still fills the bar")
+        XCTAssertLessThan(probe.frame.minY, before - 50, "the Agenda did not scroll")
         let shot = XCUIScreen.main.screenshot()
         // Below the floating tab bar, clear of the screen's round corners.
         let below = CGRect(x: 30, y: bar.maxY + 4, width: window.width - 60, height: window.maxY - bar.maxY - 12)
@@ -200,28 +209,17 @@ final class TabLayoutUITests: AlarmsUITestCase {
         let app = launch(
             "-demo-long-day", "-UIPreferredContentSizeCategoryName",
             "UICTContentSizeCategoryAccessibilityXXXL", tab: "Agenda")
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: tomorrow)
-        let chip = app.buttons[String(format: "day-chip-%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)]
-        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
-        chip.tap()
+        // Tomorrow's meetings sit below today's rows on the Agenda.
         let last = app.descendants(matching: .any)["day-event-long-11"].firstMatch
         let list = app.collectionViews.firstMatch
-        // On screen by its frame. isHittable throws on a row the list is
-        // still laying out ("Activation point invalid"), as it did on the
-        // MacBook at 17:21 on 2026-12-21.
-        let screen = app.windows.firstMatch.frame
-        for _ in 0..<30 where !(last.exists && screen.contains(last.frame)) {
-            list.swipeUp()
+        // Slow swipes, so none carries the row past the screen unbuilt. The
+        // Agenda goes on past tomorrow: fast swipes to the end of the list
+        // jumped over Meeting 12 (simulator, 2026-12-22). tapRow lifts it
+        // clear of the tab bar and fails if it cannot.
+        for _ in 0..<60 where !last.exists {
+            list.swipeUp(velocity: .slow)
         }
-        // To the end of the list, as far as a thumb can take it.
-        list.swipeUp()
-        list.swipeUp()
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertTrue(last.exists, app.debugDescription)
-        let bar = tabBar(app)
-        XCTAssertLessThanOrEqual(
-            last.frame.maxY, bar.minY, "the last row ends at \(last.frame.maxY), under a bar at \(bar.minY)")
         // A touch on the row's title, as DayUITests gives an event row.
         tapRow(last, in: app, at: CGVector(dx: 0.3, dy: 0.25))
         let title = app.textFields["edit-title"]

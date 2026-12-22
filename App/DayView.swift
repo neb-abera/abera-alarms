@@ -401,8 +401,16 @@ struct AgendaEventRow: View {
     /// until stopped.
     let open: (EditRequest) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        // At the accessibility sizes the line takes the row's width and
+        // its two buttons go under it, as on an alarm's row.
+        let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        layout {
             AgendaLine(
                 at: allDay ? nil : event.startsAt, timeText: "All day", symbol: "calendar", tint: .purple,
                 title: event.title, detail: detail, struck: event.skipped, dimmed: event.skipped
@@ -417,17 +425,19 @@ struct AgendaEventRow: View {
             .contentShape(Rectangle())
             .onTapGesture { openEditor() }
             if !event.isPending {
-                // An all-day event has no trip and no reminders to set by it.
-                if !allDay { ModeButton(model: model, event: event) }
-                // Ring until stopped opens the editor with the cursor in the
-                // first reminder: one tap, then the number.
-                TypeMenu(model: model, alert: event, idPrefix: "day-event-type") {
-                    // A sheet asked for while the menu is still closing is
-                    // dropped, so it opens once the menu has gone.
-                    let request = EditRequest(alert: event, asksLead: true)
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(400))
-                        open(request)
+                HStack(alignment: .firstTextBaseline) {
+                    // An all-day event has no trip and no reminders to set by it.
+                    if !allDay { ModeButton(model: model, event: event) }
+                    // Ring until stopped opens the editor with the cursor in the
+                    // first reminder: one tap, then the number.
+                    TypeMenu(model: model, alert: event, idPrefix: "day-event-type") {
+                        // A sheet asked for while the menu is still closing is
+                        // dropped, so it opens once the menu has gone.
+                        let request = EditRequest(alert: event, asksLead: true)
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(400))
+                            open(request)
+                        }
                     }
                 }
             }
@@ -690,25 +700,56 @@ struct AgendaLine<Trailing: View>: View {
     var struck = false
     var dimmed = false
     @ViewBuilder var trailing: () -> Trailing
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(at.map(DayText.time) ?? timeText)
-                .font(.body.monospacedDigit().weight(.semibold))
-                .frame(minWidth: 76, alignment: .leading)
-            Image(systemName: symbol)
-                .foregroundStyle(tint)
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).strikethrough(struck)
-                if let detail, !detail.isEmpty {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+        Group {
+            if typeSize.isAccessibilitySize {
+                // The time and the symbol on one line, the name under them
+                // at the row's whole width. In columns at the largest size
+                // the time read "01:3" over "9", the symbol sat on it, and
+                // "Standup" broke into "Standu" and "p" (simulator, 2026-12-22).
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        time
+                        symbolImage
+                        Spacer(minLength: 4)
+                        trailing()
+                    }
+                    names
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    time.frame(minWidth: 76, alignment: .leading)
+                    symbolImage.frame(width: 22)
+                    names
+                    Spacer(minLength: 4)
+                    trailing()
                 }
             }
-            Spacer(minLength: 4)
-            trailing()
         }
         .opacity(dimmed ? 0.55 : 1)
+    }
+
+    private var time: some View {
+        Text(at.map(DayText.time) ?? timeText)
+            .font(.body.monospacedDigit().weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    private var symbolImage: some View {
+        Image(systemName: symbol).foregroundStyle(tint)
+    }
+
+    private var names: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).strikethrough(struck)
+            if let detail, !detail.isEmpty {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
