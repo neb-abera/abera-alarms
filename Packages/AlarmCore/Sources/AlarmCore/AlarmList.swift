@@ -61,12 +61,17 @@ public enum AlarmList {
 
     /// Open or closed: his own choice for this ring when he made one, else
     /// the default. A choice holds for the ring it was made on. The next
-    /// ring starts from the default again.
+    /// ring starts from the default again. A ring whose steps are `flagged`,
+    /// one ringing during a meeting, opens by default whatever its day, so
+    /// the flag and its fixes show: tomorrow's clash sat under closed steps
+    /// on the Agenda in the evening (CI, 2026-12-22).
     public static func isOpen(
-        _ routine: Routine, cycle: RoutineCycle?, now: Date, calendar: Calendar, choices: [String: Bool]
+        _ routine: Routine, cycle: RoutineCycle?, now: Date, calendar: Calendar, choices: [String: Bool],
+        flagged: Bool = false
     ) -> Bool {
         if let cycle, let chosen = choices[cycle.key] { return chosen }
-        return openByDefault(routine, cycle: cycle, now: now, calendar: calendar)
+        return (flagged && routine.enabled && cycle != nil)
+            || openByDefault(routine, cycle: cycle, now: now, calendar: calendar)
     }
 
     /// The choices still about a ring the list can show. Older ones go.
