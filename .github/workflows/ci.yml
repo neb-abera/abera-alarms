@@ -59,7 +59,7 @@ jobs:
       - name: every gate proves it can fail, then runs
         run: make gates
 
-  # The UI tests run in four shards on each Xcode, one job each.
+  # The UI tests run in five shards on each Xcode, one job each.
   # scripts/ui-shards.sh names the shards, and `make gates` fails when a
   # test is in no shard or in two, or when a shard has no job here. One job
   # ran them all until 2026-11-30: 51 to 74 minutes, and a test lost to a
@@ -99,6 +99,10 @@ jobs:
             shard: system
             # The shortest shard on this Xcode also runs the AlarmCore tests.
             core: true
+          - label: "Xcode 27, alarms"
+            xcode: "27"
+            runner: xcode-27
+            shard: alarms
           # The Xcode on Neb's Intel MacBook, which Xcode 27 does not support.
           - label: "Xcode 26.5, screens"
             xcode: "26.5"
@@ -120,6 +124,11 @@ jobs:
             xcode: "26.5"
             runner: macos-26
             shard: system
+            legacy: true
+          - label: "Xcode 26.5, alarms"
+            xcode: "26.5"
+            runner: macos-26
+            shard: alarms
             legacy: true
     steps:
       - name: Xcode 26.5 runs on main, not on a pull request
@@ -184,8 +193,9 @@ jobs:
   # Xcode on Neb's Intel MacBook. The full 26.5 UI run is on main only (see
   # the app job), so #127 merged a test that 26.5 could not type-check, and
   # every 26.5 build of main failed until #129. This job builds for testing
-  # and runs nothing, so a pull request adds one macOS job: four Xcode 27
-  # shards and this make five, the macOS jobs this plan runs at a time.
+  # and runs nothing, so a pull request adds one macOS job to the five
+  # Xcode 27 shards. The plan runs five macOS jobs at a time, so one waits
+  # for the first to finish.
   compile-legacy:
     name: app (compile, Xcode 26.5)
     if: github.event_name == 'pull_request'
