@@ -76,7 +76,7 @@ final class DecimalHoursUITests: AlarmsUITestCase {
     }
 
     /// One tap on Ring until stopped, then the number: the editor is up with
-    /// the cursor in Before the start and the old lead selected, so the keys
+    /// the cursor in the first reminder and the old lead selected, so the keys
     /// typed next replace it.
     private func ringUntilStoppedAsksForTheLead(_ app: XCUIApplication) {
         XCTAssertTrue(row(app, "standup").waitForExistence(timeout: 10))
@@ -87,14 +87,14 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         type.tap()
         app.buttons["Ring until stopped"].tap()
 
-        let lead = app.textFields["event-lead-amount"]
+        let lead = app.textFields["event-lead-0-amount"]
         XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(poll(5) { self.focused(lead) }, "the cursor is not in Before the start")
+        XCTAssertTrue(poll(5) { self.focused(lead) }, "the cursor is not in the first reminder")
         XCTAssertTrue(app.keyboards.keys["."].exists, "the keyboard has no decimal point")
         XCTAssertEqual(app.switches["event-alert"].value as? String, "1")
         app.typeText("1.5")
         XCTAssertEqual(lead.value as? String, "1.5")
-        choose("hours", from: "event-lead-unit", in: app)
+        choose("hours", from: "event-lead-0-unit", in: app)
         let save = app.buttons["save-event"]
         reach(save, in: app, above: true)
         save.tap()
@@ -105,11 +105,14 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         let dinner = row(app, "dinner")
         scrollTo(dinner, in: app)
         tapRow(dinner, in: app)
-        XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
+        // At large text the reminders sit below the fold, unbuilt until scrolled to.
+        XCTAssertTrue(app.buttons["save-event"].waitForExistence(timeout: 5), app.debugDescription)
+        reach(lead, in: app)
+        XCTAssertTrue(lead.exists, app.debugDescription)
         XCTAssertEqual(lead.value as? String, "1.5")
         XCTAssertTrue(
-            app.buttons["event-lead-unit"].firstMatch.label.contains("hours"),
-            app.buttons["event-lead-unit"].firstMatch.label)
+            app.buttons["event-lead-0-unit"].firstMatch.label.contains("hours"),
+            app.buttons["event-lead-0-unit"].firstMatch.label)
         XCTAssertFalse(focused(lead), "a tap on the event put the cursor in the lead")
     }
 
@@ -208,7 +211,7 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         XCTAssertTrue(app.buttons["delay-save"].isEnabled)
         app.buttons["delay-save"].tap()
         // The delay sorts Gym after every alarm that rings sooner.
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         scrollTo(time, in: app)
         XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 1 h 30 min"), time.label)

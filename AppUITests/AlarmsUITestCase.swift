@@ -131,9 +131,27 @@ class AlarmsUITestCase: XCTestCase {
         app.descendants(matching: .any)["routine-\(label)"].firstMatch
     }
 
-    /// Opens an alarm's editor from the Alarms list.
-    func openRoutine(_ app: XCUIApplication, _ label: String) {
-        tapRow(routine(app, label), in: app)
+    /// The line under an alarm that says when it rings next, or that it rang.
+    func ringClock(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.descendants(matching: .any)["routine-clock-\(label)"].firstMatch
+    }
+
+    /// Opens an alarm's editor from its row's ⋯ menu. A tap on the line of
+    /// an alarm with steps opens and closes its steps (option C, 2026-12-21).
+    func edit(_ label: String, in app: XCUIApplication) {
+        let more = app.buttons["routine-\(label)-more"]
+        reach(more, in: app)
+        tapRow(more, in: app)
+        let edit = app.buttons["menu-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), app.debugDescription)
+        edit.tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    /// Opens a ring's steps on the Agenda, by the chevron on its row, when they are closed.
+    func openRing(_ ringID: String, in app: XCUIApplication) {
+        let chevron = app.buttons["\(ringID)-steps"]
+        if chevron.exists, chevron.value as? String == "Closed" { chevron.tap() }
     }
 
     /// Taps a list row, or a control on one, once it sits clear of the tab
@@ -194,13 +212,39 @@ class AlarmsUITestCase: XCTestCase {
     /// first, then back up it. `above` looks up the form first, for a
     /// control known to be over the rows on screen.
     func reach(_ element: XCUIElement, in app: XCUIApplication, above: Bool = false) {
-        for _ in 0..<(above ? 10 : 6) {
-            if element.exists && element.isHittable { return }
-            nudge(app, up: !above)
+        // Ten down: the alarm editor gained Change on each step and the Changes
+        // section on 2026-12-17, and six quarter screens no longer reach its end.
+        // Clear of the bottom edge, where a tap on the last row of the
+        // editor landed on nothing (simulator, 2026-12-17).
+        let bottom = app.windows.firstMatch.frame.maxY - 80
+        // Clear of the sheet's own bar too. A control scrolled under it still
+        // reads as hittable, and its tap goes to the bar: Move Down after Move
+        // Up sat at y 73 and did nothing (CI, Xcode 27, 2026-12-21). The bar
+        // of the screen behind a sheet is not hittable and does not count.
+        let bars = app.navigationBars.allElementsBoundByIndex.filter(\.isHittable)
+        let top = bars.map(\.frame.maxY).max() ?? 0
+        // A control in the bar itself, as Save is, is reached where it is.
+        // Counted as under the bar, the drags pulled the event editor down
+        // (simulator, 2026-12-21).
+        let id = element.exists ? element.identifier : ""
+        let inBar = !id.isEmpty && bars.contains { $0.descendants(matching: .any)[id].exists }
+        func under() -> Bool { !inBar && element.exists && element.frame.minY < top }
+        func reached() -> Bool {
+            element.exists && element.isHittable && (inBar || element.frame.minY >= top) && element.frame.maxY < bottom
+        }
+        for _ in 0..<10 {
+            if reached() { return }
+            let before = element.exists ? element.frame : .null
+            nudge(app, up: !above && !under())
+            // The form's last row stays where it is at the end of the form,
+            // and may sit inside that margin: Delete Event under the event's
+            // Reminders (simulator, 2026-12-19). Dragging on would turn and
+            // pull the sheet down.
+            if element.exists && element.isHittable && !under() && element.frame == before { return }
         }
         for _ in 0..<(above ? 6 : 10) {
-            if element.exists && element.isHittable { return }
-            nudge(app, up: above)
+            if reached() { return }
+            nudge(app, up: above && !under())
         }
     }
 

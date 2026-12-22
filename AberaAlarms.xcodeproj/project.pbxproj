@@ -32,6 +32,7 @@
 		85A87E44C4A4EE885EF64D5B /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB5AB52E6B03EE0B3B1CCA2B /* AppModel.swift */; };
 		863EED47AD906A64D07F5160 /* WidgetFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18942D83DFFA3BC6C8B7F613 /* WidgetFeed.swift */; };
 		89EA624F8A5C80A53050F8EC /* DateCalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC3807C95C862E7DE6B55EE /* DateCalculatorView.swift */; };
+		8C469085F0616CF8A40FF78D /* AlarmRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFB3155F5F5293EEC80C8016 /* AlarmRow.swift */; };
 		8C55307E3D807DD8D1DE8F60 /* Travel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07F853DE7398DE23AC8D350B /* Travel.swift */; };
 		909E842F3570E144227CAC43 /* StepsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2DF61F07935743E8020FBCF /* StepsUITests.swift */; };
 		960520946296F5CDD6566973 /* AlarmCore in Frameworks */ = {isa = PBXBuildFile; productRef = 52B8C26D5E43ADF190CCBDD2 /* AlarmCore */; };
@@ -139,6 +140,7 @@
 		CF1B80F6CA8CFDF72AEFA15E /* AberaAlarms.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AberaAlarms.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5684150D92B9CB17980975A /* siren.caf */ = {isa = PBXFileReference; path = siren.caf; sourceTree = "<group>"; };
 		DF0D35255B0EDDDAC1122221 /* chime.caf */ = {isa = PBXFileReference; path = chime.caf; sourceTree = "<group>"; };
+		DFB3155F5F5293EEC80C8016 /* AlarmRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmRow.swift; sourceTree = "<group>"; };
 		E5B84E39B0483EA163D27A45 /* LargeTextUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LargeTextUITests.swift; sourceTree = "<group>"; };
 		E6D1EAB7B27CD3EB5A7CF344 /* WidgetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetStore.swift; sourceTree = "<group>"; };
 		EB5AB52E6B03EE0B3B1CCA2B /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -214,6 +216,7 @@
 				B3D757DF0CE2B28CA2EF99FC /* AberaAlarms.entitlements */,
 				AF32BE35666133BE9BB5CF35 /* AberaAlarmsApp.swift */,
 				1AB8C6AD30D64F7BB5F2BD47 /* AlarmKitScheduler.swift */,
+				DFB3155F5F5293EEC80C8016 /* AlarmRow.swift */,
 				EB5AB52E6B03EE0B3B1CCA2B /* AppModel.swift */,
 				CD10358D4297D739F6D33457 /* Assets.xcassets */,
 				2CD63EB2EC69A6237B225939 /* CountdownsView.swift */,
@@ -427,6 +430,7 @@
 				BAD1171ACB15FA680E814E50 /* AberaAlarmsApp.swift in Sources */,
 				AE552238CA0A61409E1CD5D0 /* AlarmInfo.swift in Sources */,
 				5EE8C24CEB42BE45177F402B /* AlarmKitScheduler.swift in Sources */,
+				8C469085F0616CF8A40FF78D /* AlarmRow.swift in Sources */,
 				85A87E44C4A4EE885EF64D5B /* AppModel.swift in Sources */,
 				9EC8846156730D3AC266B10B /* CountdownsView.swift in Sources */,
 				89EA624F8A5C80A53050F8EC /* DateCalculatorView.swift in Sources */,

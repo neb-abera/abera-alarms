@@ -93,9 +93,7 @@ final class EditorWidthUITests: AlarmsUITestCase {
             let app = launch(size: size, ["-demo-skincare"])
             let skincare = routine(app, "Skincare")
             XCTAssertTrue(skincare.waitForExistence(timeout: 15), app.debugDescription)
-            reach(skincare, in: app)
-            openRoutine(app, "Skincare")
-            XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 10), app.debugDescription)
+            edit("Skincare", in: app)
             checkEveryRow(of: "Edit Alarm", at: size, in: app)
             app.terminate()
         }

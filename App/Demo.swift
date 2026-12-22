@@ -231,6 +231,18 @@
                 PlannedAlert(
                     key: "holiday", title: "Holiday", startsAt: midnight, alertAt: midnight, type: AlertType.none,
                     endsAt: midnight.addingTimeInterval(86_400), allDay: true),
+                // Two reminders, 1 h and 15 min before, as Neb asked on 2026-12-17.
+                PlannedAlert(
+                    key: "dentist", title: "Dentist", location: "2 Oak Ave", startsAt: at(240), alertAt: at(180),
+                    type: AlertType.notification, endsAt: at(300),
+                    notifications: [
+                        EventNotification(key: "dentist#60", leadMinutes: 60, alertAt: at(180)),
+                        EventNotification(key: "dentist#15", leadMinutes: 15, alertAt: at(225)),
+                    ], leaveBy: true),
+                // Virtual, by its Teams link: 10 and 2 minutes before, Neb's defaults of 2026-12-17.
+                PlannedAlert(
+                    key: "video", title: "Video call", location: "Microsoft Teams Meeting", startsAt: at(330),
+                    alertAt: at(320), type: AlertType.notification, endsAt: at(360), remindersSet: false),
             ]
         }
 
@@ -274,6 +286,11 @@
                         hour: 4,
                         minute: 45),
                     .off(id: UUID(uuidString: "00000000-0000-4000-8000-000000000085")!, from: day(4), to: day(4)),
+                    // Stretch is off for the next 2 rings from the day after the off day.
+                    .step(
+                        UUID(uuidString: "00000000-0000-4000-8000-000000000082")!,
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000086")!, from: day(5), to: day(6),
+                        offsetMinutes: nil, span: .init(count: 2, unit: .rings)),
                 ])
         }
 

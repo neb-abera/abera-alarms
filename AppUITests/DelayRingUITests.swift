@@ -7,7 +7,7 @@ import XCTest
 /// (scripts/ui-shards.sh), beside the other tests that ring through iOS.
 @MainActor
 final class DelayRingUITests: AlarmsUITestCase {
-    private func gymClock(_ app: XCUIApplication) -> XCUIElement { routine(app, "Gym") }
+    private func gymClock(_ app: XCUIApplication) -> XCUIElement { ringClock(app, "Gym") }
 
     private func alarmsRefusedUnasked(_ app: XCUIApplication, asked: Bool) -> Bool {
         !asked && app.descendants(matching: .any)["check-refused"].waitForExistence(timeout: 10)
@@ -84,7 +84,7 @@ final class DelayRingUITests: AlarmsUITestCase {
         minutes.tap()
         XCTAssertTrue(poll(20) { !stop.exists }, "the delay did not stop the ring:\n\(springboard.debugDescription)")
 
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         XCTAssertTrue(waitFor(time, labelContaining: "Rang at "), time.label)
         XCTAssertTrue(time.label.contains("Delayed 2 min to "), time.label)
         let times = clockMinutes(time.label.components(separatedBy: "Rang at ").last ?? "")
@@ -150,7 +150,7 @@ final class DelayRingUITests: AlarmsUITestCase {
         let delay = app.buttons["ring-delay-Gym"]
         XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(delay, in: app)
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         let planned = clockMinutes(gymClock(app).label).last
         tapRow(delay, in: app)
         let minutes = app.buttons["delay-2"]
