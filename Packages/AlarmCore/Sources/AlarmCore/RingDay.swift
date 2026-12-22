@@ -41,6 +41,12 @@ public enum RingDay {
         return format.string(from: date)
     }
 
+    /// "21:31", the time alone, for a ring on a day already named.
+    public static func clock(_ date: Date, calendar: Calendar) -> String {
+        let time = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0)
+    }
+
     /// "today, Sun 22 Nov at 21:31".
     public static func time(_ date: Date, now: Date, calendar: Calendar) -> String {
         let time = calendar.dateComponents([.hour, .minute], from: date)

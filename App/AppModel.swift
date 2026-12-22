@@ -550,6 +550,16 @@ final class AppModel {
         await saveRoutine(id: parent.id, draft)
     }
 
+    /// Renames a step in place on its row (Neb, 2026-12-19). A blank or
+    /// unchanged name sends nothing.
+    func renameStep(_ step: RoutineStep, in parent: Routine, to name: String) async {
+        let parent = routines.first { $0.id == parent.id } ?? parent
+        guard let steps = StepRename.renamed(parent.steps, id: step.id, to: name) else { return }
+        var draft = parent.draft
+        draft.steps = steps
+        await saveRoutine(id: parent.id, draft)
+    }
+
     /// Deletes one step. The step after it keeps its time.
     func deleteStep(_ step: RoutineStep, from parent: Routine) async {
         var draft = parent.draft
@@ -636,7 +646,14 @@ final class AppModel {
     /// Moves one ring of an alarm, and its steps, later. The alarms move at once, offline too.
     func delay(_ routine: Routine, cycle: RoutineCycle, minutes: Int) async {
         let delay = RoutineDelay(routineId: routine.id, cycle: cycle.stamp, minutes: minutes, at: Date())
-        await tapStep(.delay(delay)) { await self.dependencies.sync.setDelay(delay) }
+        // Delay is often tapped as the alarm rings, and the phone locked
+        // at once. iOS gives the app time to finish setting the moved ring
+        // in AlarmKit. In three UI test runs on 2026-12-19, Home pressed
+        // right after Delay suspended the app first and the moved ring never
+        // rang.
+        await tapStep(.delay(delay)) {
+            await BackgroundTime.run("Delay a ring") { await self.dependencies.sync.setDelay(delay) }
+        }
     }
 
     /// Puts the ring back at its planned time.

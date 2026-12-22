@@ -25,7 +25,7 @@ final class LockScreenUITests: AlarmsUITestCase {
         // 118.7 s and the other ran past the default 2 minutes (CI, 2026-12-02).
         // The waits below add up to 75 s more on a slow run, so 5 minutes.
         executionTimeAllowance = 300
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         app.launchArguments = ["-demo", "-demo-lock-screen", "-reset-lock-screen"]
         start(app, in: self)
         app.launchArguments = ["-demo", "-demo-lock-screen"]

@@ -85,9 +85,10 @@ import Testing
         let moved = state(delays: [delay(90)])
         let routine = moved.routines[0]
         #expect(Reconciler.nextRing(of: routine, in: moved, now: at(7, 10), calendar: calendar) == at(8, 30))
+        // The delay was saved at 07:10, after the 07:00 ring: the clock says it rang.
         #expect(
             RingClock.text(for: routine, in: moved, at: at(7, 10), calendar: calendar)
-                == "Rings in 01:20:00, today, Mon 23 Nov at 08:30")
+                == "Rang at 07:00, rings again in 01:20:00, today, Mon 23 Nov at 08:30")
         // Not under way: its new time is still ahead.
         #expect(AlarmList.underWay(routine, in: moved, now: at(7, 10), calendar: calendar) == nil)
         let shown = RoutineCycle.shown(routine, in: moved, now: at(7, 10), window: 10_800, calendar: calendar)

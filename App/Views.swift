@@ -38,6 +38,15 @@ struct RootView: View {
                         CountdownsView(model: model, onScreen: tab == .countdowns)
                     }
                 }
+                // A hard edge under the navigation bar and over the floating
+                // tab bar on every tab, so no line shows faded through
+                // either. On 2026-12-19 the Day tab's heading showed behind
+                // the navigation bar and its rows under the tab bar. Alarms
+                // and Calendar had the top edge alone.
+                .scrollEdgeEffectStyle(.hard, for: .all)
+                #if DEBUG
+                    .overlay(alignment: .topLeading) { if DemoSystemAlarms.on { DemoSystemAlarms() } }
+                #endif
             } else {
                 PairView(model: model)
             }
@@ -47,6 +56,34 @@ struct RootView: View {
         }
         .task { await model.start() }
     }
+}
+
+/// The page's own color, opaque, in the safe area the floating tab bar sits
+/// over, so no row shows under it. On 2026-12-20 at 20:20 Neb's iPhone
+/// showed a Day ring's "Skipped ... Undo" and an Alarms row under the tab
+/// bar, where the hard scroll edge left them faded. The top keeps the hard
+/// edge and the large titles: a fill there hid the titles, which iOS 26
+/// draws under the navigation bar (669dd43). Neb chose this over inline
+/// titles with a fill at the top too, on 2026-12-21.
+/// Every tab's root view wears it, outside any inset of its own.
+struct BarBackdrops: ViewModifier {
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { backdrop }
+    }
+
+    /// No height of its own. Its background fills the safe area beyond it,
+    /// as a background does unless told not to.
+    private var backdrop: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: 0)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// No row shows under the tab bar.
+    func barBackdrops() -> some View { modifier(BarBackdrops()) }
 }
 
 // MARK: Pairing
@@ -141,6 +178,7 @@ struct AlarmsView: View {
             // A hard edge under the bar, so a row scrolled up does not show
             // through the buttons (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
