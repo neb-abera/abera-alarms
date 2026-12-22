@@ -110,8 +110,9 @@ import Testing
         _ = await rig.sync.sync()
         let change = edit(daily(1), scope: .series, minutes: 15)
         _ = await rig.sync.perform { client throws(APIError) in try await client.updateEvent(change) }
+        // In person by its place: each day gets ready and leaves too, under the new title.
         let titles = Set(await rig.alarms.alarms.values.map(\.title))
-        #expect(titles == ["Stand-up"])
+        #expect(titles == ["Stand-up", "Get ready for Stand-up", "Leave for Stand-up"])
     }
 
     @Test(arguments: [(EditScope.occurrence, ["standup|day1"]), (EditScope.series, [String]())])

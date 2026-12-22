@@ -45,11 +45,34 @@ final class AppModel {
 
     /// One day of the Day tab: rings, steps, and events, with the changes
     /// tapped on this phone already in place, and when to leave.
+    ///
+    /// Each day's plan is kept until what it was made from changes. The
+    /// plan does not read the time, so the Agenda's tick each minute plans
+    /// nothing. Planning 8 days of a ring every minute on each tick held
+    /// the app at full CPU for about 30 s (simulator, 2026-12-21).
     func dayPlan(_ day: CivilDate, now: Date) -> DayPlan {
-        DayTimeline.plan(
-            state: sending.shown(state) ?? AlertsState(), day: day, now: now, calendar: .current,
-            travel: travel.estimates, bufferMinutes: phone.leaveBufferMinutes)
+        let inputs = PlanInputs(
+            state: sending.shown(state) ?? AlertsState(), travel: travel.estimates,
+            bufferMinutes: phone.leaveBufferMinutes, zone: Calendar.current.timeZone)
+        if let kept = plans[day], kept.inputs == inputs { return kept.plan }
+        let plan = DayTimeline.plan(
+            state: inputs.state, day: day, now: now, calendar: .current,
+            travel: inputs.travel, bufferMinutes: inputs.bufferMinutes)
+        plans[day] = (inputs, plan)
+        if plans.count > 32 { plans = plans.filter { $0.key >= CivilDate(now, in: .current) } }
+        return plan
     }
+
+    /// What a day's plan is made from.
+    private struct PlanInputs: Equatable {
+        var state: AlertsState
+        var travel: [String: TravelEstimate]
+        var bufferMinutes: Int
+        var zone: TimeZone
+    }
+
+    /// The plans made, by day, with what each was made from.
+    @ObservationIgnored private var plans: [CivilDate: (inputs: PlanInputs, plan: DayPlan)] = [:]
 
     /// All events, or only the ones that ring on this phone.
     var showAll = true
@@ -197,6 +220,25 @@ final class AppModel {
     func sync() async {
         await run { await self.dependencies.sync.sync() }
         heldOrder = nil
+        await refreshTrips()
+    }
+
+    /// Asks Maps for the trip to each event in person in the next day that
+    /// rings its time to leave, whatever tab is open, and sets the alarms
+    /// from it. Until now only the Agenda tab asked.
+    func refreshTrips() async {
+        guard let state else { return }
+        for event in Self.tripsNeeded(state, now: Date()) { await travel.refresh(event, settings: phone) }
+        await updateLeaveTimes()
+    }
+
+    /// The events whose trip sets an alarm in the next 24 hours.
+    nonisolated static func tripsNeeded(_ state: AlertsState, now: Date) -> [PlannedAlert] {
+        state.alerts.filter { event in
+            event.type != AlertType.none && !event.skipped && event.leaveBy && event.effectiveMode == .inPerson
+                && event.startsAt > now && event.startsAt < now.addingTimeInterval(86_400)
+                && !(event.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+        }
     }
 
     func pair(link: String) async {
@@ -246,6 +288,71 @@ final class AppModel {
         await edit("The unskip of \(alert.title)", { state in Self.changing(key, in: state) { $0.skipped = false } }) {
             client throws(APIError) in try await client.unskip(key: key)
         }
+    }
+
+    /// Sets the get-ready and leave alarms from the trips Maps has worked
+    /// out. Neb asked on 2026-12-17 for an event in person to say when to
+    /// get ready and when to leave the house.
+    func updateLeaveTimes() async {
+        let trips = travel.estimates.mapValues(\.seconds)
+        if let result = await dependencies.sync.setTrips(trips) {
+            report = result
+            if let state = result.state { show(state) }
+        }
+    }
+
+    /// In person or virtual for this event, from one tap on its row. Saved
+    /// on abera.tech for the whole series, as the type is.
+    func setMode(_ alert: PlannedAlert, _ mode: EventMode) async {
+        let key = alert.key
+        let change = EventEdit(
+            key: key, scope: alert.recurring ? .series : .occurrence, title: alert.title, startsAt: alert.startsAt,
+            durationMinutes: alert.durationMinutes, location: alert.location, leadMinutes: nil, mode: mode.rawValue)
+        await edit(
+            "In person or virtual for \(alert.title)", { state in Self.changing(key, in: state) { $0.mode = mode } }
+        ) {
+            client throws(APIError) in try await client.updateEvent(change)
+        }
+    }
+
+    /// Done on one reminder of an event: it does not ring. Neb asked on
+    /// 2026-12-17 for Done, Delay, and Skip on each reminder, as on an alarm.
+    func done(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("Done on \(alert.title)", { state in Self.noting(key, in: state) { $0.acknowledged = true } }) {
+            client throws(APIError) in try await client.acknowledge(key: key)
+        }
+    }
+
+    func skip(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("The skip of \(alert.title)", { state in Self.noting(key, in: state) { $0.skipped = true } }) {
+            client throws(APIError) in try await client.skip(key: key)
+        }
+    }
+
+    func unskip(_ note: EventNotification, of alert: PlannedAlert) async {
+        let key = note.key
+        await edit("The unskip of \(alert.title)", { state in Self.noting(key, in: state) { $0.skipped = false } }) {
+            client throws(APIError) in try await client.unskip(key: key)
+        }
+    }
+
+    /// The reminder rings again `minutes` after it would have.
+    func delay(_ note: EventNotification, of alert: PlannedAlert, minutes: Int) async {
+        let key = note.key
+        let to = max(Date(), note.ringsAt).addingTimeInterval(TimeInterval(minutes * 60))
+        await edit("The delay of \(alert.title)", { state in Self.noting(key, in: state) { $0.delayedTo = to } }) {
+            client throws(APIError) in try await client.delayNotification(key: key, minutes: minutes, until: to)
+        }
+    }
+
+    private static func noting(_ key: String, in state: AlertsState, _ change: (inout EventNotification) -> Void)
+        -> AlertsState
+    {
+        var state = state
+        state.alerts = state.alerts.map { $0.noting(key, change) }
+        return state
     }
 
     /// The event's own row shows the type at once. Following the calendar
@@ -550,6 +657,16 @@ final class AppModel {
         await saveRoutine(id: parent.id, draft)
     }
 
+    /// Renames a step in place on its row (Neb, 2026-12-19). A blank or
+    /// unchanged name sends nothing.
+    func renameStep(_ step: RoutineStep, in parent: Routine, to name: String) async {
+        let parent = routines.first { $0.id == parent.id } ?? parent
+        guard let steps = StepRename.renamed(parent.steps, id: step.id, to: name) else { return }
+        var draft = parent.draft
+        draft.steps = steps
+        await saveRoutine(id: parent.id, draft)
+    }
+
     /// Deletes one step. The step after it keeps its time.
     func deleteStep(_ step: RoutineStep, from parent: Routine) async {
         var draft = parent.draft
@@ -636,6 +753,9 @@ final class AppModel {
     /// Moves one ring of an alarm, and its steps, later. The alarms move at once, offline too.
     func delay(_ routine: Routine, cycle: RoutineCycle, minutes: Int) async {
         let delay = RoutineDelay(routineId: routine.id, cycle: cycle.stamp, minutes: minutes, at: Date())
+        // Delay is often tapped as the alarm rings, and the phone locked at
+        // once. `runReturning` holds background time for every change, this
+        // one included.
         await tapStep(.delay(delay)) { await self.dependencies.sync.setDelay(delay) }
     }
 
@@ -674,13 +794,7 @@ final class AppModel {
     func orderedRoutines(at now: Date) -> [Routine] {
         let ordered = AlarmList.ordered(routines, in: state ?? AlertsState(), now: now, calendar: .current)
         guard let held = heldOrder else { return ordered }
-        let place = Dictionary(held.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        // Stable: an alarm not in the held order keeps its place after them.
-        return ordered.enumerated()
-            .sorted {
-                (place[$0.element.id] ?? held.count + $0.offset) < (place[$1.element.id] ?? held.count + $1.offset)
-            }
-            .map(\.element)
+        return HeldOrder.apply(ordered, held: held)
     }
 
     /// The list's order when Done, Skip, Undo, or a switch was tapped, kept until the
@@ -702,11 +816,29 @@ final class AppModel {
     /// Opens or closes an alarm's steps for the ring they list, in one tap.
     func toggleSteps(_ routine: Routine, at now: Date) {
         guard let cycle = shownCycle(routine, at: now) else { return }
+        toggleSteps(routine, cycle: cycle, at: now)
+    }
+
+    /// Whether one ring's steps are open: his choice for that ring, else
+    /// open when the ring is today or has rung. The Agenda and the Alarms
+    /// tab read the same choice, so a ring opened on one is open on both.
+    func stepsOpen(_ routine: Routine, cycle: RoutineCycle, at now: Date) -> Bool {
+        AlarmList.isOpen(routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices)
+    }
+
+    /// Opens or closes one ring's steps. A choice holds until its day has passed.
+    func toggleSteps(_ routine: Routine, cycle: RoutineCycle, at now: Date) {
         var choices = stepsOpenChoices
-        choices[cycle.key] = !stepsOpen(routine, at: now)
-        let shown = Set(routines.compactMap { shownCycle($0, at: now)?.key })
-        stepsOpenChoices = AlarmList.pruned(choices, keeping: shown)
+        choices[cycle.key] = !stepsOpen(routine, cycle: cycle, at: now)
+        let yesterday = CivilDate(now, in: .current).adding(days: -1) ?? CivilDate(now, in: .current)
+        stepsOpenChoices = AlarmList.pruned(choices, from: yesterday)
         UserDefaults.standard.set(stepsOpenChoices, forKey: Self.stepsOpenKey)
+    }
+
+    /// The rings that show Done, Skip, and Delay as buttons: the ring under
+    /// way and the next ring. Every other ring offers them in its menu.
+    func currentRings(at now: Date) -> Set<String> {
+        AlarmList.current(routines, in: state ?? AlertsState(), now: now, calendar: .current)
     }
 
     /// The last two weeks from abera.tech, or why they could not be read.
@@ -812,7 +944,19 @@ final class AppModel {
 
     nonisolated static func backgroundRefresh() async {
         scheduleRefresh()
-        _ = await Dependencies.shared.sync.sync()
+        let report = await Dependencies.shared.sync.sync()
+        // The trips too, so the get-ready and leave alarms follow traffic
+        // while the app is closed.
+        if let state = report.state {
+            let travel = await MainActor.run { TravelModel(estimator: Dependencies.shared.travel) }
+            let settings = state.phone
+            var trips: [String: TimeInterval] = [:]
+            for event in tripsNeeded(state, now: Date()) {
+                await travel.refresh(event, settings: settings)
+                if let trip = await travel.estimates[event.key] { trips[event.key] = trip.seconds }
+            }
+            _ = await Dependencies.shared.sync.setTrips(trips)
+        }
         await WidgetFeed.publish()
     }
 

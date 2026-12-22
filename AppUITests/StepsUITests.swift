@@ -41,7 +41,7 @@ final class StepsUITests: AlarmsUITestCase {
         // Read once. Already open needs no second look.
         let state = toggle.value as? String
         if state == "Open" { return }
-        if state == "Closed" { toggle.tap() }
+        if state == "Closed" { tapRow(toggle, in: app) }
         XCTAssertTrue(poll(5) { toggle.value as? String == "Open" }, "\(label) steps did not open")
     }
 
@@ -82,7 +82,10 @@ final class StepsUITests: AlarmsUITestCase {
         reveal(element, in: app)
         let keyboard = app.keyboards.firstMatch
         for _ in 0..<5 {
-            guard keyboard.exists, element.exists, element.frame.maxY > keyboard.frame.minY - 8 else { return }
+            // The predictive bar sits above the keyboard's frame, about 45 pt.
+            // A field under it passed the old 8 pt check and took no tap
+            // (simulator, 2026-12-19).
+            guard keyboard.exists, element.exists, element.frame.maxY > keyboard.frame.minY - 60 else { return }
             nudge(app, up: true)
         }
     }
@@ -150,7 +153,7 @@ final class StepsUITests: AlarmsUITestCase {
         scrollTo(check, in: app)
         XCTAssertEqual(check.label, "Check off Take medication")
         let checked = check.identifier
-        check.tap()
+        tapRow(check, in: app)
         XCTAssertTrue(poll(5) { check.label == "Undo Take medication" }, check.label)
         let line = first(app, "step-Take medication-")
         XCTAssertTrue(waitFor(line, labelContaining: "Done today, "), line.label)
@@ -173,7 +176,7 @@ final class StepsUITests: AlarmsUITestCase {
 
         // Undo puts it back.
         XCTAssertTrue(check.waitForExistence(timeout: 5))
-        check.tap()
+        tapRow(check, in: app)
         XCTAssertTrue(poll(5) { check.label == "Check off Take medication" }, check.label)
     }
 
@@ -187,7 +190,7 @@ final class StepsUITests: AlarmsUITestCase {
         let line = first(app, "step-Take medication-")
         XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(line, in: app)
-        line.tap()
+        tapRow(line, in: app)
         // A field that grows to several lines can read as a text view.
         let note = app.descendants(matching: .any).matching(identifier: "completion-note").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 5), app.debugDescription)
@@ -196,7 +199,7 @@ final class StepsUITests: AlarmsUITestCase {
         app.buttons["save-completion"].tap()
         XCTAssertTrue(waitFor(line, labelContaining: "Done today, "), line.label)
 
-        line.tap()
+        tapRow(line, in: app)
         XCTAssertTrue(note.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(poll(5) { (note.value as? String) == "Lisinopril 10 mg" }, String(describing: note.value))
     }
@@ -228,7 +231,7 @@ final class StepsUITests: AlarmsUITestCase {
             app.swipeUp()
         }
         XCTAssertTrue(photo.waitForExistence(timeout: 5), app.debugDescription)
-        photo.tap()
+        tapRow(photo, in: app)
         XCTAssertTrue(app.images["history-photo-full"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
@@ -242,7 +245,7 @@ final class StepsUITests: AlarmsUITestCase {
         let line = first(app, "step-Beauty care-")
         XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(line, in: app)
-        line.tap()
+        tapRow(line, in: app)
         let choose = app.buttons["choose-photo"]
         XCTAssertTrue(choose.waitForExistence(timeout: 5), app.debugDescription)
         choose.tap()
@@ -305,7 +308,7 @@ final class StepsUITests: AlarmsUITestCase {
 
         let more = first(app, "more-step-Weekend-")
         scrollTo(more, in: app)
-        more.tap()
+        tapRow(more, in: app)
         let separate = app.buttons["menu-separate-step"]
         XCTAssertTrue(separate.waitForExistence(timeout: 5), app.debugDescription)
         separate.tap()
@@ -328,7 +331,7 @@ final class StepsUITests: AlarmsUITestCase {
         let app = launch(tab: nil)
         let weekend = routine(app, "Weekend")
         XCTAssertTrue(weekend.waitForExistence(timeout: 10))
-        weekend.tap()
+        tapRow(weekend, in: app)
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
         let makeStep = app.buttons["editor-make-step-of"]
         reach(makeStep, in: app)
@@ -360,7 +363,7 @@ final class StepsUITests: AlarmsUITestCase {
         let more = first(app, "more-step-Weekend-")
         XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
         scrollTo(more, in: app)
-        more.tap()
+        tapRow(more, in: app)
         let delete = app.buttons["menu-delete-step"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5), app.debugDescription)
         delete.tap()
@@ -376,7 +379,7 @@ final class StepsUITests: AlarmsUITestCase {
         let app = launch("-demo-held", tab: nil)
         let weekend = routine(app, "Weekend")
         XCTAssertTrue(weekend.waitForExistence(timeout: 10))
-        weekend.tap()
+        tapRow(weekend, in: app)
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
         let makeStep = app.buttons["editor-make-step-of"]
         reach(makeStep, in: app)
@@ -395,7 +398,7 @@ final class StepsUITests: AlarmsUITestCase {
 
         let more = first(app, "more-step-Weekend-")
         scrollTo(more, in: app)
-        more.tap()
+        tapRow(more, in: app)
         let separate = app.buttons["menu-separate-step"]
         XCTAssertTrue(separate.waitForExistence(timeout: 5), app.debugDescription)
         separate.tap()
@@ -411,7 +414,7 @@ final class StepsUITests: AlarmsUITestCase {
         let more = first(app, "more-step-Take medication-")
         XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(more, in: app)
-        more.tap()
+        tapRow(more, in: app)
         let separate = app.buttons["menu-separate-step"]
         XCTAssertTrue(separate.waitForExistence(timeout: 5), app.debugDescription)
         separate.tap()
@@ -431,7 +434,7 @@ final class StepsUITests: AlarmsUITestCase {
         let app = launch(tab: nil)
         let wake = routine(app, "Wake")
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
-        wake.tap()
+        tapRow(wake, in: app)
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
         let existing = app.buttons["add-existing-step"]
         reach(existing, in: app)
@@ -518,7 +521,7 @@ final class StepsUITests: AlarmsUITestCase {
         // The step's button on the Alarms tab moves it back up.
         let more = first(app, "more-step-Take medication-")
         scrollTo(more, in: app)
-        more.tap()
+        tapRow(more, in: app)
         let menuUp = app.buttons["menu-move-step-up"]
         XCTAssertTrue(menuUp.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["menu-move-step-down"].exists, "the last step offers no Move Down")
@@ -568,12 +571,12 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(check.waitForExistence(timeout: 30), app.debugDescription)
         scrollTo(check, in: app)
         XCTAssertTrue(poll(20) { check.label == "Check off Stretch" }, check.label)
-        check.tap()
+        tapRow(check, in: app)
         XCTAssertTrue(poll(8) { check.label == "Undo Stretch" }, "the check-off waited on the server: \(check.label)")
 
         let done = app.buttons["ring-done-Gym"]
         XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
-        done.tap()
+        tapRow(done, in: app)
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
         XCTAssertTrue(
             poll(8) { mark.exists && mark.label.contains("Done for") },
@@ -621,7 +624,7 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(done, in: app)
         let before = done.frame
-        done.tap()
+        tapRow(done, in: app)
         let undo = app.buttons["ring-undo-Gym"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(undo.isHittable, "Undo is out of view")
@@ -637,7 +640,7 @@ final class StepsUITests: AlarmsUITestCase {
         let gym = app.switches["routine-switch-Gym"]
         XCTAssertTrue(gym.waitForExistence(timeout: 10), app.debugDescription)
         let before = gym.frame
-        gym.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        tapRow(gym.switches.firstMatch, in: app, at: CGVector(dx: 0.5, dy: 0.5))
         XCTAssertTrue(poll(15) { (gym.value as? String) == "0" }, "Gym did not switch off")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertLessThan(abs(gym.frame.midY - before.midY), 20, "Gym moved: \(before) to \(gym.frame)")
@@ -666,7 +669,7 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(gym.waitForExistence(timeout: 10), app.debugDescription)
         let sync = app.descendants(matching: .any)["routine-sync-Gym"]
         for (step, on) in [("off", "0"), ("on", "1")] {
-            gym.switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            tapRow(gym.switches.firstMatch, in: app, at: CGVector(dx: 0.5, dy: 0.5))
             // Every frame the screen gives in the first 1.5 s, before any query waits for the app.
             var shots: [XCUIScreenshot] = []
             let end = Date().addingTimeInterval(1.5)
@@ -675,21 +678,23 @@ final class StepsUITests: AlarmsUITestCase {
             if step == "off" {
                 XCTAssertTrue(sync.waitForExistence(timeout: 5), "no sync line after switching \(step)")
                 let line = sync.frame
-                // "Set on this phone. Sending to abera.tech." takes two lines
-                // here. A frame shows it once its second line has ink. Rings
-                // in is one line, so before the tap that space is blank.
-                XCTAssertGreaterThan(line.height, 25, "the sync line fits one line: \(line)")
-                let half = line.height / 2
-                let second = CGRect(x: line.minX + 40, y: line.midY + 2, width: 40, height: half - 4)
-                // On the first line the icon ends about 20 pt in and the words start about 38 pt in.
-                let gap = CGRect(x: line.minX + 24, y: line.minY + 2, width: 10, height: half - 4)
-                let showing = shots.enumerated().filter { Self.inked($0.element, second) }
+                // On its first line the sync line draws an icon, a gap from
+                // about 20 to 38 pt, then its words. Rings in has ink in that
+                // gap. The line takes one line or two, as the name column allows.
+                let first = min(line.height, 22)
+                let gap = CGRect(x: line.minX + 24, y: line.minY + 2, width: 10, height: first - 4)
+                let words = CGRect(x: line.minX + 40, y: line.minY + 2, width: 40, height: first - 4)
+                let ink = shots.map { Self.darkness($0, gap) }
+                let peak = ink.max() ?? 0
+                let showing = shots.indices.filter { ink[$0] * 10 <= peak && Self.inked(shots[$0], words) }
                 XCTAssertFalse(showing.isEmpty, "no frame in the first 1.5 s showed the sync line")
-                if let first = showing.first {
-                    keep(first.element, "sync line, frame \(first.offset) of \(shots.count)")
+                if let shown = showing.first {
+                    keep(shots[shown], "sync line, frame \(shown) of \(shots.count)")
                 }
-                for (index, shot) in showing where Self.inked(shot, gap) {
-                    keep(shot, "two lines, frame \(index) of \(shots.count)")
+                // Rings in is all there or gone. A frame with part of it drew
+                // both lines at once, as the crossfade fixed on 2026-12-21 did.
+                for (index, value) in ink.enumerated() where value * 5 > peak && value * 5 < peak * 4 {
+                    keep(shots[index], "two lines, frame \(index) of \(shots.count)")
                     XCTFail("Rings in drew under the sync line after switching \(step), frame \(index)")
                     break
                 }
@@ -701,12 +706,18 @@ final class StepsUITests: AlarmsUITestCase {
 
     /// Whether any pixel in the rect, in points, is darker than the card.
     private static func inked(_ shot: XCUIScreenshot, _ rect: CGRect) -> Bool {
-        guard let image = shot.image.cgImage else { return false }
+        darkness(shot, rect) > 0
+    }
+
+    /// How much ink the rect holds: for each pixel darker than the card,
+    /// how far below white it is.
+    private static func darkness(_ shot: XCUIScreenshot, _ rect: CGRect) -> Int {
+        guard let image = shot.image.cgImage else { return 0 }
         let scale = shot.image.scale
         let box = CGRect(
             x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale
         ).integral
-        guard let crop = image.cropping(to: box) else { return false }
+        guard let crop = image.cropping(to: box) else { return 0 }
         let width = crop.width
         let height = crop.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -720,10 +731,10 @@ final class StepsUITests: AlarmsUITestCase {
             context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
-        guard drawn else { return false }
-        return stride(from: 0, to: pixels.count, by: 4).contains { (i: Int) -> Bool in
-            let sum: Int = Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])
-            return sum / 3 < 200
+        guard drawn else { return 0 }
+        return stride(from: 0, to: pixels.count, by: 4).reduce(0) { (total: Int, i: Int) -> Int in
+            let level: Int = (Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3
+            return level < 200 ? total + 255 - level : total
         }
     }
 
@@ -742,11 +753,11 @@ final class StepsUITests: AlarmsUITestCase {
         let delay = app.buttons["ring-delay-Gym"]
         XCTAssertTrue(delay.waitForExistence(timeout: 30), app.debugDescription)
         scrollTo(delay, in: app)
-        delay.tap()
+        tapRow(delay, in: app)
         let fifteen = app.buttons["delay-15"]
         XCTAssertTrue(fifteen.waitForExistence(timeout: 5), app.debugDescription)
         fifteen.tap()
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed", timeout: 5), time.label)
         let gym = routine(app, "Gym")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
@@ -782,7 +793,7 @@ final class StepsUITests: AlarmsUITestCase {
         let app = launch(tab: nil)
         let wake = routine(app, "Wake")
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
-        wake.tap()
+        tapRow(wake, in: app)
         let existing = app.buttons["add-existing-step"]
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
         // The form builds only the rows on screen. With the repeat rows
@@ -815,7 +826,7 @@ final class StepsUITests: AlarmsUITestCase {
         // tests after it found no workout card (CI, 2026-11-20). Pass or
         // fail, every real alarm goes when this test ends.
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -831,7 +842,7 @@ final class StepsUITests: AlarmsUITestCase {
         scrollTo(skip, in: app)
         let medication = first(app, "step-Take medication-")
         XCTAssertTrue(medication.label.contains("Rings "), medication.label)
-        skip.tap()
+        tapRow(skip, in: app)
         XCTAssertTrue(poll(5) { skip.label == "Undo Skip me" }, skip.label)
         if alarmsRefusedUnasked(app, asked: asked) { throw XCTSkip("The simulator refused alarms without asking") }
 
@@ -859,6 +870,72 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertFalse(stop.waitForExistence(timeout: 10), springboard.debugDescription)
     }
 
+    /// Opens a step's menu and taps Rename: the name becomes a field on
+    /// the row with the keyboard up and the old name in it.
+    private func startRename(_ app: XCUIApplication, _ step: String) -> XCUIElement {
+        let more = first(app, "more-step-\(step)-")
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(more, in: app)
+        tapRow(more, in: app)
+        let rename = app.buttons["menu-rename-step"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5), app.debugDescription)
+        rename.tap()
+        let field = first(app, "rename-field-\(step)-")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field took no focus")
+        XCTAssertEqual(field.value as? String, step)
+        return field
+    }
+
+    /// Rename in a step's ⋯ menu makes its name a field on the row, and
+    /// Return saves it. The name reaches abera.tech and holds across a
+    /// relaunch. Neb chose the menu on 2026-12-19.
+    func testRenameInTheStepsMenuRenamesItOnItsRow() {
+        let app = launch("-demo-ring-soon", "-demo-keep-fresh", tab: nil)
+        let field = startRename(app, "Stretch")
+        erase(field, thenType: "Stretch calves\n")
+        let renamed = first(app, "step-Stretch calves-")
+        XCTAssertTrue(renamed.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(waitForGone(app.keyboards.firstMatch))
+        XCTAssertFalse(first(app, "step-Stretch-").exists, app.debugDescription)
+
+        // abera.tech has the name: it comes back after a relaunch.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        app.terminate()
+        app.launchArguments = ["-demo", "-demo-keep"]
+        app.launch()
+        open("Alarms", in: app)
+        XCTAssertTrue(routine(app, "Gym").waitForExistence(timeout: 15), app.debugDescription)
+        openSteps(app, "Gym")
+        XCTAssertTrue(first(app, "step-Stretch calves-").waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// A blank name keeps the old one and sends nothing.
+    func testABlankNameKeepsTheStepsName() {
+        let app = launch("-demo-ring-soon", tab: nil)
+        let field = startRename(app, "Stretch")
+        erase(field, thenType: "\n")
+        XCTAssertTrue(first(app, "step-Stretch-").waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    /// The page a tap on a step opens has the step's name as a field at
+    /// its top. A changed name is kept whether the page closes on Check
+    /// Off or on Cancel. Neb asked on 2026-12-19.
+    func testTheStepsPageRenamesTheStep() {
+        let app = launch("-demo-ring-soon", tab: nil)
+        let step = first(app, "step-Stretch-")
+        XCTAssertTrue(step.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(step, in: app)
+        tapRow(step, in: app)
+        let name = app.textFields["step-name-field"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(name.value as? String, "Stretch")
+        XCTAssertTrue(app.buttons["save-completion"].exists, "Check Off is gone from the page")
+        replace(name, with: "Stretch hips", in: app)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(first(app, "step-Stretch hips-").waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     /// Each step says Rang, Coming, or Done, in orange, blue, or green, and
     /// an alarm that has rung with steps left says Rang in orange. Neb
     /// asked on 2026-11-23 to tell rung from coming at a glance.
@@ -866,7 +943,8 @@ final class StepsUITests: AlarmsUITestCase {
         let app = launch("-demo-step-rang", tab: nil)
         let floss = routine(app, "Floss")
         XCTAssertTrue(floss.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(waitFor(floss, labelContaining: "Rang,"), floss.label)
+        let flossClock = ringClock(app, "Floss")
+        XCTAssertTrue(waitFor(flossClock, labelContaining: "Rang,"), app.debugDescription)
         openSteps(app, "Floss")
         let brush = first(app, "step-Brush-")
         let rinse = first(app, "step-Rinse-")
@@ -879,9 +957,9 @@ final class StepsUITests: AlarmsUITestCase {
         let green: (Int, Int, Int) -> Bool = { r, g, b in g > 150 && g > r + 50 && g > b + 50 }
         XCTAssertGreaterThan(pixels(brush, orange), 40, "Rang draws no orange")
         XCTAssertGreaterThan(pixels(rinse, blue), 40, "Coming draws no blue")
-        XCTAssertGreaterThan(pixels(floss, orange), 40, "the rung alarm draws no orange")
+        XCTAssertGreaterThan(pixels(flossClock, orange), 40, "the rung alarm draws no orange")
 
-        first(app, "check-Brush-").tap()
+        tapRow(first(app, "check-Brush-"), in: app)
         XCTAssertTrue(waitFor(brush, labelContaining: "Brush, Done, "), brush.label)
         XCTAssertGreaterThan(pixels(brush, green), 40, "Done draws no green")
         XCTAssertEqual(pixels(brush, orange), 0, "a checked-off step still draws orange")
@@ -889,7 +967,7 @@ final class StepsUITests: AlarmsUITestCase {
 
     // MARK: Done and Skip for one ring
 
-    private func gymClock(_ app: XCUIApplication) -> XCUIElement { routine(app, "Gym") }
+    private func gymClock(_ app: XCUIApplication) -> XCUIElement { ringClock(app, "Gym") }
 
     func testDoneTakesTheComingRingOffAndUndoPutsItBack() {
         let app = launch("-demo-ring-soon", tab: nil)
@@ -897,7 +975,7 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(done, in: app)
         XCTAssertTrue(gymClock(app).label.contains("Rings in 00:0"), gymClock(app).label)
-        done.tap()
+        tapRow(done, in: app)
 
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
         XCTAssertTrue(waitFor(mark, labelContaining: "Done for"), app.debugDescription)
@@ -906,14 +984,14 @@ final class StepsUITests: AlarmsUITestCase {
         let stretch = first(app, "check-Stretch-")
         let today = stretch.identifier
         XCTAssertEqual(stretch.label, "Check off Stretch")
-        stretch.tap()
+        tapRow(stretch, in: app)
         // The ring is settled: the list moves to tomorrow's, whose steps start closed.
         let toggle = app.descendants(matching: .any)["steps-toggle-Gym"].firstMatch
         XCTAssertTrue(poll(10) { toggle.value as? String == "Closed" }, app.debugDescription)
         openSteps(app, "Gym")
         XCTAssertNotEqual(first(app, "check-Stretch-").identifier, today)
 
-        app.buttons["ring-undo-Gym"].tap()
+        tapRow(app.buttons["ring-undo-Gym"], in: app)
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 00:"), gymClock(app).label)
         // Today's ring is open again: its mark goes, and Done and Skip are for it.
         XCTAssertTrue(poll(5) { !mark.exists }, app.debugDescription)
@@ -926,19 +1004,27 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(skip.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(skip, in: app)
         let today = first(app, "check-Stretch-").identifier
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         let skippedTime = time.label
-        skip.tap()
+        tapRow(skip, in: app)
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
         XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"), app.debugDescription)
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 1 day"), gymClock(app).label)
         // Tomorrow's ring offers Done, Skip, and Delay under the mark, a
         // day off. Neb had only the mark and its Undo on 2026-12-14.
         XCTAssertTrue(poll(5) { time.exists && time.label != skippedTime }, "\(skippedTime) \(time.label)")
-        XCTAssertTrue(app.buttons["ring-done-Gym"].exists, app.debugDescription)
-        XCTAssertTrue(app.buttons["ring-skip-Gym"].exists, app.debugDescription)
-        XCTAssertTrue(app.buttons["ring-delay-Gym"].exists, app.debugDescription)
+        // Option C (2026-12-21): its menu holds them, and the buttons stay
+        // on the ring under way or next.
         XCTAssertTrue(app.buttons["ring-undo-Gym"].exists, app.debugDescription)
+        let more = app.buttons["routine-Gym-more"]
+        scrollTo(more, in: app)
+        more.tap()
+        for id in ["menu-done", "menu-skip", "menu-delay"] {
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5), "\(id)\n\(app.debugDescription)")
+        }
+        // A tap above the list closes the menu. The status bar takes no tap.
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(waitForGone(app.buttons["menu-done"]), app.debugDescription)
         // The list moves to tomorrow's ring, whose steps start closed.
         let toggle = app.descendants(matching: .any)["steps-toggle-Gym"].firstMatch
         XCTAssertTrue(poll(10) { toggle.value as? String == "Closed" }, app.debugDescription)
@@ -947,6 +1033,23 @@ final class StepsUITests: AlarmsUITestCase {
     }
 
     // MARK: Delay one ring
+
+    /// Opens Delay for an alarm: the button on the ring under way or next,
+    /// or the alarm's ⋯ menu on any other (option C, 2026-12-21).
+    private func openDelay(_ label: String, in app: XCUIApplication) {
+        let button = app.buttons["ring-delay-\(label)"]
+        if button.exists {
+            scrollTo(button, in: app)
+            tapRow(button, in: app)
+            return
+        }
+        let more = app.buttons["routine-\(label)-more"]
+        scrollTo(more, in: app)
+        tapRow(more, in: app)
+        let item = app.buttons["menu-delay"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
+        item.tap()
+    }
 
     /// Delay moves a coming ring and its step later, and Ring as planned
     /// puts them back. Neb asked on 2026-11-23, to do his morning routine
@@ -959,12 +1062,12 @@ final class StepsUITests: AlarmsUITestCase {
         let stretch = first(app, "step-Stretch-")
         let stamp = stretch.identifier
         let before = stretch.label
-        delay.tap()
+        tapRow(delay, in: app)
         let thirty = app.buttons["delay-30"]
         XCTAssertTrue(thirty.waitForExistence(timeout: 5), app.debugDescription)
         thirty.tap()
 
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 30 min"), time.label)
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 00:3"), gymClock(app).label)
         // The step moves with it and is still this ring's.
@@ -972,7 +1075,7 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertEqual(first(app, "step-Stretch-").identifier, stamp)
         XCTAssertTrue(app.buttons["ring-done-Gym"].exists, app.debugDescription)
 
-        app.buttons["ring-delay-Gym"].tap()
+        openDelay("Gym", in: app)
         let back = app.buttons["delay-clear"]
         XCTAssertTrue(back.waitForExistence(timeout: 5), app.debugDescription)
         back.tap()
@@ -989,7 +1092,7 @@ final class StepsUITests: AlarmsUITestCase {
         let delay = app.buttons["ring-delay-Gym"]
         XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(delay, in: app)
-        delay.tap()
+        tapRow(delay, in: app)
         let amount = app.textFields["delay-span-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(amount.value as? String, "30")
@@ -999,21 +1102,20 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(poll(5) { preview.label.hasPrefix("Rings ") }, preview.label)
         app.buttons["delay-save"].tap()
 
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 5 h"), time.label)
 
-        app.buttons["ring-delay-Gym"].tap()
+        openDelay("Gym", in: app)
         let day = app.buttons["delay-1440"]
         XCTAssertTrue(day.waitForExistence(timeout: 5), app.debugDescription)
         day.tap()
         // A ring delayed past 12 hours keeps its row, lower in the list.
-        let moved = app.buttons["ring-delay-Gym"]
-        XCTAssertTrue(moved.waitForExistence(timeout: 10), app.debugDescription)
-        scrollTo(moved, in: app)
+        XCTAssertTrue(time.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(time, in: app)
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 1 day 5 h"), time.label)
 
         // Past 7 days in all, the sheet says how much is left and saves nothing.
-        moved.tap()
+        openDelay("Gym", in: app)
         let more = app.textFields["delay-span-amount"]
         XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
         more.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
@@ -1063,7 +1165,7 @@ final class StepsUITests: AlarmsUITestCase {
         let night = routine(app, "Night")
         XCTAssertTrue(night.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(night, in: app)
-        night.tap()
+        edit("Night", in: app)
         let reopened = app.textFields["step-every-0-amount"]
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
         reveal(reopened, in: app)
@@ -1083,9 +1185,8 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(night.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(night, in: app)
         openSteps(app, "Night")
-        let toggle = app.descendants(matching: .any)["steps-toggle-Night"].firstMatch
-        scrollTo(toggle, in: app)
-        XCTAssertTrue(toggle.label.contains("0 of 3 done"), toggle.label)
+        scrollTo(night, in: app)
+        XCTAssertTrue(night.label.contains("0 of 3 done"), night.label)
         // The list builds only the rows near the screen: each name is
         // looked for as the list scrolls, and kept once seen.
         var rings: Set<String> = []
@@ -1111,7 +1212,7 @@ final class StepsUITests: AlarmsUITestCase {
         let more = first(app, "more-resting-step-\(rests.first ?? "")-")
         XCTAssertTrue(more.exists, app.debugDescription)
         XCTAssertLessThanOrEqual(more.frame.maxX, app.windows.firstMatch.frame.width)
-        more.tap()
+        tapRow(more, in: app)
         let up = app.buttons["menu-move-step-up"]
         let down = app.buttons["menu-move-step-down"]
         XCTAssertTrue(up.waitForExistence(timeout: 5) || down.exists, app.debugDescription)
@@ -1122,7 +1223,7 @@ final class StepsUITests: AlarmsUITestCase {
     func testADelayedRingRingsAgainThroughIOS() throws {
         executionTimeAllowance = 300
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -1136,11 +1237,11 @@ final class StepsUITests: AlarmsUITestCase {
         let delay = app.buttons["ring-delay-Pills"]
         XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(delay, in: app)
-        delay.tap()
+        tapRow(delay, in: app)
         let minute = app.buttons["delay-2"]
         XCTAssertTrue(minute.waitForExistence(timeout: 5), app.debugDescription)
         minute.tap()
-        let time = app.descendants(matching: .any)["ring-time-Pills"].firstMatch
+        let time = routine(app, "Pills")
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 2 min"), time.label)
         if alarmsRefusedUnasked(app, asked: asked) { throw XCTSkip("The simulator refused alarms without asking") }
 
@@ -1167,7 +1268,7 @@ final class StepsUITests: AlarmsUITestCase {
         // The first ring comes up to 2 minutes 20 s after launch, the second a minute after it.
         executionTimeAllowance = 360
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -1181,7 +1282,7 @@ final class StepsUITests: AlarmsUITestCase {
         let water = routine(app, "Water")
         XCTAssertTrue(water.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(water.label.contains("Water, Every minute"), water.label)
-        XCTAssertTrue(waitFor(water, labelContaining: "Rings in 00:0"), water.label)
+        XCTAssertTrue(waitFor(ringClock(app, "Water"), labelContaining: "Rings in 00:0"), app.debugDescription)
         if alarmsRefusedUnasked(app, asked: asked) { throw XCTSkip("The simulator refused alarms without asking") }
 
         let ios = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
@@ -1231,7 +1332,7 @@ final class StepsUITests: AlarmsUITestCase {
     func testADoneRingStaysSilentAndItsStepStillRings() throws {
         executionTimeAllowance = 300
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))
@@ -1245,7 +1346,7 @@ final class StepsUITests: AlarmsUITestCase {
         let done = app.buttons["ring-done-Gym"]
         XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(done, in: app)
-        done.tap()
+        tapRow(done, in: app)
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
         XCTAssertTrue(waitFor(mark, labelContaining: "Done for"), app.debugDescription)
         if alarmsRefusedUnasked(app, asked: asked) { throw XCTSkip("The simulator refused alarms without asking") }
@@ -1312,7 +1413,7 @@ final class StepsUITests: AlarmsUITestCase {
                 guard !done.isHittable else { break }
                 app.collectionViews.firstMatch.swipeDown()
             }
-            done.tap()
+            tapRow(done, in: app)
             // Done moves Gym below the alarms that now ring before it, and
             // at this size its row can sit below the screen (CI recording,
             // 2026-11-24). Scroll to it.
@@ -1348,7 +1449,7 @@ final class StepsUITests: AlarmsUITestCase {
         let weekend = routine(app, "Weekend")
         XCTAssertTrue(weekend.waitForExistence(timeout: 10), app.debugDescription)
         reach(weekend, in: app)
-        weekend.tap()
+        tapRow(weekend, in: app)
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
         let width = app.windows.firstMatch.frame.width
         func fits(_ element: XCUIElement, _ name: String) {
@@ -1506,18 +1607,20 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(pills.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(gym.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertLessThan(pills.frame.minY, gym.frame.minY, app.debugDescription)
+        let pillsClock = ringClock(app, "Pills")
         XCTAssertTrue(
-            poll(5) { pills.label.contains("Rang today, ") || pills.label.contains("Rang yesterday, ") }, pills.label)
-        XCTAssertTrue(pills.label.contains("2 steps to go"), pills.label)
+            poll(5) { pillsClock.label.contains("Rang today, ") || pillsClock.label.contains("Rang yesterday, ") },
+            app.debugDescription)
+        XCTAssertTrue(pillsClock.label.contains("2 steps to go"), pillsClock.label)
         XCTAssertTrue(app.buttons["ring-skip-Pills"].exists, app.debugDescription)
         let medication = first(app, "check-Take medication-")
         let skip = first(app, "check-Skip me-")
         XCTAssertTrue(medication.exists, app.debugDescription)
-        medication.tap()
-        XCTAssertTrue(poll(5) { pills.label.contains("1 step to go") }, pills.label)
-        skip.tap()
+        tapRow(medication, in: app)
+        XCTAssertTrue(poll(5) { pillsClock.label.contains("1 step to go") }, pillsClock.label)
+        tapRow(skip, in: app)
         // Every step cleared: Pills counts down to tomorrow, below Gym.
-        XCTAssertTrue(poll(5) { pills.label.contains("Rings in") }, pills.label)
+        XCTAssertTrue(poll(5) { pillsClock.label.contains("Rings in") }, pillsClock.label)
         XCTAssertTrue(poll(5) { gym.frame.minY < pills.frame.minY }, app.debugDescription)
     }
 
@@ -1534,10 +1637,10 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertEqual(weeklyToggle.value as? String, "Closed")
         XCTAssertFalse(first(app, "step-Review-").exists)
 
-        weeklyToggle.tap()
+        tapRow(weeklyToggle, in: app)
         XCTAssertTrue(first(app, "step-Review-").waitForExistence(timeout: 5), app.debugDescription)
         scrollTo(gymToggle, in: app)
-        gymToggle.tap()
+        tapRow(gymToggle, in: app)
         XCTAssertTrue(waitForGone(first(app, "step-Stretch-")))
 
         // His choice holds across a relaunch. Weekly review keeps its ring.
@@ -1576,7 +1679,7 @@ final class StepsUITests: AlarmsUITestCase {
         show.tap()
         XCTAssertTrue(first(app, "step-Review-").waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(toggle.label.contains("Hide steps"), toggle.label)
-        toggle.tap()
+        tapRow(toggle, in: app)
         XCTAssertTrue(waitForGone(first(app, "step-Review-")))
     }
 
@@ -1609,8 +1712,9 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(app.staticTexts["no-alarms"].waitForExistence(timeout: 10), app.debugDescription)
         open("Countdowns", in: app)
         XCTAssertTrue(app.staticTexts["no-countdowns"].waitForExistence(timeout: 10), app.debugDescription)
-        open("Day", in: app)
-        XCTAssertTrue(app.staticTexts["day-empty"].waitForExistence(timeout: 10), app.debugDescription)
+        open("Agenda", in: app)
+        let empty = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'day-empty-'")).firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 10), app.debugDescription)
     }
 
     /// An alarm made now, with a step, has no history yet.
@@ -1642,7 +1746,7 @@ final class StepsUITests: AlarmsUITestCase {
         let app = launch("-demo-steps", "-demo-refused", tab: nil)
         let toggle = app.switches["routine-switch-Wake"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        toggle.switches.firstMatch.tap()
+        tapRow(toggle.switches.firstMatch, in: app)
         let routineError = app.descendants(matching: .any)["routine-error"].firstMatch
         XCTAssertTrue(routineError.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(routineError.label.contains("refused"), routineError.label)
@@ -1651,7 +1755,7 @@ final class StepsUITests: AlarmsUITestCase {
         let line = first(app, "step-Take medication-")
         XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(line, in: app)
-        line.tap()
+        tapRow(line, in: app)
         XCTAssertTrue(app.buttons["save-completion"].waitForExistence(timeout: 5))
         app.buttons["save-completion"].tap()
         // The checklist holds the step's error.
@@ -1682,7 +1786,7 @@ final class StepsUITests: AlarmsUITestCase {
         let line = first(app, "step-Take medication-")
         XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(line, in: app)
-        line.tap()
+        tapRow(line, in: app)
         XCTAssertTrue(app.buttons["save-completion"].waitForExistence(timeout: 5))
         app.buttons["save-completion"].tap()
         XCTAssertTrue(waitFor(line, labelContaining: "Done today, "), line.label)
@@ -1740,7 +1844,7 @@ final class StepsUITests: AlarmsUITestCase {
         let app = launch("-demo-interval-soon", tab: nil)
         let water = routine(app, "Water")
         XCTAssertTrue(water.waitForExistence(timeout: 10), app.debugDescription)
-        water.tap()
+        tapRow(water, in: app)
         let blocked = app.descendants(matching: .any)["add-existing-blocked"].firstMatch
         reach(blocked, in: app)
         XCTAssertTrue(blocked.exists, app.debugDescription)
@@ -1748,7 +1852,7 @@ final class StepsUITests: AlarmsUITestCase {
 
         let weekend = routine(app, "Weekend")
         XCTAssertTrue(weekend.waitForExistence(timeout: 10))
-        weekend.tap()
+        tapRow(weekend, in: app)
         let makeStep = app.buttons["editor-make-step-of"]
         reach(makeStep, in: app)
         makeStep.tap()

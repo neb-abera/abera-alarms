@@ -12,7 +12,7 @@ final class LeaveAtOnceUITests: AlarmsUITestCase {
         try await super.setUp()
         // A failed run leaves its alarm ringing for the tests after it.
         addTeardownBlock { @MainActor in
-            let cleaner = XCUIApplication()
+            let cleaner = aberaAlarms()
             cleaner.launchArguments = ["-demo", "-demo-clear-alarms"]
             cleaner.launch()
             RunLoop.current.run(until: Date().addingTimeInterval(5))

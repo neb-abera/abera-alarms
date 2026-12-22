@@ -68,6 +68,19 @@ public struct AlertsClient: Sendable {
         try await call("POST", "unskip", body: ["key": key])
     }
 
+    /// One reminder of an event rings again `minutes` later.
+    /// `until` is the new time as the phone worked it out: abera.tech does
+    /// not know when the phone rings get ready or the time to leave.
+    public struct NotificationDelay: Codable, Equatable, Sendable {
+        public var key: String
+        public var minutes: Int
+        public var until: Date?
+    }
+
+    public func delayNotification(key: String, minutes: Int, until: Date? = nil) async throws(APIError) -> AlertsState {
+        try await call("POST", "delay", body: NotificationDelay(key: key, minutes: minutes, until: until))
+    }
+
     public enum MuteLength: String, Sendable {
         case hour
         case morning
@@ -359,11 +372,21 @@ public struct EventEdit: Codable, Equatable, Sendable {
     public var durationMinutes: Int?
     public var location: String?
     public var leadMinutes: Int?
+    /// Every reminder, minutes before the start. Nil keeps them. When set,
+    /// `leadMinutes` is its earliest, for a server that takes one.
+    public var leads: [Int]?
+    /// Ring the time to leave too. Nil keeps the setting.
+    public var leaveBy: Bool?
+    /// "inPerson", "virtual", or "auto" to follow the event. Nil keeps it.
+    public var mode: String?
 
     public init(
         key: String, scope: EditScope, title: String, startsAt: Date, durationMinutes: Int?, location: String?,
-        leadMinutes: Int?
+        leadMinutes: Int?, leads: [Int]? = nil, leaveBy: Bool? = nil, mode: String? = nil
     ) {
+        self.mode = mode
+        self.leads = leads.map { Array(Set($0)).sorted(by: >) }
+        self.leaveBy = leaveBy
         self.key = key
         self.scope = scope
         self.title = title
@@ -384,6 +407,9 @@ public struct EventEdit: Codable, Equatable, Sendable {
         try container.encodeIfPresent(durationMinutes, forKey: .durationMinutes)
         try container.encode(location, forKey: .location)
         try container.encodeIfPresent(leadMinutes, forKey: .leadMinutes)
+        try container.encodeIfPresent(leads, forKey: .leads)
+        try container.encodeIfPresent(leaveBy, forKey: .leaveBy)
+        try container.encodeIfPresent(mode, forKey: .mode)
     }
 
     /// True when the edit changes the event on the calendar: its title,
@@ -397,6 +423,9 @@ public struct EventEdit: Codable, Equatable, Sendable {
             || (durationMinutes != nil && durationMinutes != alert.durationMinutes)
             || (location ?? "") != (alert.location ?? "")
             || (leadMinutes != nil && leadMinutes != alert.leadMinutes)
+            || (leads != nil && leads != alert.leads)
+            || (leaveBy != nil && leaveBy != alert.leaveBy)
+            || (mode != nil && mode != (alert.mode?.rawValue ?? "auto"))
     }
 
     /// The bounds the server checks, so the editor can say what is wrong first.
@@ -417,6 +446,7 @@ public struct EventEdit: Codable, Equatable, Sendable {
         if let leadMinutes, !(0...1440).contains(leadMinutes) {
             problems.append("The alert must be 0 to 1440 minutes before the start.")
         }
+        if let leads { problems += Self.leadProblems(leads) }
         return problems
     }
 }

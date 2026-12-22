@@ -3,6 +3,7 @@
     import AlarmKit
     import Foundation
     import Synchronization
+    import SwiftUI
     import UIKit
 
     /// The app with abera.tech and AlarmKit in memory, for the UI tests and
@@ -44,6 +45,9 @@
     /// `-demo-exception` adds Run every day at 05:30 with Stretch 10 minutes
     /// after, at 04:45 for the next 3 days from tomorrow, off the day after,
     /// and a change that ended yesterday, which no longer applies.
+    /// `-demo-keep` keeps abera.tech's state in a file across launches, so a
+    /// test sees what the phone sent after a relaunch. `-demo-keep-fresh`
+    /// starts that file over.
     /// `-demo-empty` starts with no events, alarms, or countdowns.
     /// `-demo-refused` refuses every change to an alarm, a check-off, or a
     /// countdown, and the history read fails. `-demo-calendar-refused`
@@ -58,6 +62,12 @@
         static let token = "aat_" + String(repeating: "D", count: 43)
         static let link = "aberaalarms://pair#token=\(token)"
 
+        /// abera.tech's state for `-demo-keep`.
+        static var keptState: URL {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("demo-server.json")
+        }
+
         static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> Dependencies? {
             guard arguments.contains("-demo") else { return nil }
             var initial = state(now: Date(), started: arguments.contains("-demo-started"))
@@ -65,6 +75,7 @@
             if arguments.contains("-demo-step-soon") { initial.routines.append(pills(now: Date())) }
             if arguments.contains("-demo-ring-soon") { initial.routines.append(gym(now: Date())) }
             if arguments.contains("-demo-alternate") { initial.routines.append(night(now: Date())) }
+            if arguments.contains("-demo-skincare") { initial.routines.append(skincare(now: Date())) }
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
@@ -82,6 +93,20 @@
                 initial.alerts += dayEvents(now: dayStart(now: Date()))
                 initial.alerts.sort { $0.startsAt < $1.startsAt }
             }
+            if arguments.contains("-demo-long-day") {
+                // Twelve events tomorrow, hourly from 09:00, so tomorrow's
+                // list overflows the screen at any hour and any text size.
+                let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+                let nine = Calendar.current.startOfDay(for: tomorrow).addingTimeInterval(9 * 3600)
+                initial.alerts += (0..<12).map { hour in
+                    let start = nine.addingTimeInterval(Double(hour) * 3600)
+                    return PlannedAlert(
+                        key: "long-\(hour)", title: "Meeting \(hour + 1)", startsAt: start,
+                        alertAt: start.addingTimeInterval(-300), type: AlertType.none,
+                        endsAt: start.addingTimeInterval(1800))
+                }
+                initial.alerts.sort { $0.startsAt < $1.startsAt }
+            }
             if arguments.contains("-demo-exception") {
                 initial.routines.append(run(now: Date()))
                 initial.routines.append(commute(now: Date()))
@@ -94,10 +119,25 @@
             }
             if arguments.contains("-demo-calendar-refused") { initial.calendarWrite = "Google refused the write." }
             initial.horizon = Date().addingTimeInterval(48 * 3600)
+            let keep = arguments.contains("-demo-keep") || arguments.contains("-demo-keep-fresh")
+            if arguments.contains("-demo-keep-fresh") { try? FileManager.default.removeItem(at: keptState) }
+            if keep, let data = try? Data(contentsOf: keptState),
+                let saved = try? ServerDates.decoder().decode(AlertsState.self, from: data)
+            {
+                initial = saved
+            }
             let server = FakeAlertsServer(
                 state: initial, token: token,
                 offline: arguments.contains("-demo-offline"),
                 latency: arguments.contains("-demo-slow") ? .seconds(8) : .zero)
+            if keep {
+                let file = keptState
+                Task {
+                    await server.keep { state in
+                        if let data = try? ServerDates.encoder().encode(state) { try? data.write(to: file) }
+                    }
+                }
+            }
             if arguments.contains("-demo-held") {
                 Task { await server.holdChanges(for: .seconds(600)) }
             }
@@ -191,6 +231,18 @@
                 PlannedAlert(
                     key: "holiday", title: "Holiday", startsAt: midnight, alertAt: midnight, type: AlertType.none,
                     endsAt: midnight.addingTimeInterval(86_400), allDay: true),
+                // Two reminders, 1 h and 15 min before, as Neb asked on 2026-12-17.
+                PlannedAlert(
+                    key: "dentist", title: "Dentist", location: "2 Oak Ave", startsAt: at(240), alertAt: at(180),
+                    type: AlertType.notification, endsAt: at(300),
+                    notifications: [
+                        EventNotification(key: "dentist#60", leadMinutes: 60, alertAt: at(180)),
+                        EventNotification(key: "dentist#15", leadMinutes: 15, alertAt: at(225)),
+                    ], leaveBy: true),
+                // Virtual, by its Teams link: 10 and 2 minutes before, Neb's defaults of 2026-12-17.
+                PlannedAlert(
+                    key: "video", title: "Video call", location: "Microsoft Teams Meeting", startsAt: at(330),
+                    alertAt: at(320), type: AlertType.notification, endsAt: at(360), remindersSet: false),
             ]
         }
 
@@ -234,6 +286,11 @@
                         hour: 4,
                         minute: 45),
                     .off(id: UUID(uuidString: "00000000-0000-4000-8000-000000000085")!, from: day(4), to: day(4)),
+                    // Stretch is off for the next 2 rings from the day after the off day.
+                    .step(
+                        UUID(uuidString: "00000000-0000-4000-8000-000000000082")!,
+                        id: UUID(uuidString: "00000000-0000-4000-8000-000000000086")!, from: day(5), to: day(6),
+                        offsetMinutes: nil, span: .init(count: 2, unit: .rings)),
                 ])
         }
 
@@ -293,6 +350,28 @@
                         id: UUID(uuidString: "00000000-0000-4000-8000-000000000094")!, label: "Moisturizer",
                         offsetMinutes: 3),
                 ])
+        }
+
+        /// Neb's night skincare steps as his iPhone showed them on
+        /// 2026-12-21 at 19:58. The step editor drew a step after a long name
+        /// wider than the screen and cut both of its edges: "After Tretinoin
+        /// cream, on dry skin" held its title on one line.
+        static func skincare(now: Date) -> Routine {
+            let steps: [(String, Int, Int)] = [
+                ("Hyaluronic cream", 1, 1), ("Tretinoin cream, on dry skin", 24, 2), ("Under eye cream", 5, 1),
+                ("Murad moisturizer (purple jar)", 3, 1),
+                // Its first word was cut off in his screenshot.
+                ("Night cream", 1, 1),
+            ]
+            return Routine(
+                id: UUID(uuidString: "00000000-0000-4000-8000-0000000000a0")!, label: "Skincare",
+                hour: 21, minute: 45, days: [1, 2, 3, 4, 5, 6, 7],
+                steps: steps.enumerated().map { index, step in
+                    RoutineStep(
+                        id: UUID(uuidString: String(format: "00000000-0000-4000-8000-0000000000a%d", index + 1))!,
+                        label: step.0, offsetMinutes: step.1, everyDays: step.2,
+                        startsOn: step.2 > 1 ? StepDays.text(now) : nil)
+                })
         }
 
         /// Pills at the current minute, every day. Skip me and Take
@@ -517,6 +596,46 @@
         func request() async -> AlarmPermission {
             asked.withLock { $0 = true }
             return .allowed
+        }
+    }
+
+    /// `-demo-alarm-list`: AlarmKit's own list of this app's alarms, each
+    /// as its key, state, and time, read every second, for a UI test to
+    /// read what AlarmKit holds.
+    struct DemoSystemAlarms: View {
+        static var on: Bool { ProcessInfo.processInfo.arguments.contains("-demo-alarm-list") }
+        @State private var text = ""
+
+        var body: some View {
+            Text(text)
+                .font(.system(size: 1))
+                .opacity(0.02)
+                .accessibilityIdentifier("demo-system-alarms")
+                .accessibilityLabel(text.isEmpty ? "none" : text)
+                .allowsHitTesting(false)
+                .task {
+                    while !Task.isCancelled {
+                        text = Self.read()
+                        try? await Task.sleep(for: .seconds(1))
+                    }
+                }
+        }
+
+        static func read() -> String {
+            let alarms = (try? AlarmManager.shared.alarms) ?? []
+            let clock = DateFormatter()
+            clock.locale = Locale(identifier: "en_US_POSIX")
+            clock.dateFormat = "HH:mm:ss"
+            return alarms.map { alarm in
+                let when: String
+                switch alarm.schedule {
+                case .fixed(let date): when = clock.string(from: date)
+                case .relative(let relative): when = "\(relative.time.hour):\(relative.time.minute) repeating"
+                default: when = "?"
+                }
+                return "\(alarm.id.uuidString.prefix(8)) \(alarm.state) \(when)"
+            }
+            .sorted().joined(separator: "; ")
         }
     }
 #endif

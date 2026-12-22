@@ -19,7 +19,7 @@ final class WidgetUITests: XCTestCase {
 
     /// Starts the demo, which writes the widgets' snapshot, then goes home.
     private func launchDemo() -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         app.launchArguments = ["-demo"]
         start(app, in: self)
         // The Calendar tab is up once the demo's first sync is done, and the

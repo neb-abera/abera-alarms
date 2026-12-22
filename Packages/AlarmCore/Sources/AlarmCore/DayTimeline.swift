@@ -23,7 +23,11 @@ public struct TravelEstimate: Equatable, Hashable, Sendable {
 public struct LeaveBy: Equatable, Hashable, Sendable {
     public var event: PlannedAlert
     public var at: Date
-    public var travel: TravelEstimate
+    /// Nil until Maps has worked out the trip: the time is then the start
+    /// less the arrival buffer alone.
+    public var travel: TravelEstimate?
+    /// The notification under the event's leave key: Done, Skip, a Delay.
+    public var note: EventNotification?
 }
 
 /// Why a row on the day needs a look.
@@ -48,6 +52,8 @@ public struct DayItem: Identifiable, Equatable, Sendable {
         /// A date an exception turns the routine off.
         case off(Routine, RoutineException, day: CivilDate)
         case event(PlannedAlert, allDay: Bool)
+        /// One reminder of an event, at the time it rings.
+        case notification(PlannedAlert, EventNotification)
         case leaveBy(LeaveBy)
     }
 
@@ -66,6 +72,20 @@ public struct DayPlan: Equatable, Sendable {
     public var items: [DayItem]
     /// The day's first timed event with a place, when it has one.
     public var firstPlace: PlannedAlert?
+
+    /// The events whose trip Maps should work out: the first with a place,
+    /// and every other one that rings its time to leave.
+    public var places: [PlannedAlert] {
+        var places = firstPlace.map { [$0] } ?? []
+        for item in items {
+            if case .event(let event, _) = item.kind, event.leaveBy, event.effectiveMode == .inPerson,
+                event.key != firstPlace?.key, !(event.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+            {
+                places.append(event)
+            }
+        }
+        return places
+    }
 }
 
 /// The day view: routine rings, their steps, and calendar events on one
@@ -156,6 +176,28 @@ public enum DayTimeline {
                     conflicts: [], sounds: event.isAlarm))
         }
 
+        // Each reminder of an event, on the day it rings: a reminder a day
+        // ahead sits on the day before its event.
+        // An event in person gets ready and leaves: the trip from Maps, the
+        // arrival buffer, and the get-ready lead, as Neb set on 2026-12-17.
+        for event in state.alerts where !event.skipped && !isAllDay(event, calendar: calendar) {
+            let trip = travel[event.key]
+            for note in event.notifications(trip: trip?.seconds, settings: state.phone) where inDay(note.ringsAt) {
+                if note.kind == .leaveBy {
+                    let leave = LeaveBy(event: event, at: note.ringsAt, travel: trip, note: note)
+                    items.append(
+                        DayItem(
+                            id: "leave-" + event.key, at: note.ringsAt, kind: .leaveBy(leave), conflicts: [],
+                            sounds: note.pending))
+                } else {
+                    items.append(
+                        DayItem(
+                            id: "note-" + note.key, at: note.ringsAt, kind: .notification(event, note), conflicts: [],
+                            sounds: note.pending))
+                }
+            }
+        }
+
         // Rings inside a timed event.
         let meetings = events.filter { isMeeting($0, calendar: calendar) }
         var inside: [String: Int] = [:]
@@ -172,14 +214,21 @@ public enum DayTimeline {
             }
         }
 
-        // Leave by the first event with a place.
+        // The first event with a place: a routine that ends too late to leave
+        // for it is flagged. Its time to leave is listed, silent, when it does
+        // not ring its own.
         let first = firstPlace(events, calendar: calendar)
-        if let first, let trip = travel[first.key] {
-            let leave = LeaveBy(event: first, at: first.startsAt.addingTimeInterval(-trip.seconds), travel: trip)
-            items.append(
-                DayItem(id: "leave-" + first.key, at: leave.at, kind: .leaveBy(leave), conflicts: [], sounds: false))
+        if let first {
+            let trip = travel[first.key]
+            let at = first.leaveAt(trip: trip?.seconds, settings: state.phone)
+            let leave = LeaveBy(event: first, at: at, travel: trip, note: nil)
+            if !first.leaveBy || first.type == AlertType.none, trip != nil, inDay(at) {
+                items.append(
+                    DayItem(id: "leave-" + first.key, at: at, kind: .leaveBy(leave), conflicts: [], sounds: false))
+            }
             let deadline = leave.at.addingTimeInterval(-TimeInterval(bufferMinutes * 60))
-            for (_, cycle) in cycles where cycle.at >= start && cycle.at < first.startsAt {
+            // Flagged only once Maps knows the trip.
+            for (_, cycle) in cycles where trip != nil && cycle.at >= start && cycle.at < first.startsAt {
                 // The last ring of the routine that will sound: a ring marked
                 // Done still has its steps, a skipped one has none.
                 let ringSounds = !outcomes.rings.contains(cycle.key) && !stopped.contains(cycle.key)
@@ -220,8 +269,22 @@ public enum DayTimeline {
         var entries: [Entry] = []
         var seen = Set<String>()
         var planned: [Date] = []
-        var probe = schedule.nextFire(after: from.addingTimeInterval(-2 * 86_400), calendar: calendar)
-        while let ring = probe, ring < through.addingTimeInterval(86_400), planned.count < 2000 {
+        // How far before the day a ring can start and still reach into it.
+        // A ring on a weekday reaches back 2 days and ahead 1. One that
+        // repeats every few minutes walks only the rings whose steps or delay
+        // can reach the day, plus 2 hours: from 2 days back, the first 2,000
+        // rings of one every minute all fell before the day, and the Agenda
+        // showed no ring of it on any day (2026-12-21).
+        var back: TimeInterval = 2 * 86_400
+        var ahead: TimeInterval = 86_400
+        if routine.repeatMode == .interval {
+            let steps = routine.steps.map(\.offsetMinutes) + routine.exceptions.compactMap(\.offsetMinutes)
+            let reach = (steps.max() ?? 0) + max(routine.delays.values.max() ?? 0, 0) + 120
+            back = min(back, TimeInterval(reach * 60))
+            ahead = 0
+        }
+        var probe = schedule.nextFire(after: from.addingTimeInterval(-back), calendar: calendar)
+        while let ring = probe, ring < through.addingTimeInterval(ahead), planned.count < 5000 {
             planned.append(ring)
             probe = schedule.nextFire(after: ring, calendar: calendar)
         }
@@ -254,10 +317,11 @@ public enum DayTimeline {
         switch kind {
         case .off: 0
         case .leaveBy: 1
-        case .event: 2
-        case .ring: 3
-        case .step: 4
-        case .resting: 5
+        case .notification: 2
+        case .event: 3
+        case .ring: 4
+        case .step: 5
+        case .resting: 6
         }
     }
 
@@ -281,6 +345,7 @@ public enum DayTimeline {
         events
             .filter {
                 !isAllDay($0, calendar: calendar) && !($0.location ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                    && $0.effectiveMode == .inPerson
             }
             .min { ($0.startsAt, $0.key) < ($1.startsAt, $1.key) }
     }

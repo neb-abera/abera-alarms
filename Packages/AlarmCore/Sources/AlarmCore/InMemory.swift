@@ -121,7 +121,10 @@ public actor MemoryUploads: BackgroundUploading {
 
 /// abera.tech's alerts API in memory: the same routes, the same answers.
 public actor FakeAlertsServer: HTTPTransport {
-    public var state: AlertsState
+    public var state: AlertsState { didSet { kept?(state) } }
+    /// Called with the state after each change, so a UI test's abera.tech
+    /// keeps what the phone sent across a relaunch.
+    private var kept: (@Sendable (AlertsState) -> Void)?
     public var token: String
     public var offline = false
     /// How long each request takes, as on a slow or failing connection.
@@ -191,6 +194,7 @@ public actor FakeAlertsServer: HTTPTransport {
         }
     }
 
+    public func keep(_ save: @escaping @Sendable (AlertsState) -> Void) { kept = save }
     public func setOffline(_ offline: Bool) { self.offline = offline }
     public func setLatency(_ latency: Duration) { self.latency = latency }
     public func setState(_ state: AlertsState) { self.state = state }
@@ -482,6 +486,14 @@ public actor FakeAlertsServer: HTTPTransport {
         let body = request.httpBody.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
         let key = body["key"] ?? ""
         let listed = state.alerts.firstIndex { $0.key == key }
+        // A reminder of an event: "<event key>#<lead>", "#leave", or "#ready".
+        // abera.tech stores one the phone works out the first time it is marked.
+        if key.contains("#"), let owner = state.alerts.firstIndex(where: { key.hasPrefix($0.key + "#") }) {
+            state.alerts[owner] = state.alerts[owner].noting(key) { _ in }
+        }
+        let noted = state.alerts.indices.lazy.compactMap { index in
+            self.state.alerts[index].notifications.firstIndex { $0.key == key }.map { (index, $0) }
+        }.first
 
         switch (method, path) {
         case ("GET", "/api/alerts/status"):
@@ -494,6 +506,30 @@ public actor FakeAlertsServer: HTTPTransport {
             state.routineRings[index].acknowledgedAt = Date()
             state.routineRings[index].acknowledgedVia = body["via"]
             acknowledgements.append(key)
+        case ("POST", "/api/alerts/ack") where noted != nil:
+            state.alerts[noted!.0].notifications[noted!.1].acknowledged = true
+            acknowledgements.append(key)
+        case ("POST", "/api/alerts/skip") where noted != nil:
+            state.alerts[noted!.0].notifications[noted!.1].skipped = true
+        case ("POST", "/api/alerts/unskip") where noted != nil:
+            state.alerts[noted!.0].notifications[noted!.1].skipped = false
+        case ("POST", "/api/alerts/delay"):
+            guard let data = request.httpBody,
+                let delay = try? ServerDates.decoder().decode(AlertsClient.NotificationDelay.self, from: data),
+                (1...RoutineDelay.minutes.upperBound).contains(delay.minutes)
+            else { return respond(request, 400, Data()) }
+            if let owner = state.alerts.firstIndex(where: { delay.key.hasPrefix($0.key + "#") }) {
+                state.alerts[owner] = state.alerts[owner].noting(delay.key) { _ in }
+            }
+            guard
+                let (index, at) = state.alerts.indices.lazy.compactMap({ index in
+                    self.state.alerts[index].notifications.firstIndex { $0.key == delay.key }.map { (index, $0) }
+                }).first
+            else { return respond(request, 404, Data()) }
+            let note = state.alerts[index].notifications[at]
+            state.alerts[index].notifications[at].delayedTo =
+                delay.until
+                ?? max(now(), note.ringsAt).addingTimeInterval(TimeInterval(delay.minutes * 60))
         case ("POST", "/api/alerts/ack"):
             guard let index = listed else { return respond(request, 404, Data()) }
             state.alerts[index].acknowledged = true
@@ -573,6 +609,25 @@ public actor FakeAlertsServer: HTTPTransport {
                 state.alerts[i].alertAt = start.addingTimeInterval(-lead)
                 if let minutes = edit.durationMinutes {
                     state.alerts[i].endsAt = start.addingTimeInterval(Double(minutes) * 60)
+                }
+                if let leaveBy = edit.leaveBy { state.alerts[i].leaveBy = leaveBy }
+                if let mode = edit.mode { state.alerts[i].mode = EventMode(rawValue: mode) }
+                if let leads = edit.leads {
+                    state.alerts[i].remindersSet = true
+                    let key = state.alerts[i].key
+                    state.alerts[i].notifications = leads.map { lead in
+                        EventNotification(
+                            key: EventNotification.key(event: key, lead: lead), leadMinutes: lead,
+                            alertAt: start.addingTimeInterval(-Double(lead) * 60))
+                    }
+                    if let earliest = leads.max() {
+                        state.alerts[i].alertAt = start.addingTimeInterval(-Double(earliest) * 60)
+                    }
+                } else {
+                    for n in state.alerts[i].notifications.indices {
+                        let lead = Double(state.alerts[i].notifications[n].leadMinutes ?? 0) * 60
+                        state.alerts[i].notifications[n].alertAt = start.addingTimeInterval(-lead)
+                    }
                 }
             }
             edits.append(edit)

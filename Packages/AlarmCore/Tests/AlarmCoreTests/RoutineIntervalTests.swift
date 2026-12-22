@@ -433,7 +433,8 @@ import Testing
         let today = CivilDate(year: 2026, month: 11, day: 25)!
         #expect(
             RoutineDraft(hour: 6, minute: 0).repeatNote(today: today)
-                == "No repeat. It rings on the next day at this time until you stop it, then switches off.")
+                == "No repeat. It rings once, the next time the clock shows this time, until you stop it. Then it deletes itself."
+        )
         #expect(
             RoutineDraft(hour: 6, minute: 0, days: [2, 4]).repeatNote(today: today)
                 == "Repeats: Tue Thu. It rings until you stop it.")

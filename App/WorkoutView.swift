@@ -46,6 +46,7 @@ struct WorkoutView: View {
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Timer")
+            .barBackdrops()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .background { AudioProbe() }

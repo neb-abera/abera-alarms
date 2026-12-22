@@ -210,7 +210,8 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
         // A step counts its days from the stamp's day, as abera.tech does:
         // a ring the clocks moved past midnight keeps the steps of its own day.
         let day = StepDays.date(String(stamp.prefix(10)), calendar: calendar) ?? planned
-        let steps = RoutineStep.ringing(routine.steps, on: day, calendar: calendar).map { step, minutes in
+        let steps = RoutineStep.ringing(routine.steps(forStamp: stamp), on: day, calendar: calendar).map {
+            step, minutes in
             StepRing(
                 step: step, at: at.addingTimeInterval(TimeInterval(minutes * 60)),
                 key: stepKey(routineID: routine.id, stamp: stamp, stepID: step.id))

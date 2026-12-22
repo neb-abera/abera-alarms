@@ -281,7 +281,7 @@ extension RoutineDraft {
         if repeatMode == .weekdays, days.isEmpty {
             return every > 1
                 ? "Choose the days it rings on."
-                : "No repeat. It rings on the next day at this time until you stop it, then switches off."
+                : "No repeat. It rings once, the next time the clock shows this time, until you stop it. Then it deletes itself."
         }
         let text = Routine.repeatText(repeatMode: repeatMode, every: every, unit: unit, days: days)
         if repeatMode == .weekdays, every <= 1 { return "Repeats: \(text). It rings until you stop it." }

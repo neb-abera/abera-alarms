@@ -475,10 +475,11 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(
             app.buttons["edit-length-unit"].firstMatch.label.contains("hours"),
             app.buttons["edit-length-unit"].firstMatch.label)
-        XCTAssertEqual(app.textFields["event-lead-amount"].value as? String, "3")
+        // The editor lists the reminder as the first of the event's reminders.
+        XCTAssertEqual(app.textFields["event-lead-0-amount"].value as? String, "3")
         XCTAssertTrue(
-            app.buttons["event-lead-unit"].firstMatch.label.contains("hours"),
-            app.buttons["event-lead-unit"].firstMatch.label)
+            app.buttons["event-lead-0-unit"].firstMatch.label.contains("hours"),
+            app.buttons["event-lead-0-unit"].firstMatch.label)
     }
 
     /// The Rings picker and the unit menus open in Edit Event as they do
@@ -489,7 +490,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
         XCTAssertTrue(poll(10) { standup.label.contains("Set on this phone") }, standup.label)
-        standup.tap()
+        tapRow(standup, in: app)
         let rings = app.buttons["event-type"].firstMatch
         XCTAssertTrue(rings.waitForExistence(timeout: 5), app.debugDescription)
         // Past a second, so the row has redrawn at least once.
@@ -501,15 +502,16 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(once.exists, "the Rings picker closed by itself")
         once.tap()
         XCTAssertTrue(waitFor(rings, labelContaining: "Once"), rings.label)
-        choose("hours", from: "event-lead-unit", in: app)
-        XCTAssertTrue(waitFor(app.buttons["event-lead-unit"].firstMatch, labelContaining: "hours"))
+        // The editor of an event lists its reminders: the first one's unit.
+        choose("hours", from: "event-lead-0-unit", in: app)
+        XCTAssertTrue(waitFor(app.buttons["event-lead-0-unit"].firstMatch, labelContaining: "hours"))
     }
 
     func testTurningAnEventsAlertOffInTheEditor() {
         let app = launch()
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
-        standup.tap()
+        tapRow(standup, in: app)
         let alert = app.switches["event-alert"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         XCTAssertEqual(alert.value as? String, "1")
@@ -527,7 +529,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch("-demo-invited")
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
-        standup.tap()
+        tapRow(standup, in: app)
         let alert = app.switches["event-alert"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.switches.firstMatch.tap()
@@ -629,7 +631,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch()
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
-        standup.tap()
+        tapRow(standup, in: app)
         let title = app.textFields["edit-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap()
@@ -642,7 +644,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch("-demo-started")
         let drill = row(app, "drill")
         XCTAssertTrue(drill.waitForExistence(timeout: 10))
-        drill.tap()
+        tapRow(drill, in: app)
         let title = app.textFields["edit-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap()
@@ -657,9 +659,10 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch()
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
-        standup.tap()
+        tapRow(standup, in: app)
         let delete = app.buttons["delete-event"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["save-event"].waitForExistence(timeout: 5))
+        reach(delete, in: app)
         delete.tap()
         // The dialog's button, not the form's own Delete Event under it.
         let confirm = app.buttons.matching(
@@ -717,7 +720,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch("-demo-held")
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
-        standup.tap()
+        tapRow(standup, in: app)
         let title = app.textFields["edit-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap()
@@ -729,7 +732,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         // Deleted from the editor: off the list on the tap.
         let lunch = row(app, "lunch")
         XCTAssertTrue(lunch.waitForExistence(timeout: 5), app.debugDescription)
-        lunch.tap()
+        tapRow(lunch, in: app)
         let delete = app.buttons["delete-event"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
@@ -803,7 +806,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch("-demo-invited")
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
-        standup.tap()
+        tapRow(standup, in: app)
         let title = app.textFields["edit-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.tap()
@@ -891,10 +894,10 @@ final class AlarmsUITests: AlarmsUITestCase {
         let added = routine(app, "Alarm")
         XCTAssertTrue(added.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(added.label.contains("Alarm, Every 97 minutes"), added.label)
-        XCTAssertTrue(waitFor(added, labelContaining: "Rings in ", timeout: 15), added.label)
+        XCTAssertTrue(waitFor(ringClock(app, "Alarm"), labelContaining: "Rings in ", timeout: 15), app.debugDescription)
 
         // The editor opens on what was saved.
-        added.tap()
+        tapRow(added, in: app)
         XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(amount.value as? String, "97")
         XCTAssertTrue(
@@ -936,7 +939,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch(tab: nil)
         let wake = routine(app, "Wake")
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
-        wake.tap()
+        tapRow(wake, in: app)
         let note = app.staticTexts["repeat-note"]
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         XCTAssertEqual(note.label, "Repeats: Weekdays. It rings until you stop it.")
@@ -1025,11 +1028,11 @@ final class AlarmsUITests: AlarmsUITestCase {
         let toggle = app.switches["routine-switch-Wake"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         XCTAssertEqual(toggle.value as? String, "1")
-        toggle.switches.firstMatch.tap()
+        tapRow(toggle.switches.firstMatch, in: app)
         XCTAssertTrue(waitFor(toggle, value: "0"))
         // A tap on the switch never opens the editor.
         XCTAssertFalse(app.buttons["save-routine"].exists)
-        toggle.switches.firstMatch.tap()
+        tapRow(toggle.switches.firstMatch, in: app)
         XCTAssertTrue(waitFor(toggle, value: "1"))
         XCTAssertFalse(app.buttons["save-routine"].exists)
     }
@@ -1039,7 +1042,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let toggle = app.switches["routine-switch-Wake"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 20))
         XCTAssertTrue(waitFor(toggle, value: "1"))
-        toggle.switches.firstMatch.tap()
+        tapRow(toggle.switches.firstMatch, in: app)
         // The demo server answers after 8 s. The switch reads off while the
         // change is still sending, so it moved before the answer. A 2 s
         // limit failed twice on 2026-10-28 on the Xcode 27 runner, where
@@ -1069,7 +1072,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let toggle = app.switches["routine-switch-Alarm"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(waitFor(toggle, value: "1"))
-        toggle.switches.firstMatch.tap()
+        tapRow(toggle.switches.firstMatch, in: app)
         XCTAssertTrue(waitFor(toggle, value: "0"))
         let line = app.descendants(matching: .any)["routine-sync-Alarm"].firstMatch
         XCTAssertTrue(waitFor(line, labelContaining: "Sends when online"), app.debugDescription)
@@ -1080,7 +1083,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch(tab: nil)
         let wake = routine(app, "Wake")
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
-        wake.tap()
+        tapRow(wake, in: app)
         let label = app.textFields["routine-label"]
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
         // The label sits below the repeat rows.
@@ -1094,7 +1097,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let gym = routine(app, "Gym")
         XCTAssertTrue(gym.waitForExistence(timeout: 10), app.debugDescription)
 
-        gym.tap()
+        tapRow(gym, in: app)
         let delete = app.buttons["delete-routine"]
         // It sits below the Steps section.
         XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
@@ -1175,7 +1178,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch(tab: "Countdowns")
         let home = countdown(app, "Home")
         XCTAssertTrue(home.waitForExistence(timeout: 10), app.debugDescription)
-        home.tap()
+        tapRow(home, in: app)
         let delete = app.buttons["delete-countdown"]
         reach(delete, in: app)
         delete.tap()
@@ -1190,7 +1193,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch()
         let standup = row(app, "standup")
         XCTAssertTrue(standup.waitForExistence(timeout: 10))
-        standup.tap()
+        tapRow(standup, in: app)
         let delete = app.buttons["delete-event"]
         reach(delete, in: app)
         delete.tap()
@@ -1203,7 +1206,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch(tab: "Countdowns")
         let home = countdown(app, "Home")
         XCTAssertTrue(home.waitForExistence(timeout: 10))
-        home.tap()
+        tapRow(home, in: app)
         let label = app.textFields["countdown-label"]
         XCTAssertTrue(label.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["countdown-zone"].firstMatch.label.contains("Asia/Amman"))
@@ -1237,7 +1240,7 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertTrue(flight.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(flight.label.contains("Alarm at this time"), flight.label)
 
-        flight.tap()
+        tapRow(flight, in: app)
         let saved = app.switches["countdown-alarm"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertEqual(saved.value as? String, "1")
@@ -1462,11 +1465,12 @@ final class AlarmsUITests: AlarmsUITestCase {
         let app = launch(tab: nil)
         let wake = routine(app, "Wake")
         XCTAssertTrue(wake.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitFor(wake, labelContaining: "Rings in "), wake.label)
-        let first = wake.label
-        XCTAssertTrue(waitForChange(wake, from: first), "the clock did not tick: \(first)")
-        let weekend = routine(app, "Weekend")
-        XCTAssertFalse(weekend.label.contains("Rings in"), weekend.label)
+        let wakeClock = ringClock(app, "Wake")
+        XCTAssertTrue(waitFor(wakeClock, labelContaining: "Rings in "), app.debugDescription)
+        let first = wakeClock.label
+        XCTAssertTrue(waitForChange(wakeClock, from: first), "the clock did not tick: \(first)")
+        XCTAssertTrue(routine(app, "Weekend").exists, app.debugDescription)
+        XCTAssertFalse(ringClock(app, "Weekend").exists, ringClock(app, "Weekend").label)
     }
 
     func testACalendarAlarmCountsDownToItsAlert() {
