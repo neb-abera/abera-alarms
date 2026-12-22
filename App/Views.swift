@@ -499,9 +499,15 @@ struct SpanField: View {
                 }
             }
         } else {
+            // The title wraps and the number and unit keep their width, so
+            // the row is never wider than the screen. Held to one line at its
+            // full width, "After Tretinoin cream, on dry skin" ran 360 pt in
+            // a 323 pt row on Neb's iPhone, and iOS centered the step's whole
+            // row and cut both of its edges (2026-12-21, 19:58).
             HStack {
-                Text(title).lineLimit(1).fixedSize()
-                Spacer()
+                Text(title)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 amount
                 unit
             }
