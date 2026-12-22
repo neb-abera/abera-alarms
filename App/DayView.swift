@@ -90,11 +90,15 @@ struct DayView: View {
                             }
                         }
                     }
-                    // Opens at the next thing to go off.
+                    // Opens at the next thing to go off, on whichever day it
+                    // falls. Looking at today alone, an evening with nothing
+                    // left opened at the top of today's past rows, and six
+                    // Agenda tests failed on main after 21:10 UTC
+                    // (CI, 2026-12-22).
                     .onAppear {
-                        if let next = plans.first?.items.first(where: { $0.at >= context.date }) {
-                            reader.scrollTo(next.id, anchor: .top)
-                        }
+                        let next = plans.lazy.flatMap { $0.items.filter(\.drawnOnItsOwn) }
+                            .first { $0.at >= context.date }
+                        if let next { reader.scrollTo(next.id, anchor: .top) }
                     }
                 }
                 // A new home address or travel mode asks Maps again.

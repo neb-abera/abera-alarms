@@ -871,14 +871,16 @@ final class AppModel {
     /// Whether one ring's steps are open: his choice for that ring, else
     /// open when the ring is today or has rung. The Agenda and the Alarms
     /// tab read the same choice, so a ring opened on one is open on both.
-    func stepsOpen(_ routine: Routine, cycle: RoutineCycle, at now: Date) -> Bool {
-        AlarmList.isOpen(routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices)
+    /// A ring with a flagged step opens by default (`AlarmList.isOpen`).
+    func stepsOpen(_ routine: Routine, cycle: RoutineCycle, at now: Date, flagged: Bool = false) -> Bool {
+        AlarmList.isOpen(
+            routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices, flagged: flagged)
     }
 
     /// Opens or closes one ring's steps. A choice holds until its day has passed.
-    func toggleSteps(_ routine: Routine, cycle: RoutineCycle, at now: Date) {
+    func toggleSteps(_ routine: Routine, cycle: RoutineCycle, at now: Date, flagged: Bool = false) {
         var choices = stepsOpenChoices
-        choices[cycle.key] = !stepsOpen(routine, cycle: cycle, at: now)
+        choices[cycle.key] = !stepsOpen(routine, cycle: cycle, at: now, flagged: flagged)
         let yesterday = CivilDate(now, in: .current).adding(days: -1) ?? CivilDate(now, in: .current)
         stepsOpenChoices = AlarmList.pruned(choices, from: yesterday)
         UserDefaults.standard.set(stepsOpenChoices, forKey: Self.stepsOpenKey)
