@@ -45,6 +45,7 @@
 		B6911E0572F1689B6487B830 /* pulse.caf in Resources */ = {isa = PBXBuildFile; fileRef = 6825764355CCF69E47B68355 /* pulse.caf */; };
 		BAD1171ACB15FA680E814E50 /* AberaAlarmsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF32BE35666133BE9BB5CF35 /* AberaAlarmsApp.swift */; };
 		C5431ABE1FEFBBC9267CEA6A /* TabLayoutUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ABE2EE340BA567492912FDA /* TabLayoutUITests.swift */; };
+		7E63064B46E11F36C78EEBAA /* EditorWidthUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 799CBCA394DCEB5244977EFD /* EditorWidthUITests.swift */; };
 		C81C7FC1A755EA1434881AD4 /* AlarmsUITestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC4CDEF9F7BB45B20F91D236 /* AlarmsUITestCase.swift */; };
 		CDFF3E835C13A95FAA6E6D1C /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D1EAB7B27CD3EB5A7CF344 /* WidgetStore.swift */; };
 		DB15419C87DF8B5D7C88D72E /* AlarmCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5C1DB0A5BDFD4210EC59B6A7 /* AlarmCore */; };
@@ -99,6 +100,7 @@
 		18942D83DFFA3BC6C8B7F613 /* WidgetFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFeed.swift; sourceTree = "<group>"; };
 		1AB8C6AD30D64F7BB5F2BD47 /* AlarmKitScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmKitScheduler.swift; sourceTree = "<group>"; };
 		1ABE2EE340BA567492912FDA /* TabLayoutUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabLayoutUITests.swift; sourceTree = "<group>"; };
+		799CBCA394DCEB5244977EFD /* EditorWidthUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorWidthUITests.swift; sourceTree = "<group>"; };
 		1B571278D349722D70FF8D3E /* RoutinesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutinesView.swift; sourceTree = "<group>"; };
 		1DDA1691D4C9004212B0B36B /* RulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesView.swift; sourceTree = "<group>"; };
 		1E414D4650C857B71B2B474A /* AlarmsWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmsWidget.swift; sourceTree = "<group>"; };
@@ -268,6 +270,7 @@
 				3179CE1167CE3557099D7FB4 /* LockScreenUITests.swift */,
 				C2DF61F07935743E8020FBCF /* StepsUITests.swift */,
 				1ABE2EE340BA567492912FDA /* TabLayoutUITests.swift */,
+				799CBCA394DCEB5244977EFD /* EditorWidthUITests.swift */,
 				623B559993B81E3C4B0E358B /* WarmUpUITests.swift */,
 				025F773C291EF10998E2C4D1 /* WidgetUITests.swift */,
 			);
@@ -411,6 +414,7 @@
 				553E2EA9D3289A567DEB63B3 /* LockScreenUITests.swift in Sources */,
 				909E842F3570E144227CAC43 /* StepsUITests.swift in Sources */,
 				C5431ABE1FEFBBC9267CEA6A /* TabLayoutUITests.swift in Sources */,
+				7E63064B46E11F36C78EEBAA /* EditorWidthUITests.swift in Sources */,
 				26314729ED620EADBDA0FEC9 /* WarmUpUITests.swift in Sources */,
 				B0E2A30BA559F3109C963896 /* WidgetUITests.swift in Sources */,
 			);
