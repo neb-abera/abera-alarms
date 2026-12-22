@@ -50,10 +50,13 @@ public enum AlarmList {
     }
 
     /// Steps show by default when the ring they list is today or has rung,
-    /// and the alarm is on.
+    /// and the alarm is on. A delayed ring counts by the day it was planned
+    /// for: today's ring delayed past midnight is still today's.
     public static func openByDefault(_ routine: Routine, cycle: RoutineCycle?, now: Date, calendar: Calendar) -> Bool {
         guard routine.enabled, let cycle else { return false }
+        let planned = cycle.planned(in: routine) ?? cycle.at
         return cycle.at <= now || calendar.isDate(cycle.at, inSameDayAs: now)
+            || calendar.isDate(planned, inSameDayAs: now)
     }
 
     /// Open or closed: his own choice for this ring when he made one, else

@@ -188,6 +188,8 @@ struct RoutinesView: View {
                     UndoDeleteBar(model: model, deleted: deleted)
                 }
             }
+            // Outside the Undo bar's inset, so the backdrop fills only the tab bar's.
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
                 // Scrolled, the title squeezed between the buttons read "Al..."
@@ -196,9 +198,11 @@ struct RoutinesView: View {
                     Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(selecting ? "Done" : "Select") {
+                    Button {
                         selecting.toggle()
                         selected = []
+                    } label: {
+                        Text(selecting ? "Done" : "Select")
                     }
                     .disabled(model.routines.isEmpty && !selecting)
                     .accessibilityIdentifier("select-routines")

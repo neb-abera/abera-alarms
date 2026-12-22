@@ -490,12 +490,26 @@ struct CompletionSheet: View {
     @State private var camera = false
     @State private var storedPhoto: Data?
     @State private var photoError: String?
+    /// The step's name, saved when the field is left. Neb asked on
+    /// 2026-12-19 to rename a step from the page its tap opens.
+    @State private var name = ""
 
     private var done: RoutineCompletion? { model.completion(routine, ring) }
+
+    private func saveName() {
+        let name = name
+        Task { await model.renameStep(ring.step, in: routine, to: name) }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("Name") {
+                    TextField("Step name", text: $name)
+                        .submitLabel(.done)
+                        .onSubmit(saveName)
+                        .accessibilityIdentifier("step-name-field")
+                }
                 Section {
                     LabeledContent("Rings", value: ring.at.formatted(date: .abbreviated, time: .shortened))
                     if let done {
@@ -551,8 +565,11 @@ struct CompletionSheet: View {
                     }
                 }
             }
-            .navigationTitle(ring.step.label)
+            .navigationTitle(name.isEmpty ? ring.step.label : name)
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { if name.isEmpty { name = ring.step.label } }
+            // Cancel, Check Off, or a swipe down: a changed name is kept.
+            .onDisappear(perform: saveName)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -1015,5 +1032,44 @@ private struct StepButtonLabel: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text)
+    }
+}
+
+/// A step's name on its row, or the field that renames it in place after
+/// Rename in the step's menu. Neb asked on 2026-12-19: a tap on a step
+/// opened its check-off sheet, which had no name field. Return or a tap
+/// away saves. A blank name keeps the old one.
+struct StepNameText: View {
+    let label: String
+    let struck: Bool
+    @Binding var renaming: Bool
+    /// "<label>-<stamp>", as the row's other controls name it.
+    let id: String
+    let save: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if renaming {
+            TextField("Step name", text: $text)
+                .submitLabel(.done)
+                .focused($focused)
+                .onAppear {
+                    text = label
+                    focused = true
+                }
+                .onSubmit(finish)
+                .onChange(of: focused) { _, now in if !now { finish() } }
+                .accessibilityLabel("Name of \(label)")
+                .accessibilityIdentifier("rename-field-\(id)")
+        } else {
+            Text(label).strikethrough(struck)
+        }
+    }
+
+    private func finish() {
+        guard renaming else { return }
+        renaming = false
+        save(text)
     }
 }

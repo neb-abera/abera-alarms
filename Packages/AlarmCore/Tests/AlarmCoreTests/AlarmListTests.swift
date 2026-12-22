@@ -58,6 +58,20 @@ import Testing
         #expect(!AlarmList.openByDefault(night, cycle: nil, now: at(10, 0), calendar: calendar))
     }
 
+    /// A ring planned for today and delayed past midnight is still today's
+    /// ring, so its steps stay open. On CI at 23:42 on 2026-12-20 Gym's
+    /// 23:42 ring was delayed 30 minutes to 00:12 and its steps closed.
+    @Test func stepsStayOpenWhenADelayMovesTodaysRingPastMidnight() throws {
+        var late = routine(6, "late", 23, 30, days: [1, 2, 3, 4, 5, 6, 7])
+        late.delays = ["2026-11-21T23:30": 30]
+        let now = at(23, 40)
+        let state = AlertsState(routines: [late])
+        let cycle = try #require(RoutineCycle.shown(late, in: state, now: now, window: 3600, calendar: calendar))
+        #expect(cycle.stamp == "2026-11-21T23:30")
+        #expect(cycle.at == at(0, 0, day: 22))
+        #expect(AlarmList.openByDefault(late, cycle: cycle, now: now, calendar: calendar))
+    }
+
     @Test func hisChoiceHoldsForThatRingAndTheNextStartsFromTheDefault() throws {
         let tomorrow = try #require(RoutineCycle.around(morning, now: at(10, 0), calendar: calendar).next)
         let opened = [tomorrow.key: true]

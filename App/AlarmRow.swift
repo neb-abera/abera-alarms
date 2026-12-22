@@ -207,10 +207,17 @@ struct AlarmRow: View {
             .accessibilityIdentifier(lineID)
     }
 
+    /// A delayed ring names the time it was planned for, and whether that
+    /// time rang. On 2026-12-19 "Delayed 30 min" alone left Neb thinking
+    /// one alarm had rung twice for no reason.
+    private var delayWords: String? {
+        ring?.delayText(in: routine, state: model.state ?? AlertsState(), now: Date(), calendar: .current)
+    }
+
     /// "07:30, wake up, Every day, 5 steps, Delayed 10 min".
     private var lineWords: String {
         var words = [timeText, routine.label, summary]
-        if let ring, let minutes = ring.delay(in: routine) { words.append("Delayed \(RoutineDelay.words(minutes))") }
+        if let delayWords { words.append(delayWords) }
         if let normal { words.append("Changed. Normally \(DayText.time(normal)).") }
         return words.filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -255,8 +262,8 @@ struct AlarmRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let ring, let minutes = ring.delay(in: routine) {
-                Text("Delayed \(RoutineDelay.words(minutes))")
+            if let delayWords {
+                Text(delayWords)
                     .font(.caption)
                     .foregroundStyle(.blue)
             }
@@ -584,6 +591,8 @@ struct AlarmStepRows: View {
 
     /// "" on Alarms, "day-" on the Agenda.
     private var prefix: String { place == .agenda ? "day-" : "" }
+    /// The step whose name is a text field on its row, if any.
+    @State private var renaming: UUID?
 
     var body: some View {
         let rings = Dictionary(cycle.steps.map { ($0.step.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -611,16 +620,23 @@ struct AlarmStepRows: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(step.label)
+                StepNameText(
+                    label: step.label, struck: false, renaming: renamingBinding(step),
+                    id: "\(prefix)\(step.label)-\(cycle.stamp)"
+                ) { name in
+                    Task { await model.renameStep(step, in: routine, to: name) }
+                }
                 Text("Not this time. \(step.restingWords(on: day) ?? "")")
                     .font(.caption)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: renaming == step.id ? .contain : .combine)
             .accessibilityIdentifier("\(prefix)resting-step-\(step.label)-\(cycle.stamp)")
             Spacer()
             // The same button as a step that rings this time, so a resting
             // step can move, separate, or go (Neb, 2026-12-03).
             Menu {
+                Button("Rename", systemImage: "pencil") { renaming = step.id }
+                    .accessibilityIdentifier("menu-rename-step")
                 moveButtons(step)
                 Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(step) }
                 Button("Delete Step", systemImage: "trash", role: .destructive) {
@@ -664,8 +680,12 @@ struct AlarmStepRows: View {
                 .accessibilityIdentifier("\(prefix)check-\(ring.step.label)-\(cycle.stamp)")
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(ring.step.label)
-                            .strikethrough(done != nil)
+                        StepNameText(
+                            label: ring.step.label, struck: done != nil,
+                            renaming: renamingBinding(ring.step), id: "\(prefix)\(ring.step.label)-\(cycle.stamp)"
+                        ) { name in
+                            Task { await model.renameStep(ring.step, in: routine, to: name) }
+                        }
                         TimelineView(Ticking.schedule(ticking)) { context in
                             let status = StepText.status(ring, done: done, now: context.date)
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -681,15 +701,21 @@ struct AlarmStepRows: View {
                                 .foregroundStyle(.blue)
                         }
                     }
-                    .accessibilityElement(children: .combine)
+                    // The field stays its own element while it is open, so
+                    // VoiceOver and a UI test reach it.
+                    .accessibilityElement(children: renaming == ring.step.id ? .contain : .combine)
                     .accessibilityIdentifier("\(prefix)step-\(ring.step.label)-\(cycle.stamp)")
                     Spacer()
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { actions.openStep(cycle, ring) }
+                .onTapGesture { if renaming != ring.step.id { actions.openStep(cycle, ring) } }
                 // In view on the row: Neb could not find the swipe or the long
                 // press that separate and delete a step (2026-12-02).
                 Menu {
+                    // Rename makes the name a field on the row, as Files does
+                    // (Neb chose the menu over a pencil on each row, 2026-12-19).
+                    Button("Rename", systemImage: "pencil") { renaming = ring.step.id }
+                        .accessibilityIdentifier("menu-rename-step")
                     Button("Note or Photo", systemImage: "square.and.pencil") { actions.openStep(cycle, ring) }
                     if routine.repeats {
                         Button("Change for a While…", systemImage: "calendar.badge.clock") {
@@ -730,6 +756,10 @@ struct AlarmStepRows: View {
         }
         // No long-press menu: holding a step lifts it to drag. The button
         // at the end of the row holds every item that menu held.
+    }
+
+    private func renamingBinding(_ step: RoutineStep) -> Binding<Bool> {
+        Binding(get: { renaming == step.id }, set: { renaming = $0 ? step.id : nil })
     }
 
     /// Move Up and Move Down, offered only where the step can go. Neb

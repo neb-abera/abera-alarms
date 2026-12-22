@@ -25,6 +25,12 @@ public enum CountdownRepeat: String, Codable, CaseIterable, Sendable, Hashable {
         return every == 1 ? one : "\(one)s"
     }
 
+    /// The Repeats menu's name for it: "Never", or "Every" and the unit.
+    /// The Every row beside the menu gives the count.
+    public var menuLabel: String {
+        self == .none ? "Never" : "Every \(unit(1))"
+    }
+
     /// "Every 2 weeks", "Every year". Nil when it does not repeat.
     public func describe(every: Int) -> String? {
         guard self != .none else { return nil }

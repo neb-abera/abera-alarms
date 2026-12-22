@@ -97,7 +97,7 @@ class AlarmsUITestCase: XCTestCase {
         more.tap()
         let row = app.cells.staticTexts[tab].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
-        row.tap()
+        tapRow(row, in: app)
     }
 
     /// Opens a unit menu and picks an option, never the other unit menu's own button.
@@ -141,8 +141,7 @@ class AlarmsUITestCase: XCTestCase {
     func edit(_ label: String, in app: XCUIApplication) {
         let more = app.buttons["routine-\(label)-more"]
         reach(more, in: app)
-        XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
-        more.tap()
+        tapRow(more, in: app)
         let edit = app.buttons["menu-edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5), app.debugDescription)
         edit.tap()
@@ -153,6 +152,34 @@ class AlarmsUITestCase: XCTestCase {
     func openRing(_ ringID: String, in app: XCUIApplication) {
         let chevron = app.buttons["\(ringID)-steps"]
         if chevron.exists, chevron.value as? String == "Closed" { chevron.tap() }
+    }
+
+    /// Taps a list row, or a control on one, once it sits clear of the tab
+    /// bar. The tab view's hard scroll edge takes touches on what lies under
+    /// it, while XCUITest still reads a row there as hittable. Commute
+    /// (y 722 to 857) and Shower (y 767, bar at 791) were tapped there on
+    /// CI on 2026-12-20 and 2026-12-21, and nothing opened. Short drags lift
+    /// the row without jumping past it. A row that cannot clear the bar
+    /// fails here, since a person could not reach it either. A bar under a
+    /// sheet is not hittable, and its rows are left alone.
+    /// scripts/check-row-taps.sh fails a test that taps a row another way.
+    func tapRow(_ row: XCUIElement, in app: XCUIApplication, at offset: CGVector? = nil) {
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        let bar = app.tabBars.firstMatch
+        if bar.exists && bar.isHittable && !bar.frame.isEmpty {
+            let edge = bar.frame.minY - 8
+            let middle = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            for _ in 0..<6 where row.frame.maxY > edge {
+                middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -180)))
+            }
+            XCTAssertLessThanOrEqual(
+                row.frame.maxY, edge, "\(row) stays under the tab bar:\n\(app.debugDescription)")
+        }
+        if let offset {
+            row.coordinate(withNormalizedOffset: offset).tap()
+        } else {
+            row.tap()
+        }
     }
 
     /// One short drag of the alarm editor, about a quarter of the screen,

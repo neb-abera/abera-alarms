@@ -238,7 +238,7 @@ final class LargeTextUITests: AlarmsUITestCase {
         }
         let delay = app.buttons["ring-delay-Gym"]
         scroll(to: delay, in: app)
-        delay.tap()
+        tapRow(delay, in: app)
         let label = app.staticTexts["Delay by"].firstMatch
         XCTAssertTrue(label.waitForExistence(timeout: 10), app.debugDescription)
         showsWhole(label, "Delay by", .body, in: app)

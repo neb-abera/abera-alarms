@@ -210,6 +210,15 @@ struct AcknowledgeRoutineIntent: LiveActivityIntent {
         time.end()
     }
 
+    /// `work`'s answer, with the same time asked of iOS.
+    static func run<Answer: Sendable>(_ name: String, _ work: () async -> Answer) async -> Answer {
+        let time = BackgroundTime()
+        time.id = UIApplication.shared.beginBackgroundTask(withName: name) { time.end() }
+        let answer = await work()
+        time.end()
+        return answer
+    }
+
     private func end() {
         guard id != .invalid else { return }
         UIApplication.shared.endBackgroundTask(id)

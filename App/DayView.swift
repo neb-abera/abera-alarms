@@ -107,6 +107,7 @@ struct DayView: View {
                 }
             }
             .navigationTitle("Agenda")
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

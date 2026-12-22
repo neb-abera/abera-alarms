@@ -3,6 +3,7 @@
     import AlarmKit
     import Foundation
     import Synchronization
+    import SwiftUI
     import UIKit
 
     /// The app with abera.tech and AlarmKit in memory, for the UI tests and
@@ -44,6 +45,9 @@
     /// `-demo-exception` adds Run every day at 05:30 with Stretch 10 minutes
     /// after, at 04:45 for the next 3 days from tomorrow, off the day after,
     /// and a change that ended yesterday, which no longer applies.
+    /// `-demo-keep` keeps abera.tech's state in a file across launches, so a
+    /// test sees what the phone sent after a relaunch. `-demo-keep-fresh`
+    /// starts that file over.
     /// `-demo-empty` starts with no events, alarms, or countdowns.
     /// `-demo-refused` refuses every change to an alarm, a check-off, or a
     /// countdown, and the history read fails. `-demo-calendar-refused`
@@ -57,6 +61,12 @@
     enum Demo {
         static let token = "aat_" + String(repeating: "D", count: 43)
         static let link = "aberaalarms://pair#token=\(token)"
+
+        /// abera.tech's state for `-demo-keep`.
+        static var keptState: URL {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("demo-server.json")
+        }
 
         static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> Dependencies? {
             guard arguments.contains("-demo") else { return nil }
@@ -82,6 +92,20 @@
                 initial.alerts += dayEvents(now: dayStart(now: Date()))
                 initial.alerts.sort { $0.startsAt < $1.startsAt }
             }
+            if arguments.contains("-demo-long-day") {
+                // Twelve events tomorrow, hourly from 09:00, so tomorrow's
+                // list overflows the screen at any hour and any text size.
+                let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+                let nine = Calendar.current.startOfDay(for: tomorrow).addingTimeInterval(9 * 3600)
+                initial.alerts += (0..<12).map { hour in
+                    let start = nine.addingTimeInterval(Double(hour) * 3600)
+                    return PlannedAlert(
+                        key: "long-\(hour)", title: "Meeting \(hour + 1)", startsAt: start,
+                        alertAt: start.addingTimeInterval(-300), type: AlertType.none,
+                        endsAt: start.addingTimeInterval(1800))
+                }
+                initial.alerts.sort { $0.startsAt < $1.startsAt }
+            }
             if arguments.contains("-demo-exception") {
                 initial.routines.append(run(now: Date()))
                 initial.routines.append(commute(now: Date()))
@@ -94,10 +118,25 @@
             }
             if arguments.contains("-demo-calendar-refused") { initial.calendarWrite = "Google refused the write." }
             initial.horizon = Date().addingTimeInterval(48 * 3600)
+            let keep = arguments.contains("-demo-keep") || arguments.contains("-demo-keep-fresh")
+            if arguments.contains("-demo-keep-fresh") { try? FileManager.default.removeItem(at: keptState) }
+            if keep, let data = try? Data(contentsOf: keptState),
+                let saved = try? ServerDates.decoder().decode(AlertsState.self, from: data)
+            {
+                initial = saved
+            }
             let server = FakeAlertsServer(
                 state: initial, token: token,
                 offline: arguments.contains("-demo-offline"),
                 latency: arguments.contains("-demo-slow") ? .seconds(8) : .zero)
+            if keep {
+                let file = keptState
+                Task {
+                    await server.keep { state in
+                        if let data = try? ServerDates.encoder().encode(state) { try? data.write(to: file) }
+                    }
+                }
+            }
             if arguments.contains("-demo-held") {
                 Task { await server.holdChanges(for: .seconds(600)) }
             }
@@ -528,6 +567,46 @@
         func request() async -> AlarmPermission {
             asked.withLock { $0 = true }
             return .allowed
+        }
+    }
+
+    /// `-demo-alarm-list`: AlarmKit's own list of this app's alarms, each
+    /// as its key, state, and time, read every second, for a UI test to
+    /// read what AlarmKit holds.
+    struct DemoSystemAlarms: View {
+        static var on: Bool { ProcessInfo.processInfo.arguments.contains("-demo-alarm-list") }
+        @State private var text = ""
+
+        var body: some View {
+            Text(text)
+                .font(.system(size: 1))
+                .opacity(0.02)
+                .accessibilityIdentifier("demo-system-alarms")
+                .accessibilityLabel(text.isEmpty ? "none" : text)
+                .allowsHitTesting(false)
+                .task {
+                    while !Task.isCancelled {
+                        text = Self.read()
+                        try? await Task.sleep(for: .seconds(1))
+                    }
+                }
+        }
+
+        static func read() -> String {
+            let alarms = (try? AlarmManager.shared.alarms) ?? []
+            let clock = DateFormatter()
+            clock.locale = Locale(identifier: "en_US_POSIX")
+            clock.dateFormat = "HH:mm:ss"
+            return alarms.map { alarm in
+                let when: String
+                switch alarm.schedule {
+                case .fixed(let date): when = clock.string(from: date)
+                case .relative(let relative): when = "\(relative.time.hour):\(relative.time.minute) repeating"
+                default: when = "?"
+                }
+                return "\(alarm.id.uuidString.prefix(8)) \(alarm.state) \(when)"
+            }
+            .sorted().joined(separator: "; ")
         }
     }
 #endif

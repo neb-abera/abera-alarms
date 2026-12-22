@@ -142,6 +142,28 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertFalse(app.tabBars.buttons["Day"].exists)
     }
 
+    /// A step on the Agenda is renamed from the page its tap opens. The
+    /// name reaches abera.tech and holds across a relaunch. Neb asked on
+    /// 2026-12-19.
+    func testAStepIsRenamedFromItsPageOnTheAgenda() {
+        let app = launch("-demo-day", "-demo-keep-fresh", tab: "Agenda")
+        let shower = starting(app, "day-step-Shower-")
+        XCTAssertTrue(revealRow(shower, in: app), app.debugDescription)
+        tapRow(shower, in: app)
+        let name = app.textFields["step-name-field"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
+        replace(name, with: "Cold shower\n", in: app)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(starting(app, "day-step-Cold shower-").waitForExistence(timeout: 5), app.debugDescription)
+
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        app.terminate()
+        app.launchArguments = ["-demo", "-demo-keep"]
+        app.launch()
+        open("Agenda", in: app)
+        XCTAssertTrue(revealRow(starting(app, "day-step-Cold shower-"), in: app), app.debugDescription)
+    }
+
     func testRingsStepsRemindersTheTimeToLeaveAndEventsShowInTheOrderTheyGoOff() {
         let app = launch("-demo-day", tab: "Agenda")
         let ring = starting(app, "day-ring-Get ready-")
@@ -238,7 +260,7 @@ final class DayUITests: AlarmsUITestCase {
 
         let delay = starting(app, "fix-delay-routine:")
         scrollTo(delay, in: app)
-        delay.tap()
+        tapRow(delay, in: app)
         // The delay moves the ring and every step past the meeting: no flag is left.
         XCTAssertTrue(waitForGone(conflict(app, containing: "Rings during")), app.debugDescription)
         XCTAssertFalse(any(app, "conflict-event-sync").exists)
@@ -252,7 +274,7 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Agenda")
         let skip = starting(app, "fix-skip-routine:")
         XCTAssertTrue(revealRow(skip, in: app), app.debugDescription)
-        skip.tap()
+        tapRow(skip, in: app)
         XCTAssertTrue(waitForGone(conflict(app, containing: "Rings during")), app.debugDescription)
         let mark = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'day-ring-Get ready-' AND identifier ENDSWITH '-mark'")
@@ -270,7 +292,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(earlier.exists, app.debugDescription)
         // Dress ends at 45, leave at 50 less 10 to spare: 5 minutes over.
         XCTAssertTrue(earlier.label.contains("This Day"), earlier.label)
-        earlier.tap()
+        tapRow(earlier, in: app)
         // The ring's line says it moved, and from when.
         let ring = starting(app, "day-ring-Get ready-")
         scrollTo(ring, in: app)
@@ -282,7 +304,7 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Agenda")
         let check = starting(app, "day-check-Shower-")
         XCTAssertTrue(revealRow(check, in: app), app.debugDescription)
-        check.tap()
+        tapRow(check, in: app)
         XCTAssertTrue(waitFor(check, labelContaining: "Undo Shower"))
         let done = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'day-ring-Get ready-' AND identifier ENDSWITH '-done'")
@@ -303,7 +325,7 @@ final class DayUITests: AlarmsUITestCase {
         let menu = app.buttons["day-event-type-lunch"]
         scrollTo(menu, in: app, swipes: 20)
         XCTAssertTrue(menu.exists, app.debugDescription)
-        menu.tap()
+        tapRow(menu, in: app)
         let off = app.buttons["Off"]
         XCTAssertTrue(off.waitForExistence(timeout: 5))
         off.tap()
@@ -316,7 +338,7 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Agenda")
         let hour = any(app, "day-note-dentist#60")
         XCTAssertTrue(revealRow(hour, in: app), app.debugDescription)
-        hour.tap()
+        tapRow(hour, in: app)
         let first = app.textFields["event-lead-0-amount"]
         XCTAssertTrue(first.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(first.value as? String, "1")
@@ -350,7 +372,7 @@ final class DayUITests: AlarmsUITestCase {
         let mode = app.buttons["day-event-mode-video"]
         scrollTo(mode, in: app)
         XCTAssertTrue(mode.label.hasPrefix("Virtual, found from the event"), mode.label)
-        mode.tap()
+        tapRow(mode, in: app)
         XCTAssertTrue(waitFor(app.buttons["day-event-mode-video"], labelContaining: "In person"), app.debugDescription)
         XCTAssertTrue(waitForGone(any(app, "day-note-video#10")), app.debugDescription)
         let ready = any(app, "day-note-video#ready")
@@ -417,7 +439,7 @@ final class DayUITests: AlarmsUITestCase {
             defer { last = now }
             return now == last
         }
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).tap()
+        tapRow(row, in: app, at: CGVector(dx: 0.3, dy: 0.25))
         let title = app.textFields["edit-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(title.value as? String, "Lunch")
@@ -430,7 +452,7 @@ final class DayUITests: AlarmsUITestCase {
         let menu = app.buttons["day-event-type-lunch"]
         scrollTo(menu, in: app, swipes: 20)
         XCTAssertTrue(menu.exists, app.debugDescription)
-        menu.tap()
+        tapRow(menu, in: app)
         let ring = app.buttons["Ring until stopped"]
         XCTAssertTrue(ring.waitForExistence(timeout: 5))
         ring.tap()
@@ -460,7 +482,7 @@ final class DayUITests: AlarmsUITestCase {
         let off = any(app, "day-off-Run-\(day(4))")
         scrollTo(off, in: app, swipes: 25)
         XCTAssertTrue(off.exists, app.debugDescription)
-        off.tap()
+        tapRow(off, in: app)
         let add = app.buttons["add-exception"]
         reach(add, in: app)
         XCTAssertTrue(add.exists, app.debugDescription)
@@ -544,7 +566,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(note.exists, app.debugDescription)
         XCTAssertTrue(note.label.contains("For the \(span)"), note.label)
         // Open it from the note and delete it.
-        note.tap()
+        tapRow(note, in: app)
         let delete = app.buttons["delete-exception"]
         reach(delete, in: app)
         delete.tap()
@@ -563,7 +585,7 @@ final class DayUITests: AlarmsUITestCase {
         let more = starting(app, "more-step-Stretch-")
         reach(more, in: app)
         XCTAssertTrue(more.exists, app.debugDescription)
-        more.tap()
+        tapRow(more, in: app)
         let change = app.buttons["menu-change-step"]
         XCTAssertTrue(change.waitForExistence(timeout: 5), app.debugDescription)
         change.tap()
@@ -628,11 +650,11 @@ final class DayUITests: AlarmsUITestCase {
         // Last on the list after 07:00, when Commute next rings tomorrow.
         let commute = routine(app, "Commute")
         scrollTo(commute, in: app)
-        commute.tap()
+        tapRow(commute, in: app)
         let row = any(app, "exception-0")
         reach(row, in: app)
         XCTAssertTrue(row.label.contains("Rings at \(clock(8, 0))"), row.label)
-        row.tap()
+        tapRow(row, in: app)
         let saturdayButton = app.buttons["exception-day-6"]
         XCTAssertTrue(saturdayButton.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(saturdayButton.value as? String, "On")
@@ -674,7 +696,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(revealRow(ring, in: app), app.debugDescription)
         let more = app.buttons["day-ring-Once-\(date)T06:00-more"]
         XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
-        more.tap()
+        tapRow(more, in: app)
         XCTAssertTrue(app.buttons["menu-edit"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["menu-change"].exists, app.debugDescription)
         app.buttons["menu-edit"].tap()
@@ -770,7 +792,7 @@ final class DayUITests: AlarmsUITestCase {
         // From the editor: at this size an alarm's row is taller than the screen.
         let commute = routine(app, "Commute")
         scrollTo(commute, in: app)
-        commute.tap()
+        tapRow(commute, in: app)
         let add = app.buttons["add-exception"]
         reach(add, in: app)
         add.tap()
