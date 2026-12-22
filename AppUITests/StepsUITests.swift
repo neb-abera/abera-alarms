@@ -369,6 +369,12 @@ final class StepsUITests: AlarmsUITestCase {
         delete.tap()
         XCTAssertTrue(waitForGone(step), app.debugDescription)
         XCTAssertFalse(weekend.exists, "a deleted step does not come back as an alarm")
+        // Undo puts the step back in its place, at its time (#131).
+        XCTAssertEqual(app.staticTexts["deleted-text"].label, "Deleted Weekend")
+        app.buttons["undo-delete"].tap()
+        let back = first(app, "step-Weekend-")
+        XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(back.label.contains(clock(5, 42)), back.label)
     }
 
     /// Making an alarm a step, from its editor, and separating it again

@@ -640,7 +640,7 @@ struct AlarmStepRows: View {
                 moveButtons(step)
                 Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(step) }
                 Button("Delete Step", systemImage: "trash", role: .destructive) {
-                    Task { await model.deleteStep(step, from: routine) }
+                    Task { await model.delete(.step(step, of: routine)) }
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -727,7 +727,7 @@ struct AlarmStepRows: View {
                     Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(ring.step) }
                         .accessibilityIdentifier("menu-separate-step")
                     Button("Delete Step", systemImage: "trash", role: .destructive) {
-                        Task { await model.deleteStep(ring.step, from: routine) }
+                        Task { await model.delete(.step(ring.step, of: routine)) }
                     }
                     .accessibilityIdentifier("menu-delete-step")
                 } label: {
@@ -749,7 +749,7 @@ struct AlarmStepRows: View {
         .foregroundStyle(routine.enabled ? .primary : .secondary)
         .swipeActions {
             Button("Delete", role: .destructive) {
-                Task { await model.deleteStep(ring.step, from: routine) }
+                Task { await model.delete(.step(ring.step, of: routine)) }
             }
             Button("Separate") { actions.separate(ring.step) }
                 .tint(.blue)

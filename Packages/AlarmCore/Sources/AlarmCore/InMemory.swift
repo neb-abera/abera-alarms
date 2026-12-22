@@ -145,6 +145,10 @@ public actor FakeAlertsServer: HTTPTransport {
     /// Off: a server from before the restore route, which answers 404.
     private var restores = true
     public func setRestores(_ on: Bool) { restores = on }
+    /// Countdowns and events deleted here, kept for a restore, as
+    /// abera.tech keeps them a day. Events by "<key> <scope>".
+    private var deletedCountdowns: [Countdown] = []
+    private var deletedEvents: [String: [PlannedAlert]] = [:]
     public private(set) var edits: [EventEdit] = []
     public private(set) var deletions: [String] = []
     /// "<token> <environment>" as the phone last registered it.
@@ -639,8 +643,17 @@ public actor FakeAlertsServer: HTTPTransport {
                 return respond(request, 409, Data(#"{"detail":"\#(refusal)"}"#.utf8))
             }
             let event = Self.event(of: key)
-            state.alerts.removeAll { scope == .series ? Self.event(of: $0.key) == event : $0.key == key }
+            let gone: (PlannedAlert) -> Bool = { scope == .series ? Self.event(of: $0.key) == event : $0.key == key }
+            deletedEvents["\(key) \(scope.rawValue)"] = state.alerts.filter(gone)
+            state.alerts.removeAll(where: gone)
             deletions.append("\(key) \(scope.rawValue)")
+        case ("POST", "/api/alerts/events/restore"):
+            // As abera.tech: the event comes back with its reminders.
+            // `restores` off acts as a server before the route.
+            guard restores, let scope = body["scope"], let back = deletedEvents.removeValue(forKey: "\(key) \(scope)")
+            else { return respond(request, 404, Data()) }
+            state.alerts.append(contentsOf: back)
+            state.alerts.sort { $0.alertAt < $1.alertAt }
         case ("PUT", _) where path.hasSuffix("/delay"):
             return delay(request, path: path, remove: false)
         case ("DELETE", _) where path.hasSuffix("/delay"):
@@ -739,7 +752,15 @@ public actor FakeAlertsServer: HTTPTransport {
             sortCountdowns()
         case ("DELETE", _) where path.hasPrefix("/api/alerts/countdowns/"):
             guard let index = countdownIndex(path) else { return respond(request, 404, Data()) }
-            state.countdowns.remove(at: index)
+            deletedCountdowns.append(state.countdowns.remove(at: index))
+        case ("POST", _) where path.hasPrefix("/api/alerts/countdowns/") && path.hasSuffix("/restore"):
+            // As abera.tech: the countdown comes back under its own id.
+            let id = path.split(separator: "/").dropLast().last.flatMap { UUID(uuidString: String($0)) }
+            guard restores, let id, let index = deletedCountdowns.firstIndex(where: { $0.id == id }) else {
+                return respond(request, 404, Data())
+            }
+            state.countdowns.append(deletedCountdowns.remove(at: index))
+            sortCountdowns()
         case ("PUT", "/api/alerts/devices/me/push"):
             guard let token = body["apnsToken"], PushToken.isValid(token),
                 let environment = body["environment"], PushEnvironment(rawValue: environment) != nil

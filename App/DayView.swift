@@ -107,6 +107,7 @@ struct DayView: View {
                 }
             }
             .navigationTitle("Agenda")
+            .undoDeleteBar(model)
             .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {

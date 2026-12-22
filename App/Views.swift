@@ -178,6 +178,8 @@ struct AlarmsView: View {
             // A hard edge under the bar, so a row scrolled up does not show
             // through the buttons (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
+            .undoDeleteBar(model)
+            // Outside the Undo bar's inset, so the backdrop fills only the tab bar's.
             .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
@@ -304,11 +306,9 @@ struct EventRow: View {
             }
         }
         .confirmationDialog(
-            "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
+            "Delete which \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
         ) {
             DeleteChoices(model: model, alert: alert)
-        } message: {
-            Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
         }
         .swipeActions {
             if !alert.isPending {
@@ -319,9 +319,15 @@ struct EventRow: View {
 
     @ViewBuilder private var swipeButtons: some View {
         // Red, without the destructive role: that role makes the list
-        // start removing the row, and the dialog below goes with it.
-        Button("Delete") { confirmingDelete = true }
-            .tint(.red)
+        // start removing the row, and a repeating event's dialog goes with it.
+        Button("Delete") {
+            if alert.recurring {
+                confirmingDelete = true
+            } else {
+                Task { await model.delete(.event(alert, scope: .occurrence)) }
+            }
+        }
+        .tint(.red)
         if alert.skipped {
             Button("Unskip") { Task { await model.unskip(alert) } }
                 .tint(.blue)
@@ -429,7 +435,9 @@ struct TypeMenu: View {
     }
 }
 
-/// Delete this event, or every event in its series when it repeats.
+/// Delete this event, or every event in its series when it repeats. The
+/// question is only which: one tap deletes, and Undo follows on the tab
+/// (Neb, 2026-12-21). An event that does not repeat skips it.
 struct DeleteChoices: View {
     @Bindable var model: AppModel
     let alert: PlannedAlert
@@ -446,7 +454,7 @@ struct DeleteChoices: View {
 
     /// The event goes from the list on the tap, and abera.tech deletes it after.
     private func delete(_ scope: EditScope) {
-        Task { await model.deleteEvent(alert, scope: scope) }
+        Task { await model.delete(.event(alert, scope: scope)) }
         done()
     }
 }
@@ -736,17 +744,23 @@ struct EventEditor: View {
                         Text(problem).foregroundStyle(.red)
                     }
                     Section {
-                        // The dialog hangs on the button, so iOS shows it there.
-                        // On the form it opened 470 pt above (pass of 2026-12-18).
-                        Button("Delete Event", role: .destructive) { confirmingDelete = true }
-                            .accessibilityIdentifier("delete-event")
-                            .confirmationDialog(
-                                "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
-                            ) {
-                                DeleteChoices(model: model, alert: alert) { dismiss() }
-                            } message: {
-                                Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
+                        // A repeating event asks which, in a dialog that hangs on
+                        // the button, so iOS shows it there. On the form it
+                        // opened 470 pt above (pass of 2026-12-18).
+                        Button("Delete Event", role: .destructive) {
+                            if alert.recurring {
+                                confirmingDelete = true
+                            } else {
+                                Task { await model.delete(.event(alert, scope: .occurrence)) }
+                                dismiss()
                             }
+                        }
+                        .accessibilityIdentifier("delete-event")
+                        .confirmationDialog(
+                            "Delete which \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
+                        ) {
+                            DeleteChoices(model: model, alert: alert) { dismiss() }
+                        }
                     }
                 }
                 .task {

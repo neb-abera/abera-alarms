@@ -8,7 +8,6 @@ struct CountdownsView: View {
     @Bindable var model: AppModel
     @State private var adding = false
     @State private var editing: Countdown?
-    @State private var deleting: Countdown?
     /// A refused save, opened again in the editor once the editor that
     /// sent it has closed.
     @State private var reopened: AppModel.RefusedCountdown?
@@ -36,11 +35,15 @@ struct CountdownsView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { editing = countdown }
                         .swipeActions {
-                            Button("Delete", role: .destructive) { deleting = countdown }
+                            // One tap, then Undo, as every delete (Neb, 2026-12-21).
+                            Button("Delete", role: .destructive) {
+                                Task { await model.delete(.countdown(countdown)) }
+                            }
                         }
                 }
             }
             .navigationTitle("Countdowns")
+            .undoDeleteBar(model)
             .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
@@ -87,31 +90,6 @@ struct CountdownsView: View {
                 editing = nil
                 reopened = refused
             }
-            .confirmDelete($deleting, model: model)
-        }
-    }
-}
-
-extension View {
-    /// Asks before a countdown is deleted, from a swipe or the editor.
-    func confirmDelete(_ countdown: Binding<Countdown?>, model: AppModel, then done: @escaping () -> Void = {})
-        -> some View
-    {
-        confirmationDialog(
-            "Delete \(countdown.wrappedValue?.label ?? "this countdown")?",
-            isPresented: Binding(
-                get: { countdown.wrappedValue != nil }, set: { if !$0 { countdown.wrappedValue = nil } }),
-            titleVisibility: .visible,
-            presenting: countdown.wrappedValue
-        ) { target in
-            // Off the list on the tap. A refusal puts it back and says so.
-            Button("Delete Countdown", role: .destructive) {
-                Task { await model.deleteCountdown(target) }
-                done()
-            }
-            .accessibilityIdentifier("confirm-delete-countdown")
-        } message: { _ in
-            Text("It is deleted on abera.tech and every paired phone.")
         }
     }
 }
@@ -175,7 +153,6 @@ struct CountdownEditor: View {
     @State private var alarm: Bool
     @State private var repeats: CountdownRepeat
     @State private var every: Int
-    @State private var deleting: Countdown?
     /// Why abera.tech refused this sheet's last save, when it reopened with it.
     let refusal: String?
 
@@ -253,12 +230,12 @@ struct CountdownEditor: View {
                 }
                 if let countdown {
                     Section {
-                        // The dialog hangs on the button, so iOS shows it there.
-                        // On the form it opened 421 pt above, over the date
-                        // (pass of 2026-12-18).
-                        Button("Delete Countdown", role: .destructive) { deleting = countdown }
-                            .accessibilityIdentifier("delete-countdown")
-                            .confirmDelete($deleting, model: model) { dismiss() }
+                        // One tap, then Undo on the tab (Neb, 2026-12-21).
+                        Button("Delete Countdown", role: .destructive) {
+                            Task { await model.delete(.countdown(countdown)) }
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("delete-countdown")
                     }
                 }
             }
