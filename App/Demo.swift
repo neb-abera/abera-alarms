@@ -75,6 +75,7 @@
             if arguments.contains("-demo-step-soon") { initial.routines.append(pills(now: Date())) }
             if arguments.contains("-demo-ring-soon") { initial.routines.append(gym(now: Date())) }
             if arguments.contains("-demo-alternate") { initial.routines.append(night(now: Date())) }
+            if arguments.contains("-demo-skincare") { initial.routines.append(skincare(now: Date())) }
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
@@ -332,6 +333,28 @@
                         id: UUID(uuidString: "00000000-0000-4000-8000-000000000094")!, label: "Moisturizer",
                         offsetMinutes: 3),
                 ])
+        }
+
+        /// Neb's night skincare steps as his iPhone showed them on
+        /// 2026-12-21 at 19:58. The step editor drew a step after a long name
+        /// wider than the screen and cut both of its edges: "After Tretinoin
+        /// cream, on dry skin" held its title on one line.
+        static func skincare(now: Date) -> Routine {
+            let steps: [(String, Int, Int)] = [
+                ("Hyaluronic cream", 1, 1), ("Tretinoin cream, on dry skin", 24, 2), ("Under eye cream", 5, 1),
+                ("Murad moisturizer (purple jar)", 3, 1),
+                // Its first word was cut off in his screenshot.
+                ("Night cream", 1, 1),
+            ]
+            return Routine(
+                id: UUID(uuidString: "00000000-0000-4000-8000-0000000000a0")!, label: "Skincare",
+                hour: 21, minute: 45, days: [1, 2, 3, 4, 5, 6, 7],
+                steps: steps.enumerated().map { index, step in
+                    RoutineStep(
+                        id: UUID(uuidString: String(format: "00000000-0000-4000-8000-0000000000a%d", index + 1))!,
+                        label: step.0, offsetMinutes: step.1, everyDays: step.2,
+                        startsOn: step.2 > 1 ? StepDays.text(now) : nil)
+                })
         }
 
         /// Pills at the current minute, every day. Skip me and Take
