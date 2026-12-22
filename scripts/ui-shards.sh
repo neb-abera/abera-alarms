@@ -62,10 +62,12 @@ WARM_UP=WarmUpUITests
 # tests were cut into four shards of about 50 minutes each, by time.
 # The two delayed-ring tests wait out 4 to 7 minutes each (2026-12-19), so
 # they run with the system shard's rings.
+# On 2026-12-22 main's tests plus LeaveAtOnceUITests put steps at 56.4
+# minutes, over its 56. One of LeaveAtOnce's three rings runs in system.
 SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/3 StepsUITests:1/2 EditorWidthUITests:1/2
 mixed only AlarmsUITests:2/3 DecimalHoursUITests LargeTextUITests WidgetUITests EditorWidthUITests:2/2
-system only DayUITests LockScreenUITests DelayRingUITests
-steps skip AlarmsUITests:1/3 AlarmsUITests:2/3 StepsUITests:1/2 EditorWidthUITests DecimalHoursUITests LargeTextUITests WidgetUITests DayUITests LockScreenUITests DelayRingUITests}"
+system only DayUITests LockScreenUITests DelayRingUITests LeaveAtOnceUITests:1/3
+steps skip AlarmsUITests:1/3 AlarmsUITests:2/3 StepsUITests:1/2 EditorWidthUITests DecimalHoursUITests LargeTextUITests WidgetUITests DayUITests LockScreenUITests DelayRingUITests LeaveAtOnceUITests:1/3}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3
