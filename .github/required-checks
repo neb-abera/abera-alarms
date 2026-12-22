@@ -16,6 +16,7 @@ check app (build and UI tests, Xcode 26.5, screens)
 check app (build and UI tests, Xcode 26.5, steps)
 check app (build and UI tests, Xcode 26.5, system)
 check app (build and UI tests, Xcode 26.5, mixed)
+check app (compile, Xcode 26.5)
 check dependency review
 check attribution (no AI credit in commits)
 check analyze (swift)
