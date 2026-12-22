@@ -67,9 +67,16 @@ final class EditorWidthUITests: AlarmsUITestCase {
         XCTAssertTrue(list.waitForExistence(timeout: 10), "\(sheet): no list\n\(app.debugDescription)")
         var seen: Set<String> = []
         var last = ""
-        for _ in 0..<40 {
+        for page in 0..<40 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.6))
             let now = offenders(in: app)
+            // The default size's screens, kept for the review page.
+            if size == Self.sizes[0] {
+                let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                shot.name = "\(sheet) \(page)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
             for offender in now.found where seen.insert(offender).inserted {
                 XCTFail("\(sheet) at \(size): \(offender)")
             }
