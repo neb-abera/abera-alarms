@@ -97,8 +97,10 @@ jobs:
             xcode: "27"
             runner: xcode-27
             shard: system
-            # The shortest shard on this Xcode also runs the AlarmCore tests.
+            # The shortest shard on this Xcode also runs the AlarmCore tests,
+            # and on a pull request it archives the Release build.
             core: true
+            archive: true
           # The Xcode on Neb's Intel MacBook, which Xcode 27 does not support.
           - label: "Xcode 26.5, screens"
             xcode: "26.5"
@@ -168,6 +170,18 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: scripts/test-app.sh "$SHARD"
+
+      # A pull request proves the Release build here, unsigned, in the
+      # shortest Xcode 27 shard. Until 2026-12-22 the TestFlight workflow
+      # did it in a macOS job of its own: from 8 to 22 December that job
+      # took a macOS runner 167 times for a 2.5-minute median run, after a
+      # 26-minute median wait for one. TestFlight still archives, signs and
+      # uploads on main.
+      - name: archive the Release build (unsigned, pull request)
+        if: "!cancelled() && env.SKIP != 'true' && github.event_name == 'pull_request' && matrix.archive"
+        # The job's 80 minutes cap the tests' 70 and this step together.
+        timeout-minutes: 10
+        run: scripts/release.sh archive
 
       - name: test results
         if: env.SKIP != 'true' && (failure() || cancelled())
