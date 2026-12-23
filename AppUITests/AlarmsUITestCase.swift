@@ -157,9 +157,8 @@ class AlarmsUITestCase: XCTestCase {
         app.descendants(matching: .any)["routine-clock-\(label)"].firstMatch
     }
 
-    /// Opens an alarm's editor from its row's ⋯ menu. On the Agenda a tap
-    /// on the line of an alarm with steps opens and closes its steps
-    /// (option C, 2026-12-21). On Alarms it opens the editor too.
+    /// Opens an alarm's editor from its row's ⋯ menu. A tap on the line
+    /// opens it too (option B, 2026-12-23).
     func edit(_ label: String, in app: XCUIApplication) {
         let more = app.buttons["routine-\(label)-more"]
         reach(more, in: app)

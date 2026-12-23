@@ -320,6 +320,28 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(any(app, "ring-mark-Get ready"), labelContaining: "Done"), app.debugDescription)
     }
 
+    /// On the Agenda too, a tap on an alarm with steps opens its editor and
+    /// its chevron opens and closes the steps (option B, Neb, 2026-12-23).
+    func testATapOnAnAlarmWithStepsOnTheAgendaOpensItsEditorAndTheChevronItsSteps() {
+        let app = launch("-demo-ring-soon", tab: "Agenda")
+        let ring = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Gym-' AND NOT identifier ENDSWITH '-more'"))
+            .firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 15), app.debugDescription)
+        let chevron = app.buttons["\(ring.identifier)-steps"]
+        scrollTo(chevron, in: app)
+        XCTAssertTrue(chevron.exists, "Gym has steps: \(app.debugDescription)")
+        let before = chevron.value as? String
+        tapRow(chevron, in: app)
+        XCTAssertTrue(poll(5) { chevron.value as? String != before }, "the chevron did not toggle the steps")
+        XCTAssertFalse(app.buttons["save-routine"].exists, "the chevron opened the editor")
+
+        scrollTo(ring, in: app)
+        tapRow(ring, in: app, at: CGVector(dx: 0.5, dy: 0.3))
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(app.textFields["routine-label"].value as? String, "Gym")
+    }
+
     func testTheEventTypeMenuWorksFromTheAgendaAndTheCalendarTabShowsIt() {
         let app = launch(tab: "Agenda")
         let menu = app.buttons["day-event-type-lunch"]

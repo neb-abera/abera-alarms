@@ -30,8 +30,8 @@ struct AlarmRowActions {
 /// The one view that draws an alarm, on the Agenda and on the Alarms tab
 /// alike. Neb chose option C on 2026-12-21: each alarm is one line with ⋯
 /// for every action, and only the ring under way or next gets Done, Skip,
-/// and Delay as buttons, on one slim line. A tap on the line opens and
-/// closes its steps on the Agenda, and opens the editor on Alarms. He had said at 20:20 on 2026-12-19 that the Day view
+/// and Delay as buttons, on one slim line. A tap on the line opens the
+/// editor and the chevron opens the steps (option B, 2026-12-23). He had said at 20:20 on 2026-12-19 that the Day view
 /// could not collapse steps, that each alarm took too much room, and that
 /// the same alarm had different actions on the two tabs.
 /// `scripts/check-alarm-row.sh` fails if a second view draws an alarm.
@@ -310,7 +310,7 @@ struct AlarmRow: View {
         .transaction { $0.animation = nil }
     }
 
-    /// The chevron that opens and closes the steps, as the line's tap does.
+    /// The chevron that opens and closes the steps.
     private var stepsButton: some View {
         Button(action: toggle) {
             Image(systemName: "chevron.right")
@@ -500,13 +500,13 @@ struct AlarmRow: View {
         }
     }
 
-    /// A tap on the line opens the alarm's editor on Alarms, where the
-    /// chevron opens the steps. On the Agenda it opens and closes the
-    /// steps, and an alarm with none opens its editor. Neb could not open
-    /// a repeating alarm with steps from Alarms on build 2026-12-23: the
-    /// tap opened its steps instead.
+    /// A tap on the line opens the alarm's editor, on both tabs. The
+    /// chevron opens and closes the steps. Neb chose this (option B) on
+    /// 2026-12-23, after he could not open "wake up" or "night routine"
+    /// to edit them: under option C a tap on an alarm with steps opened
+    /// its steps.
     private func tapLine() {
-        if place == .agenda, !routine.steps.isEmpty, cycle != nil { toggle() } else { actions.edit() }
+        actions.edit()
     }
 
     /// The time column, as wide as the widest time this phone writes
