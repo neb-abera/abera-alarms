@@ -1007,6 +1007,22 @@ final class AlarmsUITests: AlarmsUITestCase {
         XCTAssertFalse(app.buttons["delete-selected-routines"].exists, app.debugDescription)
     }
 
+    /// A tap on a repeating alarm with steps opens its editor on Alarms.
+    /// On build 2026-12-23 it opened the steps, and Neb could not edit
+    /// "wake up" or "night routine" from their rows. The chevron opens the
+    /// steps.
+    func testATapOnARepeatingAlarmWithStepsOpensItsEditor() {
+        let app = launch("-demo-ring-soon", tab: nil)
+        let gym = routine(app, "Gym")
+        XCTAssertTrue(gym.waitForExistence(timeout: 10), app.debugDescription)
+        let toggle = app.descendants(matching: .any)["steps-toggle-Gym"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "Gym has steps: \(app.debugDescription)")
+        reach(gym, in: app)
+        tapRow(gym, in: app, at: CGVector(dx: 0.3, dy: 0.2))
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(app.textFields["routine-label"].value as? String, "Gym")
+    }
+
     func testDeleteAllRemovesEveryAlarm() {
         let app = launch(tab: nil)
         XCTAssertTrue(routine(app, "Wake").waitForExistence(timeout: 10))

@@ -31,7 +31,7 @@ struct AlarmRowActions {
 /// alike. Neb chose option C on 2026-12-21: each alarm is one line with ⋯
 /// for every action, and only the ring under way or next gets Done, Skip,
 /// and Delay as buttons, on one slim line. A tap on the line opens and
-/// closes its steps. He had said at 20:20 on 2026-12-19 that the Day view
+/// closes its steps on the Agenda, and opens the editor on Alarms. He had said at 20:20 on 2026-12-19 that the Day view
 /// could not collapse steps, that each alarm took too much room, and that
 /// the same alarm had different actions on the two tabs.
 /// `scripts/check-alarm-row.sh` fails if a second view draws an alarm.
@@ -500,9 +500,13 @@ struct AlarmRow: View {
         }
     }
 
-    /// A tap on the line opens and closes the steps. An alarm with none opens its editor.
+    /// A tap on the line opens the alarm's editor on Alarms, where the
+    /// chevron opens the steps. On the Agenda it opens and closes the
+    /// steps, and an alarm with none opens its editor. Neb could not open
+    /// a repeating alarm with steps from Alarms on build 2026-12-23: the
+    /// tap opened its steps instead.
     private func tapLine() {
-        if !routine.steps.isEmpty, cycle != nil { toggle() } else { actions.edit() }
+        if place == .agenda, !routine.steps.isEmpty, cycle != nil { toggle() } else { actions.edit() }
     }
 
     /// The time column, as wide as the widest time this phone writes
