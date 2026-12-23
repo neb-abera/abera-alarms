@@ -63,6 +63,27 @@ func start(_ app: XCUIApplication, in test: XCTestCase) {
 /// scripts/ui-shards.sh fails when one is added here.
 @MainActor
 class AlarmsUITestCase: XCTestCase {
+    /// Answers a system prompt with Allow when it blocks a tap. Without a
+    /// monitor XCTest taps the prompt's cancel button, Don't Allow, and
+    /// alarms stay refused for every later test of the install. On main's
+    /// Xcode 26.5 steps shard (CI run 51248424505, 2026-12-23) the alarm
+    /// prompt came up during launch()'s tap on the Alarms tab and XCTest
+    /// refused it. Four ring tests then skipped and both LeaveAtOnce tests
+    /// waited for a ring that was never set. No test wants a refusal.
+    /// `setUpWithError` runs even where a subclass overrides `setUp`.
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        // XCTest calls the handler on the main thread.
+        addUIInterruptionMonitor(withDescription: "a system prompt, answered Allow") { alert in
+            MainActor.assumeIsolated {
+                let allow = alert.buttons["Allow"]
+                guard allow.exists else { return false }
+                allow.tap()
+                return true
+            }
+        }
+    }
+
     /// Starts the app in -demo mode. A paired start opens the Calendar tab
     /// unless `tab` names another one, or nil for Alarms. The app itself
     /// opens on Day since 2026-12-15.
