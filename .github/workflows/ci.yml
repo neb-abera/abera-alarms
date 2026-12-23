@@ -59,6 +59,47 @@ jobs:
       - name: every gate proves it can fail, then runs
         run: make gates
 
+  # A push to main that merged a pull request already up to date with main
+  # has the same tree that pull request's Xcode 27 shards passed, so its
+  # Xcode 27 shards run on Linux and skip their steps. 39 of the 76 merges
+  # to main from 8 to 22 December 2026 had that tree, and each ran the four
+  # shards again: about 50 runner hours. Xcode 26.5, TestFlight and CodeQL
+  # still run on every push to main, and the weekly run tests everything.
+  plan:
+    name: plan (main skips Xcode 27 shards its pull request passed)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      tested: ${{ steps.tree.outputs.tested }}
+    steps:
+      - name: harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            codeload.github.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and both its parents.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: did a pull request pass this tree
+        id: tree
+        run: |
+          if git rev-parse -q --verify 'HEAD^2' >/dev/null &&
+            [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ]; then
+            echo "The merged pull request's head has this tree, and its Xcode 27 shards passed it."
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "This tree is new to CI: the Xcode 27 shards run."
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # The UI tests run in four shards on each Xcode, one job each.
   # scripts/ui-shards.sh names the shards, and `make gates` fails when a
   # test is in no shard or in two, or when a shard has no job here. One job
@@ -73,10 +114,14 @@ jobs:
     # 18 November to 17 December 2026, 91 jobs waited a median 49 minutes
     # for a hosted macOS runner and were then cancelled. TestFlight builds
     # with Xcode 27, which every pull request still tests.
-    runs-on: ${{ github.event_name == 'pull_request' && matrix.legacy && 'ubuntu-26.04' || matrix.runner }}
+    # On a push to main, the plan job says whether a pull request already
+    # passed this tree. On other events it is skipped, and these jobs run.
+    needs: plan
+    if: "!cancelled()"
+    runs-on: ${{ (github.event_name == 'pull_request' && matrix.legacy || needs.plan.outputs.tested == 'true' && !matrix.legacy) && 'ubuntu-26.04' || matrix.runner }}
     timeout-minutes: 80
     env:
-      SKIP: ${{ github.event_name == 'pull_request' && matrix.legacy }}
+      SKIP: ${{ github.event_name == 'pull_request' && matrix.legacy || needs.plan.outputs.tested == 'true' && !matrix.legacy }}
     strategy:
       fail-fast: false
       matrix:
@@ -124,9 +169,9 @@ jobs:
             shard: system
             legacy: true
     steps:
-      - name: Xcode 26.5 runs on main, not on a pull request
+      - name: skipped, see the job's comment
         if: env.SKIP == 'true'
-        run: echo "Xcode 26.5 is tested on pushes to main and weekly."
+        run: echo "Xcode 26.5 is tested on pushes to main and weekly. On main, Xcode 27 skips a tree its pull request passed."
 
       # harden-runner supports Linux runners only.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
