@@ -17,89 +17,12 @@ struct AlarmKitScheduler: AlarmScheduling {
         ])
     }
 
+    /// Every kind of synced alarm, built by `Ringer` alone. A step or one
+    /// ring of an alarm rings under its own label. An event names its start
+    /// too.
     func schedule(_ alarm: DesiredAlarm) async throws {
-        // Only ring once and weekdays every week fit AlarmKit's own repeat.
-        // The sync holds any other routine ring by ring, with no schedule
-        // here. One that came with a schedule all the same rings once, at
-        // its time, and never weekly on days it does not have.
-        if let routine = alarm.routine, routine.fitsSystemRepeat {
-            try await scheduleRoutine(alarm, routine)
-            return
-        }
-        let snoozeMinutes = alarm.snoozeMinutes ?? 9
-        // A step or one ring of an alarm rings under its own label. An event names its start too.
         let title = alarm.key.hasPrefix(DesiredAlarm.routinePrefix) ? alarm.title : AlarmText.title(for: alarm)
-        let alert = AlarmPresentation.Alert(
-            title: "\(title)", secondaryButton: Self.snoozeButton, secondaryButtonBehavior: .countdown)
-        let countdown = AlarmPresentation.Countdown(title: "\(alarm.title), snoozing", pauseButton: nil)
-        let attributes = AlarmAttributes<AlarmInfo>(
-            presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: nil),
-            metadata: AlarmInfo(key: alarm.key),
-            tintColor: .accentColor)
-        // Snooze rings again after the countdown. Only Stop acknowledges.
-        let configuration = AlarmManager.AlarmConfiguration<AlarmInfo>(
-            countdownDuration: .init(preAlert: nil, postAlert: TimeInterval(snoozeMinutes * 60)),
-            schedule: .fixed(alarm.fireAt),
-            attributes: attributes,
-            stopIntent: AcknowledgeAlarmIntent(key: alarm.key),
-            secondaryIntent: nil,
-            sound: Self.sound(alarm.sound))
-        _ = try await AlarmManager.shared.schedule(id: alarm.id, configuration: configuration)
-    }
-
-    static let snoozeButton = AlarmButton(text: "Snooze", textColor: .white, systemImageName: "zzz")
-
-    /// A bundled sound, always. "default" plays Siren: AlarmKit's own
-    /// default made no sound Neb heard in his car (`AlarmSound`).
-    static func sound(_ name: String) -> AlertConfiguration.AlertSound {
-        #if targetEnvironment(simulator)
-            let simulator = true
-        #else
-            let simulator = false
-        #endif
-        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        guard AlarmSound.playsFile(simulator: simulator, iosMajor: major) else {
-            return .default  // simulator-only: SpringBoard there aborts on a file
-        }
-        return .named(AlarmSound.file(name))
-    }
-
-    /// A Clock-style alarm: the time of day, the weekdays it repeats on, and
-    /// Snooze, which counts down on the Lock Screen and rings again.
-    private func scheduleRoutine(_ alarm: DesiredAlarm, _ routine: RoutineSchedule) async throws {
-        let alert = AlarmPresentation.Alert(
-            title: "\(alarm.title)", secondaryButton: Self.snoozeButton, secondaryButtonBehavior: .countdown)
-        let countdown = AlarmPresentation.Countdown(title: "\(alarm.title), snoozing", pauseButton: nil)
-        let attributes = AlarmAttributes<AlarmInfo>(
-            presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: nil),
-            metadata: AlarmInfo(key: alarm.key),
-            tintColor: .accentColor)
-        let repeats: Alarm.Schedule.Relative.Recurrence =
-            routine.ringsOnce ? .never : .weekly(routine.days.compactMap(Self.weekday))
-        let schedule = Alarm.Schedule.relative(
-            .init(time: .init(hour: routine.hour, minute: routine.minute), repeats: repeats))
-        let configuration = AlarmManager.AlarmConfiguration<AlarmInfo>(
-            countdownDuration: .init(preAlert: nil, postAlert: TimeInterval(routine.snoozeMinutes * 60)),
-            schedule: schedule,
-            attributes: attributes,
-            stopIntent: AcknowledgeRoutineIntent(routineID: alarm.id.uuidString),
-            secondaryIntent: nil,
-            sound: Self.sound(alarm.sound))
-        _ = try await AlarmManager.shared.schedule(id: alarm.id, configuration: configuration)
-    }
-
-    /// ISO weekday, Monday 1 to Sunday 7.
-    static func weekday(_ iso: Int) -> Locale.Weekday? {
-        switch iso {
-        case 1: .monday
-        case 2: .tuesday
-        case 3: .wednesday
-        case 4: .thursday
-        case 5: .friday
-        case 6: .saturday
-        case 7: .sunday
-        default: nil
-        }
+        try await Ringer.schedule(Ring.synced(alarm, title: title))
     }
 
     func cancel(_ id: UUID) async throws {
@@ -210,14 +133,14 @@ struct AcknowledgeRoutineIntent: LiveActivityIntent {
         time.end()
     }
 
-    /// `work`'s answer, with the same time asked of iOS.
-    static func run<Answer: Sendable>(_ name: String, _ work: () async -> Answer) async -> Answer {
+    /// Asks iOS for time until `finish()`.
+    static func begin(_ name: String) -> BackgroundTime {
         let time = BackgroundTime()
         time.id = UIApplication.shared.beginBackgroundTask(withName: name) { time.end() }
-        let answer = await work()
-        time.end()
-        return answer
+        return time
     }
+
+    func finish() { end() }
 
     private func end() {
         guard id != .invalid else { return }

@@ -798,14 +798,10 @@ final class AppModel {
     /// Moves one ring of an alarm, and its steps, later. The alarms move at once, offline too.
     func delay(_ routine: Routine, cycle: RoutineCycle, minutes: Int) async {
         let delay = RoutineDelay(routineId: routine.id, cycle: cycle.stamp, minutes: minutes, at: Date())
-        // Delay is often tapped as the alarm rings, and the phone locked
-        // at once. iOS gives the app time to finish setting the moved ring
-        // in AlarmKit. In three UI test runs on 2026-12-19, Home pressed
-        // right after Delay suspended the app first and the moved ring never
-        // rang.
-        await tapStep(.delay(delay)) {
-            await BackgroundTime.run("Delay a ring") { await self.dependencies.sync.setDelay(delay) }
-        }
+        // Delay is often tapped as the alarm rings, and the phone locked at
+        // once. `runReturning` holds background time for every change, this
+        // one included.
+        await tapStep(.delay(delay)) { await self.dependencies.sync.setDelay(delay) }
     }
 
     /// Puts the ring back at its planned time.
@@ -1064,6 +1060,12 @@ final class AppModel {
 
     /// The report of this run. `report` may already hold a later one.
     private func runReturning(_ work: @escaping () async -> SyncReport) async -> SyncReport {
+        // A change is often tapped as an alarm rings, and the phone locked
+        // at once. iOS gives the app time to set it in AlarmKit first.
+        // Without it, Delay then Home lost the moved ring in 3 of 3
+        // simulator runs on 2026-12-19. Every change runs here.
+        let time = BackgroundTime.begin("Save a change")
+        defer { time.finish() }
         busy = true
         let result = await work()
         report = result
