@@ -986,16 +986,15 @@ final class StepsUITests: AlarmsUITestCase {
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
         XCTAssertTrue(waitFor(mark, labelContaining: "Done for"), app.debugDescription)
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 1 day"), gymClock(app).label)
-        // Done leaves the step of that ring to do.
-        let stretch = first(app, "check-Stretch-")
-        let today = stretch.identifier
-        XCTAssertEqual(stretch.label, "Check off Stretch")
-        tapRow(stretch, in: app)
-        // The ring is settled: the list moves to tomorrow's, whose steps start closed.
+        // Done is done as it stands, Stretch still open (Neb, 2026-12-23):
+        // the list moves to tomorrow's ring, whose steps start closed, and
+        // today's Stretch is neither listed nor Coming.
         let toggle = app.descendants(matching: .any)["steps-toggle-Gym"].firstMatch
         XCTAssertTrue(poll(10) { toggle.value as? String == "Closed" }, app.debugDescription)
         openSteps(app, "Gym")
-        XCTAssertNotEqual(first(app, "check-Stretch-").identifier, today)
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        let today = String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+        XCTAssertFalse(first(app, "check-Stretch-").identifier.contains(today), app.debugDescription)
 
         tapRow(app.buttons["ring-undo-Gym"], in: app)
         XCTAssertTrue(waitFor(gymClock(app), labelContaining: "Rings in 00:"), gymClock(app).label)
@@ -1333,9 +1332,11 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"), app.debugDescription)
     }
 
-    /// Through iOS: Gym marked Done stays silent, and its step Stretch,
-    /// at the same minute, rings and stops on Stop.
-    func testADoneRingStaysSilentAndItsStepStillRings() throws {
+    /// Through iOS: Gym marked Done stays silent, and so does its open step
+    /// Stretch, at the same minute. Neb on 2026-12-23: "If I mark a task
+    /// overall as done then I am done with it as is (subtasks status as
+    /// is)". Until then Stretch rang after a Done.
+    func testADoneRingAndItsOpenStepStaySilent() throws {
         executionTimeAllowance = 300
         addTeardownBlock { @MainActor in
             let cleaner = aberaAlarms()
@@ -1345,6 +1346,9 @@ final class StepsUITests: AlarmsUITestCase {
             cleaner.terminate()
         }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // Gym and Stretch ring at the minute at least 80 s after launch, so
+        // by 200 s after it.
+        let quietUntil = Date().addingTimeInterval(200)
         let app = launch("-demo-ring-soon", "-demo-real-alarms", tab: nil)
         let allow = springboard.buttons["Allow"].firstMatch
         let asked = allow.waitForExistence(timeout: 5)
@@ -1352,28 +1356,22 @@ final class StepsUITests: AlarmsUITestCase {
         let done = app.buttons["ring-done-Gym"]
         XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(done, in: app)
+        // Silence proves nothing where iOS set no alarm at all.
+        if alarmsRefusedUnasked(app, asked: asked) { throw XCTSkip("The simulator refused alarms without asking") }
         tapRow(done, in: app)
         let mark = app.descendants(matching: .any)["ring-mark-Gym"].firstMatch
         XCTAssertTrue(waitFor(mark, labelContaining: "Done for"), app.debugDescription)
-        if alarmsRefusedUnasked(app, asked: asked) { throw XCTSkip("The simulator refused alarms without asking") }
 
-        let ios = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         XCUIDevice.shared.press(.home)
         let stop = springboard.buttons["Stop"].firstMatch
-        if !stop.waitForExistence(timeout: 200) {
-            if !asked && ios >= 27 { throw XCTSkip("The iOS \(ios) simulator denied alarms without asking") }
-            XCTFail("the step did not ring:\n\(springboard.debugDescription)")
-            return
-        }
+        let rang = stop.waitForExistence(timeout: max(quietUntil.timeIntervalSinceNow, 1))
         let alert = springboard.debugDescription
-        XCTAssertTrue(alert.contains("Stretch"), alert)
-        XCTAssertFalse(alert.contains("Gym"), alert)
         for _ in 0..<5 {
             guard stop.exists else { break }
             if stop.isHittable { stop.tap() }
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
-        XCTAssertFalse(stop.waitForExistence(timeout: 10), springboard.debugDescription)
+        XCTAssertFalse(rang, "a Done ring or its open step rang:\n\(alert)")
     }
 
     /// Done and Skip keep their words on one line at large text sizes, and
