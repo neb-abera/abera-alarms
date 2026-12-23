@@ -5,6 +5,9 @@ on:
   merge_group:
   push:
     branches: [main]
+  # Run by hand to force a full gate on main: every shard on both Xcodes.
+  # The plan job does not run on it, so nothing skips.
+  workflow_dispatch:
   schedule:
     # Weekly, so a pinned tool that fell behind turns the build red.
     - cron: "15 6 * * 1"
