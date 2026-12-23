@@ -92,7 +92,13 @@ final class EditorWidthUITests: AlarmsUITestCase {
         for size in Self.sizes {
             let app = launch(size: size, ["-demo-skincare"])
             let skincare = routine(app, "Skincare")
-            XCTAssertTrue(skincare.waitForExistence(timeout: 15), app.debugDescription)
+            // The list is in the order the alarms ring next. After 21:45
+            // Skincare rings tomorrow evening, last, and at the large sizes
+            // its row sits below the screen, unbuilt until scrolled to
+            // (CI at 23:45 UTC, 2026-12-22).
+            _ = skincare.waitForExistence(timeout: 15)
+            for _ in 0..<8 where !skincare.exists { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
+            XCTAssertTrue(skincare.exists, app.debugDescription)
             edit("Skincare", in: app)
             checkEveryRow(of: "Edit Alarm", at: size, in: app)
             app.terminate()
