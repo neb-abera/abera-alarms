@@ -91,14 +91,15 @@ final class LeaveAtOnceUITests: AlarmsUITestCase {
         try skipIfRefusedUnasked(app, asked: asked, shown: refusal)
     }
 
-    /// The iOS 27.0 simulator refuses alarms with no prompt, and the app
-    /// says so. With nothing set there is no ring to wait for. CI's steps
-    /// shard failed these tests on 2026-12-21 after the app showed "iOS
-    /// refused the test alarm" before Home. A ring that was set and did not
-    /// come still fails: the skip needs the app's own refusal on screen.
+    /// A CI simulator can refuse alarms with no prompt, and the app says
+    /// so. With nothing set there is no ring to wait for. CI's steps shard
+    /// failed these tests on 2026-12-21 on iOS 27.0, and on 2026-12-23 on
+    /// iOS 26.5, where StepsUITests skipped on the same refusal. A ring that
+    /// was set and did not come still fails: the skip needs the app's own
+    /// refusal on screen, on any iOS version.
     private func skipIfRefusedUnasked(_ app: XCUIApplication, asked: Bool, shown refusal: String) throws {
         let ios = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        guard !asked, ios >= 27 else { return }
+        guard !asked else { return }
         if app.descendants(matching: .any)[refusal].firstMatch.waitForExistence(timeout: 10) {
             throw XCTSkip("The iOS \(ios) simulator denied alarms without asking")
         }
