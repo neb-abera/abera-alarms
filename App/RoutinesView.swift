@@ -13,7 +13,6 @@ struct RoutinesView: View {
     @State private var timer = false
     @State private var selecting = false
     @State private var selected = Set<UUID>()
-    @State private var confirmingDelete: Set<UUID>?
     @State private var showingHistory = false
     @State private var openedStep: StepOpened?
     @State private var checklist: Routine?
@@ -70,13 +69,15 @@ struct RoutinesView: View {
     var onScreen = true
     private static let testAlarmCard = "test-alarm-card"
 
-    /// One alarm is named. Build 408 read "Delete 1 alarm? They are
-    /// deleted..." for one alarm (2026-12-19).
-    private func deleteTitle(_ ids: Set<UUID>) -> String {
-        if ids.count == 1, let one = model.routines.first(where: { ids.contains($0.id) }) {
-            return "Delete \(one.label)?"
-        }
-        return "Delete \(ids.count) alarms?"
+    /// Delete Selected and Delete All: one tap, then Undo, as every delete
+    /// (Neb, 2026-12-21). Select mode ends at the tap, as the alarms go. In
+    /// build 408 it waited for abera.tech's answer, and a tap on Done
+    /// meanwhile turned it on again (2026-12-19).
+    private func deleteNow(_ ids: Set<UUID>) {
+        let gone = model.routines.filter { ids.contains($0.id) }
+        selected = []
+        selecting = false
+        Task { await model.delete(.routines(gone)) }
     }
 
     var body: some View {
@@ -91,16 +92,16 @@ struct RoutinesView: View {
                         Section {
                             HStack {
                                 Button("Delete Selected (\(selected.count))", role: .destructive) {
-                                    confirmingDelete = selected
+                                    deleteNow(selected)
                                 }
                                 .buttonStyle(.borderless)
                                 .disabled(selected.isEmpty)
                                 .accessibilityIdentifier("delete-selected-routines")
                                 Spacer()
-                                // Plain until its dialog, which is red. It looked
-                                // armed in red with nothing selected (2026-12-15).
+                                // Plain: it looked armed in red with nothing
+                                // selected (2026-12-15). Undo follows the tap.
                                 Button("Delete All") {
-                                    confirmingDelete = Set(model.routines.map(\.id))
+                                    deleteNow(Set(model.routines.map(\.id)))
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityIdentifier("delete-all-routines")
@@ -183,11 +184,7 @@ struct RoutinesView: View {
             // A hard edge under the floating buttons, so the top alarm's
             // lines do not show through them (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
-            .safeAreaInset(edge: .bottom) {
-                if let deleted = model.deleted {
-                    UndoDeleteBar(model: model, deleted: deleted)
-                }
-            }
+            .undoDeleteBar(model)
             // Outside the Undo bar's inset, so the backdrop fills only the tab bar's.
             .barBackdrops()
             .refreshable { await model.sync() }
@@ -239,24 +236,6 @@ struct RoutinesView: View {
                     }
                     .accessibilityIdentifier("add-routine")
                 }
-            }
-            .confirmationDialog(
-                confirmingDelete.map(deleteTitle) ?? "",
-                isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
-                titleVisibility: .visible,
-                presenting: confirmingDelete
-            ) { ids in
-                Button(ids.count == 1 ? "Delete Alarm" : "Delete \(ids.count) Alarms", role: .destructive) {
-                    // Select mode ends at the tap, as the alarms go. In build
-                    // 408 it waited for abera.tech's answer, and a tap on
-                    // Done meanwhile turned it on again (2026-12-19).
-                    selected = []
-                    selecting = false
-                    Task { await model.deleteRoutines(ids) }
-                }
-                .accessibilityIdentifier("confirm-delete-routines")
-            } message: { ids in
-                Text("\(ids.count == 1 ? "It is" : "They are") deleted on this phone and on abera.tech.")
             }
             .sheet(isPresented: $timer) {
                 TimerSheet(model: model)
@@ -326,7 +305,7 @@ struct RoutinesView: View {
             openStep: { cycle, ring in openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring) },
             separate: { step in separating = Separating(step: step, parent: routine) },
             checklist: { checklist = routine },
-            delete: { Task { await model.deleteRoutine(routine) } },
+            delete: { Task { await model.delete(.routines([routine])) } },
             openChange: { exception in changing = Changing(routine: routine, editing: .existing(exception)) })
     }
 }
@@ -492,7 +471,7 @@ struct RoutineEditor: View {
             }
             Section {
                 Button("Delete Alarm", role: .destructive) {
-                    Task { await model.deleteRoutine(routine) }
+                    Task { await model.delete(.routines([routine])) }
                     dismiss()
                 }
                 .accessibilityIdentifier("delete-routine")
@@ -870,6 +849,25 @@ struct DayButtons: View {
 
 /// "Deleted Wake" and Undo, above the tab bar for 10 seconds after a
 /// delete. Undo makes the alarm again with its steps.
+extension View {
+    /// The Undo bar of the last delete, at the foot of each tab that
+    /// deletes, on the tab's list inside its navigation stack.
+    func undoDeleteBar(_ model: AppModel) -> some View {
+        safeAreaInset(edge: .bottom) { UndoDeleteInset(model: model) }
+    }
+}
+
+/// Reads the last delete in a body of its own.
+private struct UndoDeleteInset: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        if let deleted = model.deleted {
+            UndoDeleteBar(model: model, deleted: deleted)
+        }
+    }
+}
+
 struct UndoDeleteBar: View {
     @Bindable var model: AppModel
     let deleted: AppModel.Deleted
@@ -895,7 +893,11 @@ struct UndoDeleteBar: View {
         .padding(.horizontal)
         .padding(.bottom, 8)
         .task(id: deleted.at) {
-            try? await Task.sleep(for: .seconds(AppModel.undoSeconds))
+            // Only a full wait ends Undo. Each tab that deletes has a bar,
+            // and a hidden tab's task is cancelled at once: forgetting then
+            // took the bar off every tab before it showed (simulator,
+            // 2026-12-22).
+            guard (try? await Task.sleep(for: .seconds(AppModel.undoSeconds))) != nil else { return }
             model.forgetDeleted(deleted)
         }
     }

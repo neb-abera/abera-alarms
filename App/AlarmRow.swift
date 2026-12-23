@@ -72,7 +72,9 @@ struct AlarmRow: View {
         if place == .alarms, !selecting, let openChange = actions.openChange {
             ChangeNotes(routine: routine, open: openChange)
         }
-        if !selecting, let cycle, !routine.steps.isEmpty, model.stepsOpen(routine, cycle: cycle, at: now) {
+        if !selecting, let cycle, !routine.steps.isEmpty,
+            model.stepsOpen(routine, cycle: cycle, at: now, flagged: !stepConflicts.isEmpty)
+        {
             AlarmStepRows(
                 model: model, routine: routine, cycle: cycle, place: place, ticking: ticking,
                 conflicts: stepConflicts, conflictID: conflictID, actions: actions)
@@ -488,12 +490,14 @@ struct AlarmRow: View {
 
     private var open: Bool {
         guard let cycle else { return false }
-        return model.stepsOpen(routine, cycle: cycle, at: now)
+        return model.stepsOpen(routine, cycle: cycle, at: now, flagged: !stepConflicts.isEmpty)
     }
 
     private func toggle() {
         guard let cycle else { return }
-        withAnimation(.easeInOut(duration: 0.2)) { model.toggleSteps(routine, cycle: cycle, at: now) }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            model.toggleSteps(routine, cycle: cycle, at: now, flagged: !stepConflicts.isEmpty)
+        }
     }
 
     /// A tap on the line opens and closes the steps. An alarm with none opens its editor.
@@ -640,7 +644,7 @@ struct AlarmStepRows: View {
                 moveButtons(step)
                 Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(step) }
                 Button("Delete Step", systemImage: "trash", role: .destructive) {
-                    Task { await model.deleteStep(step, from: routine) }
+                    Task { await model.delete(.step(step, of: routine)) }
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -727,7 +731,7 @@ struct AlarmStepRows: View {
                     Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(ring.step) }
                         .accessibilityIdentifier("menu-separate-step")
                     Button("Delete Step", systemImage: "trash", role: .destructive) {
-                        Task { await model.deleteStep(ring.step, from: routine) }
+                        Task { await model.delete(.step(ring.step, of: routine)) }
                     }
                     .accessibilityIdentifier("menu-delete-step")
                 } label: {
@@ -749,7 +753,7 @@ struct AlarmStepRows: View {
         .foregroundStyle(routine.enabled ? .primary : .secondary)
         .swipeActions {
             Button("Delete", role: .destructive) {
-                Task { await model.deleteStep(ring.step, from: routine) }
+                Task { await model.delete(.step(ring.step, of: routine)) }
             }
             Button("Separate") { actions.separate(ring.step) }
                 .tint(.blue)

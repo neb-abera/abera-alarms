@@ -116,6 +116,13 @@ public struct AlertsClient: Sendable {
         try await call("POST", "events/delete", body: ["key": key, "scope": scope.rawValue])
     }
 
+    /// Undo of a delete, within a day of it: the event comes back on Google
+    /// Calendar with its reminders. 404 when abera.tech no longer holds the
+    /// delete.
+    public func restoreEvent(key: String, scope: EditScope) async throws(APIError) -> AlertsState {
+        try await call("POST", "events/restore", body: ["key": key, "scope": scope.rawValue])
+    }
+
     /// The sound every alarm plays and the calendar alarms' snooze.
     /// Replaces every rule on abera.tech with these, in this order.
     public func saveRules(_ rules: [TypeRule]) async throws(APIError) -> AlertsState {
@@ -245,6 +252,13 @@ public struct AlertsClient: Sendable {
 
     public func deleteCountdown(id: UUID) async throws(APIError) -> AlertsState {
         try await call("DELETE", "countdowns/\(id.uuidString.lowercased())", body: nil)
+    }
+
+    /// Undo of a delete, within a day of it: the countdown comes back under
+    /// its own id, with its calendar event. 404 when abera.tech no longer
+    /// holds it.
+    public func restoreCountdown(id: UUID) async throws(APIError) -> AlertsState {
+        try await call("POST", "countdowns/\(id.uuidString.lowercased())/restore", body: nil)
     }
 
     /// Where abera.tech sends a push when this phone's alarms change.

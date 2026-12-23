@@ -439,8 +439,9 @@ final class AppModel {
         }
     }
 
-    /// The event goes from the list on the tap.
-    func deleteEvent(_ alert: PlannedAlert, scope: EditScope) async {
+    /// The event goes from the list on the tap. Views call
+    /// `delete(.event(_:scope:))`, which offers Undo.
+    private func deleteEvent(_ alert: PlannedAlert, scope: EditScope) async {
         let key = alert.key
         await edit("The delete of \(alert.title)", { ShownEdit.deleted($0, key: key, scope: scope) }) {
             client throws(APIError) in try await client.deleteEvent(key: key, scope: scope)
@@ -480,27 +481,51 @@ final class AppModel {
         _ = await saveRoutine(id: routine.id, draft)
     }
 
-    func deleteRoutine(_ routine: Routine) async {
-        deleted = Deleted(routines: [routine], at: Date())
-        await changeRoutines([.delete(id: routine.id)])
+    /// Deletes in one tap with no dialog, and offers Undo for
+    /// `undoSeconds`. Every delete goes through here. Neb asked on
+    /// 2026-12-21 for one tap with Undo everywhere (abera-alarms #131).
+    /// `scripts/check-one-delete.sh` fails on a view that deletes another way.
+    func delete(_ kind: Deleted.Kind) async {
+        deleted = Deleted(kind: kind, at: Date())
+        switch kind {
+        case .routines(let gone):
+            await changeRoutines(gone.map { .delete(id: $0.id) }, stopOnRefusal: gone.count == 1)
+        case .step(let step, let parent):
+            // The step after it keeps its time.
+            var draft = parent.draft
+            draft.steps = RoutineChaining.remove(step.id, from: parent.steps)
+            await saveRoutine(id: parent.id, draft)
+        case .countdown(let countdown):
+            await deleteCountdown(countdown)
+        case .event(let alert, let scope):
+            await deleteEvent(alert, scope: scope)
+        }
     }
 
-    /// Deletes every alarm picked, all off the list on the tap. Each one
-    /// works offline like a single delete.
-    func deleteRoutines(_ ids: Set<UUID>) async {
-        let gone = routines.filter { ids.contains($0.id) }
-        deleted = Deleted(routines: gone, at: Date())
-        await changeRoutines(gone.map { .delete(id: $0.id) }, stopOnRefusal: false)
-    }
-
-    /// The alarms the last delete took, with their steps, for Undo. A
-    /// delete is one tap with no dialog (Neb's rule). In build 335 a swipe
-    /// took an alarm and its step with no way back (2026-12-15).
+    /// What one delete took, for Undo. In build 335 a swipe took an alarm
+    /// and its step with no way back (2026-12-15).
     struct Deleted: Equatable {
-        var routines: [Routine]
+        enum Kind: Equatable {
+            /// The alarms, with their steps.
+            case routines([Routine])
+            /// One step, with its alarm as it was, so Undo puts it back in its place.
+            case step(RoutineStep, of: Routine)
+            /// A countdown, which abera.tech restores under its own id.
+            case countdown(Countdown)
+            /// A calendar event, this occurrence or its series, which
+            /// abera.tech brings back from Google's trash with its reminders.
+            case event(PlannedAlert, scope: EditScope)
+        }
+        var kind: Kind
         var at: Date
         var text: String {
-            routines.count == 1 ? "Deleted \(routines[0].label)" : "Deleted \(routines.count) alarms"
+            switch kind {
+            case .routines(let gone): gone.count == 1 ? "Deleted \(gone[0].label)" : "Deleted \(gone.count) alarms"
+            case .step(let step, _): "Deleted \(step.label)"
+            case .countdown(let countdown): "Deleted \(countdown.label)"
+            case .event(let alert, let scope):
+                scope == .series ? "Deleted every \(alert.title)" : "Deleted \(alert.title)"
+            }
         }
     }
     private(set) var deleted: Deleted?
@@ -517,8 +542,35 @@ final class AppModel {
     func undoDelete() async {
         guard let back = deleted else { return }
         deleted = nil
-        // Each comes back under its own id with its delays and check-offs.
-        await changeRoutines(back.routines.map { .restore(id: $0.id, draft: $0.draft) }, stopOnRefusal: false)
+        switch back.kind {
+        case .routines(let gone):
+            // Each comes back under its own id with its delays and check-offs.
+            await changeRoutines(gone.map { .restore(id: $0.id, draft: $0.draft) }, stopOnRefusal: false)
+        case .step(_, let parent):
+            // The alarm's steps as they were, on the alarm as it is now.
+            guard let now = routines.first(where: { $0.id == parent.id }) else { return }
+            var draft = now.draft
+            draft.steps = parent.steps
+            await saveRoutine(id: parent.id, draft)
+        case .countdown(let countdown):
+            let id = countdown.id
+            await changeCountdown("The undo of \(countdown.label)", { Self.restored($0, countdown) }) {
+                client throws(APIError) in try await client.restoreCountdown(id: id)
+            }
+        case .event(let alert, let scope):
+            let key = alert.key
+            await edit("The undo of \(alert.title)", { $0 }) {
+                client throws(APIError) in try await client.restoreEvent(key: key, scope: scope)
+            }
+        }
+    }
+
+    /// The countdown back on the list on the tap, before abera.tech answers.
+    private static func restored(_ state: AlertsState, _ countdown: Countdown) -> AlertsState {
+        var state = state
+        if !state.countdowns.contains(where: { $0.id == countdown.id }) { state.countdowns.append(countdown) }
+        state.countdowns.sort { ($0.targetAt, $0.label) < ($1.targetAt, $1.label) }
+        return state
     }
 
     /// The changes one tap makes, all on the list at once, then sent in
@@ -664,13 +716,6 @@ final class AppModel {
         guard let steps = StepRename.renamed(parent.steps, id: step.id, to: name) else { return }
         var draft = parent.draft
         draft.steps = steps
-        await saveRoutine(id: parent.id, draft)
-    }
-
-    /// Deletes one step. The step after it keeps its time.
-    func deleteStep(_ step: RoutineStep, from parent: Routine) async {
-        var draft = parent.draft
-        draft.steps = RoutineChaining.remove(step.id, from: parent.steps)
         await saveRoutine(id: parent.id, draft)
     }
 
@@ -826,14 +871,16 @@ final class AppModel {
     /// Whether one ring's steps are open: his choice for that ring, else
     /// open when the ring is today or has rung. The Agenda and the Alarms
     /// tab read the same choice, so a ring opened on one is open on both.
-    func stepsOpen(_ routine: Routine, cycle: RoutineCycle, at now: Date) -> Bool {
-        AlarmList.isOpen(routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices)
+    /// A ring with a flagged step opens by default (`AlarmList.isOpen`).
+    func stepsOpen(_ routine: Routine, cycle: RoutineCycle, at now: Date, flagged: Bool = false) -> Bool {
+        AlarmList.isOpen(
+            routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices, flagged: flagged)
     }
 
     /// Opens or closes one ring's steps. A choice holds until its day has passed.
-    func toggleSteps(_ routine: Routine, cycle: RoutineCycle, at now: Date) {
+    func toggleSteps(_ routine: Routine, cycle: RoutineCycle, at now: Date, flagged: Bool = false) {
         var choices = stepsOpenChoices
-        choices[cycle.key] = !stepsOpen(routine, cycle: cycle, at: now)
+        choices[cycle.key] = !stepsOpen(routine, cycle: cycle, at: now, flagged: flagged)
         let yesterday = CivilDate(now, in: .current).adding(days: -1) ?? CivilDate(now, in: .current)
         stepsOpenChoices = AlarmList.pruned(choices, from: yesterday)
         UserDefaults.standard.set(stepsOpenChoices, forKey: Self.stepsOpenKey)
@@ -894,8 +941,9 @@ final class AppModel {
 
     func takeRefusedCountdown() { refusedCountdown = nil }
 
-    /// The countdown goes from the list on the tap.
-    func deleteCountdown(_ countdown: Countdown) async {
+    /// The countdown goes from the list on the tap. Views call
+    /// `delete(.countdown(_:))`, which offers Undo.
+    private func deleteCountdown(_ countdown: Countdown) async {
         let id = countdown.id
         await changeCountdown("The delete of \(countdown.label)", { ShownEdit.deletedCountdown($0, id: id) }) {
             client throws(APIError) in try await client.deleteCountdown(id: id)
