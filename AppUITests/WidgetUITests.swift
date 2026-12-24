@@ -149,9 +149,12 @@ final class WidgetUITests: XCTestCase {
         }
     }
 
-    /// The demo's next ring: Standup, an hour after launch, unless Wake's
-    /// weekday 05:30 comes first.
-    private var nextDemoAlarm: String {
+    /// The demo's next ring: Standup, an hour after launch, or Wake when its
+    /// weekday 05:30 comes within that hour. Then either can be first:
+    /// Standup has a place, and its leave-by alarm rings at a travel
+    /// estimate. At 05:08 UTC on 2026-12-24 the widget showed "Leave for
+    /// Standup" at 05:24 (CI, Xcode 27), and the test had expected Wake.
+    private var nextDemoAlarms: [String] {
         let now = Date()
         let calendar = Calendar.current
         let wake = (0..<8).compactMap { day -> Date? in
@@ -161,7 +164,7 @@ final class WidgetUITests: XCTestCase {
             else { return nil }
             return at
         }.min()!
-        return wake < now.addingTimeInterval(3600) ? "Wake" : "Standup"
+        return wake < now.addingTimeInterval(3600) ? ["Wake", "Standup"] : ["Standup"]
     }
 
     func testTheNextAlarmWidgetShowsTheNextRingOnTheHomeScreen() {
@@ -169,10 +172,13 @@ final class WidgetUITests: XCTestCase {
         // Xcode 27 runner (CI, 2026-12-14), as the Lock Screen tests did.
         executionTimeAllowance = 240
         let app = launchDemo()
-        let expected = nextDemoAlarm
-        addTeardownBlock { @MainActor in self.removeWidget(showing: expected) }
+        let candidates = nextDemoAlarms
+        addTeardownBlock { @MainActor in self.removeWidget(showing: "Next alarm") }
         addWidget(named: "Next alarm")
-        check(app, shows: [expected])
+        let title = springboard.staticTexts["widget-next-alarm-title"].firstMatch
+        let read = title.waitForExistence(timeout: 45) ? title.label : ""
+        let shown = candidates.first { read.contains($0) } ?? candidates[0]
+        check(app, shows: [shown])
     }
 
     /// With no countdown chosen, the widget shows the next to come: the

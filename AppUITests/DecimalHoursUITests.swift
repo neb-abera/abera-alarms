@@ -34,12 +34,21 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<8 {
-            if element.exists && element.isHittable { return }
+            if element.exists && element.isHittable { break }
             list.swipeUp()
         }
         for _ in 0..<10 {
-            if element.exists && element.isHittable { return }
+            if element.exists && element.isHittable { break }
             list.swipeDown()
+        }
+        // A row under the tab bar counts as hittable, and a tap on it goes
+        // to the tab bar. At large text the Dinner type button sat at 766 to
+        // 813 under a tab bar from 791 (CI Xcode 27, 2026-12-24), and its
+        // menu never opened. Drag it a short way up until it clears the bar.
+        let bar = app.tabBars.firstMatch
+        for _ in 0..<4 where element.exists && bar.exists && element.frame.maxY > bar.frame.minY {
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         }
     }
 
