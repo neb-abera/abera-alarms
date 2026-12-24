@@ -142,6 +142,40 @@ jobs:
             echo "last-green=$last"
           } >> "$GITHUB_OUTPUT"
 
+  # Whether this pull request changes anything the macOS jobs build or run.
+  # scripts/app-changed.sh says which files count and why. Required, so a
+  # failure here blocks the merge. The jobs that read it skip only on an
+  # explicit false, so a failed or skipped paths job never skips a test.
+  paths:
+    name: paths (CI)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.app.outputs.app }}
+    steps:
+      - name: harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            codeload.github.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: does this change reach the app
+        id: app
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/app-changed.sh | tee -a "$GITHUB_OUTPUT"
+
   # The UI tests run in five shards on each Xcode, one job each.
   # scripts/ui-shards.sh names the shards, and `make gates` fails when a
   # test is in no shard or in two, or when a shard has no job here. One job
@@ -159,12 +193,14 @@ jobs:
     # On a push to main or a scheduled run, the plan job says which shards
     # to skip. Elsewhere it is skipped, and when it fails its outputs are
     # empty: either way these jobs run by the pull request rule alone.
-    needs: plan
+    # A pull request that does not reach the app (the paths job) skips the
+    # Xcode 27 shards too.
+    needs: [plan, paths]
     if: "!cancelled()"
-    runs-on: ${{ (github.event_name == 'pull_request' && matrix.legacy || matrix.legacy && needs.plan.outputs.skip-26 == 'true' || !matrix.legacy && needs.plan.outputs.skip-27 == 'true') && 'ubuntu-26.04' || matrix.runner }}
+    runs-on: ${{ (github.event_name == 'pull_request' && (matrix.legacy || needs.paths.outputs.app == 'false') || matrix.legacy && needs.plan.outputs.skip-26 == 'true' || !matrix.legacy && needs.plan.outputs.skip-27 == 'true') && 'ubuntu-26.04' || matrix.runner }}
     timeout-minutes: 80
     env:
-      SKIP: ${{ github.event_name == 'pull_request' && matrix.legacy || matrix.legacy && needs.plan.outputs.skip-26 == 'true' || !matrix.legacy && needs.plan.outputs.skip-27 == 'true' }}
+      SKIP: ${{ github.event_name == 'pull_request' && (matrix.legacy || needs.paths.outputs.app == 'false') || matrix.legacy && needs.plan.outputs.skip-26 == 'true' || !matrix.legacy && needs.plan.outputs.skip-27 == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -223,7 +259,7 @@ jobs:
     steps:
       - name: skipped, see the job's comment
         if: env.SKIP == 'true'
-        run: echo "Xcode 26.5 is tested nightly and weekly. On main, Xcode 27 skips a tree its pull request passed."
+        run: echo "Xcode 26.5 is tested nightly and weekly. On main, Xcode 27 skips a tree its pull request passed. A pull request that does not reach the app skips both."
 
       # harden-runner supports Linux runners only.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -300,7 +336,10 @@ jobs:
   # for the first to finish.
   compile-legacy:
     name: app (compile, Xcode 26.5)
-    if: github.event_name == 'pull_request'
+    # A pull request that does not reach the app skips it. A skipped
+    # required check passes, and paths (CI), which decides, is required.
+    needs: paths
+    if: "!cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.app != 'false'"
     runs-on: macos-26
     timeout-minutes: 30
     steps:

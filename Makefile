@@ -53,6 +53,7 @@ gates:
 	scripts/check-one-delete.sh
 	scripts/check-required-contexts.sh --self-test
 	scripts/check-required-contexts.sh
+	scripts/app-changed.sh --self-test
 	scripts/ui-shards.sh --self-test
 	scripts/ui-shards.sh
 	scripts/check-prose.sh --self-test

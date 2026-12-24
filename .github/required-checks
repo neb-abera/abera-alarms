@@ -7,6 +7,7 @@
 workflow .github/workflows/ci.yml
 workflow .github/workflows/codeql.yml
 check core (AlarmCore on Linux)
+check paths (CI)
 check gates (version, concurrency, required checks, prose)
 check app (build and UI tests, Xcode 27, screens)
 check app (build and UI tests, Xcode 27, steps)
