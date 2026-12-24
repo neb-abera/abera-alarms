@@ -56,14 +56,19 @@ final class DayUITests: AlarmsUITestCase {
         let velocity: XCUIGestureVelocity = fast ? .fast : .default
         let tab = app.tabBars.buttons.firstMatch
         let bottom = tab.exists ? tab.frame.minY : app.windows.firstMatch.frame.maxY - 80
-        // A row taller than half the screen, at the largest text, never
-        // clears the bar whole: its top 120 points above the bar will do.
-        func clear() -> Bool {
-            let frame = element.frame
-            return frame.maxY <= bottom || (frame.height > bottom / 2 && frame.minY < bottom - 120)
-        }
         let bar = app.navigationBars.firstMatch
         let top = bar.exists ? bar.frame.maxY : 120
+        // A row taller than half the screen, at the largest text, never
+        // clears the bar whole: its top 120 points above the bar will do.
+        // A row under the navigation bar is not clear either. It still reads
+        // as hittable, and a tap there goes to the bar, which scrolls the
+        // list to its top: the Lunch event's menu never opened (CI, Xcode
+        // 27, 14:55 and 15:50 UTC, 2026-12-23).
+        func clear() -> Bool {
+            let frame = element.frame
+            guard frame.minY >= top else { return false }
+            return frame.maxY <= bottom || (frame.height > bottom / 2 && frame.minY < bottom - 120)
+        }
         // Once the list has built the row, quarter-screen drags toward it.
         // A fast swipe moves about a screen: it built the reminder row off
         // screen, the next swipe carried it past, and the swipes back
@@ -689,7 +694,13 @@ final class DayUITests: AlarmsUITestCase {
         openChange("Commute", in: app)
         app.segmentedControls["exception-kind"].buttons["Off"].tap()
         app.buttons["save-exception"].tap()
-        XCTAssertTrue(starting(app, "change-note-Commute-\(day(0))").waitForExistence(timeout: 5), app.debugDescription)
+        // Before 07:00 Commute next rings today and sorts near the top. Off
+        // today moves its next ring to tomorrow, and the row sorts down,
+        // out of the rows the list has built (CI, 05:28 to 06:32 UTC,
+        // 2026-12-23). Scroll to it again.
+        let note = starting(app, "change-note-Commute-\(day(0))")
+        if !note.waitForExistence(timeout: 5) { scrollTo(note, in: app) }
+        XCTAssertTrue(note.exists, app.debugDescription)
         XCTAssertTrue(any(app, "routine-sync-Commute").waitForExistence(timeout: 10), app.debugDescription)
     }
 
