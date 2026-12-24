@@ -5,9 +5,15 @@ on:
   merge_group:
   push:
     branches: [main]
+  # Run by hand to force a full gate on main: every shard on both Xcodes.
+  # The plan job does not run on it, so nothing skips.
+  workflow_dispatch:
   schedule:
     # Weekly, so a pinned tool that fell behind turns the build red.
     - cron: "15 6 * * 1"
+    # Nightly at 03:00 Eastern (08:00 UTC): the Xcode 26.5 UI shards, the
+    # Xcode on Neb's Intel MacBook. See the plan job.
+    - cron: "0 8 * * *"
 
 # Outside a pull request each commit gets its own group. A group holds one
 # running and one pending run, and a third run cancels the pending one
@@ -59,7 +65,118 @@ jobs:
       - name: every gate proves it can fail, then runs
         run: make gates
 
-  # The UI tests run in four shards on each Xcode, one job each.
+  # Which macOS shards a push to main or a scheduled run needs. It is
+  # skipped on a pull request and in the merge queue, where every shard runs
+  # by its own rule in the app job.
+  #
+  # Xcode 27. A push to main whose merge commit has the tree of the merged
+  # pull request's head skips them: that pull request's shards passed the
+  # same tree. 39 of the 76 merges to main from 8 to 22 December 2026 had
+  # that tree, about 50 runner hours. The nightly run skips them too.
+  #
+  # Xcode 26.5 runs nightly, not on each push to main. From 8 to 22 December
+  # it took 4 of the 5 macOS slots for about 37 minutes after every merge,
+  # 75 runner hours, while pull requests queued. Its failures in that time
+  # were 2 compile errors, which the compile job on every pull request now
+  # catches, and test fixes for the iOS 26 layout. Neb chose nightly on
+  # 22 December 2026. The nightly run skips them when a scheduled run
+  # already passed this commit. The weekly run tests everything.
+  plan:
+    name: plan (which macOS shards this run needs)
+    if: github.event_name == 'push' || github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip-27: ${{ steps.plan.outputs.skip-27 }}
+      skip-26: ${{ steps.plan.outputs.skip-26 }}
+      last-green: ${{ steps.plan.outputs.last-green }}
+    steps:
+      - name: harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            codeload.github.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and both its parents.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: decide
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          REPO: ${{ github.repository }}
+        run: |
+          skip27=false skip26=false
+          # The newest commit a scheduled run of this workflow passed.
+          last=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""' || true)
+          if [ "$EVENT" = push ]; then
+            skip26=true
+            if git rev-parse -q --verify 'HEAD^2' >/dev/null &&
+              [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ]; then
+              echo "The merged pull request's head has this tree, and its Xcode 27 shards passed it."
+              skip27=true
+            fi
+          elif [ "$EVENT" = schedule ] && [ "$CRON" = "0 8 * * *" ]; then
+            skip27=true
+            if [ "$last" = "$GITHUB_SHA" ]; then
+              echo "A scheduled run already passed $GITHUB_SHA: Xcode 26.5 skips."
+              skip26=true
+            fi
+          fi
+          echo "Xcode 27 skips: $skip27. Xcode 26.5 skips: $skip26. Last green scheduled run: ${last:-none}."
+          {
+            echo "skip-27=$skip27"
+            echo "skip-26=$skip26"
+            echo "last-green=$last"
+          } >> "$GITHUB_OUTPUT"
+
+  # Whether this pull request changes anything the macOS jobs build or run.
+  # scripts/app-changed.sh says which files count and why. Required, so a
+  # failure here blocks the merge. The jobs that read it skip only on an
+  # explicit false, so a failed or skipped paths job never skips a test.
+  paths:
+    name: paths (CI)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.app.outputs.app }}
+    steps:
+      - name: harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            codeload.github.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: does this change reach the app
+        id: app
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/app-changed.sh | tee -a "$GITHUB_OUTPUT"
+
+  # The UI tests run in five shards on each Xcode, one job each.
   # scripts/ui-shards.sh names the shards, and `make gates` fails when a
   # test is in no shard or in two, or when a shard has no job here. One job
   # ran them all until 2026-11-30: 51 to 74 minutes, and a test lost to a
@@ -67,16 +184,23 @@ jobs:
   app:
     name: app (build and UI tests, ${{ matrix.label }})
     # A pull request runs the Xcode 26.5 jobs on Linux and skips their
-    # steps, so the required checks pass without a macOS runner. Pushes to
-    # main and the weekly run test Xcode 26.5 in full. GitHub runs 5 macOS
+    # steps, so the required checks pass without a macOS runner. The nightly
+    # and weekly runs test Xcode 26.5 in full (see the plan job). GitHub runs 5 macOS
     # jobs at a time on this plan, and a pull request push started 8. From
     # 18 November to 17 December 2026, 91 jobs waited a median 49 minutes
     # for a hosted macOS runner and were then cancelled. TestFlight builds
     # with Xcode 27, which every pull request still tests.
-    runs-on: ${{ github.event_name == 'pull_request' && matrix.legacy && 'ubuntu-26.04' || matrix.runner }}
+    # On a push to main or a scheduled run, the plan job says which shards
+    # to skip. Elsewhere it is skipped, and when it fails its outputs are
+    # empty: either way these jobs run by the pull request rule alone.
+    # A pull request that does not reach the app (the paths job) skips the
+    # Xcode 27 shards too.
+    needs: [plan, paths]
+    if: "!cancelled()"
+    runs-on: ${{ (github.event_name == 'pull_request' && (matrix.legacy || needs.paths.outputs.app == 'false') || matrix.legacy && needs.plan.outputs.skip-26 == 'true' || !matrix.legacy && needs.plan.outputs.skip-27 == 'true') && 'ubuntu-26.04' || matrix.runner }}
     timeout-minutes: 80
     env:
-      SKIP: ${{ github.event_name == 'pull_request' && matrix.legacy }}
+      SKIP: ${{ github.event_name == 'pull_request' && (matrix.legacy || needs.paths.outputs.app == 'false') || matrix.legacy && needs.plan.outputs.skip-26 == 'true' || !matrix.legacy && needs.plan.outputs.skip-27 == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -97,8 +221,14 @@ jobs:
             xcode: "27"
             runner: xcode-27
             shard: system
-            # The shortest shard on this Xcode also runs the AlarmCore tests.
+            # The shortest shard on this Xcode also runs the AlarmCore tests,
+            # and on a pull request it archives the Release build.
             core: true
+            archive: true
+          - label: "Xcode 27, alarms"
+            xcode: "27"
+            runner: xcode-27
+            shard: alarms
           # The Xcode on Neb's Intel MacBook, which Xcode 27 does not support.
           - label: "Xcode 26.5, screens"
             xcode: "26.5"
@@ -121,10 +251,15 @@ jobs:
             runner: macos-26
             shard: system
             legacy: true
+          - label: "Xcode 26.5, alarms"
+            xcode: "26.5"
+            runner: macos-26
+            shard: alarms
+            legacy: true
     steps:
-      - name: Xcode 26.5 runs on main, not on a pull request
+      - name: skipped, see the job's comment
         if: env.SKIP == 'true'
-        run: echo "Xcode 26.5 is tested on pushes to main and weekly."
+        run: echo "Xcode 26.5 is tested nightly and weekly. On main, Xcode 27 skips a tree its pull request passed. A pull request that does not reach the app skips both."
 
       # harden-runner supports Linux runners only.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,6 +304,18 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: scripts/test-app.sh "$SHARD"
 
+      # A pull request proves the Release build here, unsigned, in the
+      # shortest Xcode 27 shard. Until 2026-12-22 the TestFlight workflow
+      # did it in a macOS job of its own: from 8 to 22 December that job
+      # took a macOS runner 167 times for a 2.5-minute median run, after a
+      # 26-minute median wait for one. TestFlight still archives, signs and
+      # uploads on main.
+      - name: archive the Release build (unsigned, pull request)
+        if: "!cancelled() && env.SKIP != 'true' && github.event_name == 'pull_request' && matrix.archive"
+        # The job's 80 minutes cap the tests' 70 and this step together.
+        timeout-minutes: 10
+        run: scripts/release.sh archive
+
       - name: test results
         if: env.SKIP != 'true' && (failure() || cancelled())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -179,6 +326,43 @@ jobs:
             build/Rerun.xcresult
           retention-days: 7
           if-no-files-found: ignore
+
+  # A pull request compiles the app and its UI tests on Xcode 26.5, the
+  # Xcode on Neb's Intel MacBook. The full 26.5 UI run is on main only (see
+  # the app job), so #127 merged a test that 26.5 could not type-check, and
+  # every 26.5 build of main failed until #129. This job builds for testing
+  # and runs nothing, so a pull request adds one macOS job to the five
+  # Xcode 27 shards. The plan runs five macOS jobs at a time, so one waits
+  # for the first to finish.
+  compile-legacy:
+    name: app (compile, Xcode 26.5)
+    # A pull request that does not reach the app skips it. A skipped
+    # required check passes, and paths (CI), which decides, is required.
+    needs: paths
+    if: "!cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.app != 'false'"
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      # harden-runner supports Linux runners only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: select Xcode
+        env:
+          XCODE_VERSION: "26.5"
+        run: scripts/select-xcode.sh
+
+      - name: build the app and its tests for the simulator
+        # Signed ad hoc, as scripts/test-app.sh builds them.
+        run: >-
+          xcodebuild build-for-testing
+          -project AberaAlarms.xcodeproj
+          -scheme AberaAlarms
+          -destination "generic/platform=iOS Simulator"
+          -derivedDataPath build/DerivedData.noindex
+          CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=
+          -quiet
 
   dependency-review:
     name: dependency review
@@ -236,3 +420,55 @@ jobs:
 
       - name: no commit in this pull request credits an AI
         run: ./scripts/check-attribution.sh "origin/${GITHUB_BASE_REF}..HEAD"
+
+  # A scheduled run belongs to no pull request, so nothing else watches it.
+  # A failure opens one issue, or comments on it while it is open. The next
+  # green scheduled run closes it. Neb chose this on 22 December 2026.
+  report:
+    name: report (scheduled run result to an issue)
+    needs: [plan, app]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+
+      - name: open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RESULT: ${{ needs.app.result }}
+          LAST_GREEN: ${{ needs.plan.outputs.last-green }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          title="Scheduled CI run failed"
+          open=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" \
+            --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ "$RESULT" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" -R "$REPO" --comment "Green again at $GITHUB_SHA: $RUN_URL"
+            fi
+            exit 0
+          fi
+          failed=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure") | "- " + .name' || true)
+          since="the first scheduled run"
+          if [ -n "$LAST_GREEN" ]; then
+            since="https://github.com/$REPO/compare/${LAST_GREEN:0:12}...${GITHUB_SHA:0:12}"
+          fi
+          body=$(printf 'Run: %s\nCommit: %s\nChanges since the last green scheduled run: %s\n\nFailed jobs:\n%s\n' \
+            "$RUN_URL" "$GITHUB_SHA" "$since" "${failed:-none named (app result: $RESULT)}")
+          if [ -n "$open" ]; then
+            gh issue comment "$open" -R "$REPO" --body "$body"
+          else
+            gh issue create -R "$REPO" --title "$title" --body "$body"
+          fi

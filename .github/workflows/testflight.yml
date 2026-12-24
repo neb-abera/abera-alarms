@@ -1,11 +1,14 @@
 name: TestFlight
 
-# Every pull request builds the Release archive, unsigned, so a change that
-# breaks the Release build is caught before it merges. Every merge to main
-# signs that archive with the App Store Connect API key and uploads it, and
-# TestFlight offers it on Neb's iPhone once Apple has processed it. A manual
-# run (gh workflow run testflight.yml --ref <branch>) signs and uploads that
-# branch, so a fix is checked on the iPhone before it merges.
+# A pull request archives the Release build, unsigned, in CI's Xcode 27
+# system shard (ci.yml), so a change that breaks the Release build is
+# caught before it merges. Here a pull request runs on Linux and skips
+# every step, so the required check passes without a macOS runner. Every
+# merge to main signs the archive with the App Store Connect API key and
+# uploads it, and TestFlight offers it on Neb's iPhone once Apple has
+# processed it. A manual run (gh workflow run testflight.yml --ref
+# <branch>) signs and uploads that branch, so a fix is checked on the
+# iPhone before it merges.
 on:
   workflow_dispatch:
   pull_request:
@@ -24,12 +27,20 @@ permissions:
 jobs:
   release:
     name: release (archive, and upload from main)
-    # The runner with Xcode 27, as the CI job that tests on it.
-    runs-on: xcode-27
+    # The runner with Xcode 27, as the CI job that tests on it. A pull
+    # request needs no macOS runner here: see the comment at the top.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04' || 'xcode-27' }}
     timeout-minutes: 45
+    env:
+      SKIP: ${{ github.event_name == 'pull_request' }}
     steps:
+      - name: a pull request archives in CI, not here
+        if: env.SKIP == 'true'
+        run: echo "ci.yml archives the Release build in the Xcode 27 system shard."
+
       # harden-runner supports Linux runners only.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SKIP != 'true'
         with:
           persist-credentials: false
 
@@ -39,6 +50,7 @@ jobs:
       # Built with Xcode 26.6, build 218 drew App Store Connect's warning that
       # apps need the iOS 27 SDK from April 2027.
       - name: select Xcode
+        if: env.SKIP != 'true'
         run: scripts/select-xcode.sh
 
       # Signing on a fresh runner makes a development certificate, and Apple
@@ -56,6 +68,7 @@ jobs:
           node scripts/asc-certificates.mjs snapshot "$RUNNER_TEMP/certificates.json"
 
       - name: archive the Release build (signed on main)
+        if: env.SKIP != 'true'
         env:
           ASC_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.ASC_KEY_ID || '' }}
           ASC_ISSUER_ID: ${{ github.event_name != 'pull_request' && secrets.ASC_ISSUER_ID || '' }}

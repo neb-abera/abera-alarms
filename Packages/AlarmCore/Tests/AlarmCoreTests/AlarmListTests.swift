@@ -58,6 +58,40 @@ import Testing
         #expect(!AlarmList.openByDefault(night, cycle: nil, now: at(10, 0), calendar: calendar))
     }
 
+    /// Tomorrow's ring with a step flagged during a meeting opens, so the
+    /// flag shows. A choice to close it holds (CI, 2026-12-22).
+    @Test func aFlaggedRingOpensWhateverItsDayUnlessClosedByHand() throws {
+        let tomorrow = try #require(RoutineCycle.around(morning, now: at(10, 0), calendar: calendar).next)
+        let none: [String: Bool] = [:]
+        #expect(!AlarmList.isOpen(morning, cycle: tomorrow, now: at(10, 0), calendar: calendar, choices: none))
+        #expect(
+            AlarmList.isOpen(morning, cycle: tomorrow, now: at(10, 0), calendar: calendar, choices: none, flagged: true)
+        )
+        let closed = [tomorrow.key: false]
+        #expect(
+            !AlarmList.isOpen(
+                morning, cycle: tomorrow, now: at(10, 0), calendar: calendar, choices: closed, flagged: true))
+        var switchedOff = morning
+        switchedOff.enabled = false
+        #expect(
+            !AlarmList.isOpen(
+                switchedOff, cycle: tomorrow, now: at(10, 0), calendar: calendar, choices: none, flagged: true))
+    }
+
+    /// A ring planned for today and delayed past midnight is still today's
+    /// ring, so its steps stay open. On CI at 23:42 on 2026-12-20 Gym's
+    /// 23:42 ring was delayed 30 minutes to 00:12 and its steps closed.
+    @Test func stepsStayOpenWhenADelayMovesTodaysRingPastMidnight() throws {
+        var late = routine(6, "late", 23, 30, days: [1, 2, 3, 4, 5, 6, 7])
+        late.delays = ["2026-11-21T23:30": 30]
+        let now = at(23, 40)
+        let state = AlertsState(routines: [late])
+        let cycle = try #require(RoutineCycle.shown(late, in: state, now: now, window: 3600, calendar: calendar))
+        #expect(cycle.stamp == "2026-11-21T23:30")
+        #expect(cycle.at == at(0, 0, day: 22))
+        #expect(AlarmList.openByDefault(late, cycle: cycle, now: now, calendar: calendar))
+    }
+
     @Test func hisChoiceHoldsForThatRingAndTheNextStartsFromTheDefault() throws {
         let tomorrow = try #require(RoutineCycle.around(morning, now: at(10, 0), calendar: calendar).next)
         let opened = [tomorrow.key: true]
@@ -128,5 +162,43 @@ import Testing
         #expect(RingDay.date(at(9, 0, day: 19), now: now, calendar: calendar) == "Thu 19 Nov")
         let next = calendar.date(byAdding: .year, value: 1, to: at(9, 0, day: 19))!
         #expect(RingDay.date(next, now: now, calendar: calendar) == "Fri 19 Nov 2027")
+    }
+
+    /// Option C, 2026-12-21: only the ring under way and the next ring get
+    /// Done, Skip, and Delay as buttons.
+    @Test func theButtonsGoToTheRingUnderWayAndTheNextRing() throws {
+        let state = AlertsState(routines: [morning, night, off])
+        // At 13:00 the morning ring's stop window has passed.
+        let keys = AlarmList.current([morning, night, off], in: state, now: at(13, 0), calendar: calendar)
+        let tonight = try #require(RoutineCycle.around(night, now: at(13, 0), calendar: calendar).next)
+        #expect(keys == [tonight.key])
+        // At 07:02 the morning ring has rung with its step left, and the night ring is next.
+        let early = AlarmList.current([morning, night], in: state, now: at(7, 2), calendar: calendar)
+        let rang = try #require(RoutineCycle.around(morning, now: at(7, 2), calendar: calendar).current)
+        #expect(early == [rang.key, tonight.key])
+    }
+
+    @Test func aMarkedRingHandsTheButtonsToTheRingAfterIt() throws {
+        let done = RoutineOutcome(routineId: night.id, cycle: "2026-11-21T21:30", status: .done, at: at(10, 0))
+        let state = AlertsState(routines: [night], routineOutcomes: [done])
+        let keys = AlarmList.current([night], in: state, now: at(10, 0), calendar: calendar)
+        let sunday = try #require(RoutineCycle.around(night, now: at(22, 0), calendar: calendar).next)
+        #expect(keys == [sunday.key])
+        #expect(AlarmList.current([off], in: AlertsState(routines: [off]), now: at(10, 0), calendar: calendar).isEmpty)
+    }
+
+    @Test func aChoiceHoldsUntilItsDayHasPassed() throws {
+        let choices = [
+            "routine:00000000-0000-4000-8000-000000000001:2026-11-21T07:00": true,
+            "routine:00000000-0000-4000-8000-000000000001:2026-11-28T07:00": false,
+            "routine:00000000-0000-4000-8000-000000000001:2026-11-20T07:00": true, "bad": true,
+        ]
+        let day = try #require(CivilDate(year: 2026, month: 11, day: 21))
+        let kept = AlarmList.pruned(choices, from: day)
+        #expect(
+            kept.keys.sorted() == [
+                "routine:00000000-0000-4000-8000-000000000001:2026-11-21T07:00",
+                "routine:00000000-0000-4000-8000-000000000001:2026-11-28T07:00",
+            ])
     }
 }

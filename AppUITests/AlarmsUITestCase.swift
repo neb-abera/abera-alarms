@@ -1,5 +1,21 @@
 import XCTest
 
+/// The app under test, with its os_log kept off its console. xcodebuild
+/// launches the app with OS_ACTIVITY_DT_MODE=YES, which copies every
+/// os_log line to stderr, a pseudo-terminal that xcodebuild reads.
+/// XCTest logs each attribute it reads inside the app, 500 to 3,300 lines
+/// a second. On a loaded CI runner xcodebuild read slowly, each write
+/// waited, and the app's main thread stopped answering: a tap took 16 s
+/// and a 10 s wait ran 78 s (CI run 50766887314, 2026-12-21). The app's
+/// own log still reaches the unified log, where scripts/test-app.sh reads
+/// it. scripts/check-app-launch.sh keeps every test on this function.
+@MainActor
+func aberaAlarms() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
+    return app
+}
+
 /// True once an app launched by this test runner process had its process ID.
 @MainActor private var aLaunchHadItsProcessID = false
 
@@ -47,12 +63,33 @@ func start(_ app: XCUIApplication, in test: XCTestCase) {
 /// scripts/ui-shards.sh fails when one is added here.
 @MainActor
 class AlarmsUITestCase: XCTestCase {
+    /// Answers a system prompt with Allow when it blocks a tap. Without a
+    /// monitor XCTest taps the prompt's cancel button, Don't Allow, and
+    /// alarms stay refused for every later test of the install. On main's
+    /// Xcode 26.5 steps shard (CI run 51248424505, 2026-12-23) the alarm
+    /// prompt came up during launch()'s tap on the Alarms tab and XCTest
+    /// refused it. Four ring tests then skipped and both LeaveAtOnce tests
+    /// waited for a ring that was never set. No test wants a refusal.
+    /// `setUpWithError` runs even where a subclass overrides `setUp`.
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        // XCTest calls the handler on the main thread.
+        addUIInterruptionMonitor(withDescription: "a system prompt, answered Allow") { alert in
+            MainActor.assumeIsolated {
+                let allow = alert.buttons["Allow"]
+                guard allow.exists else { return false }
+                allow.tap()
+                return true
+            }
+        }
+    }
+
     /// Starts the app in -demo mode. A paired start opens the Calendar tab
     /// unless `tab` names another one, or nil for Alarms. The app itself
     /// opens on Day since 2026-12-15.
     func launch(_ arguments: String..., tab: String? = "Calendar") -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         // Each test starts from the default open and closed steps.
         app.launchArguments = ["-demo", "-reset-steps-open"] + arguments
         start(app, in: self)
@@ -81,7 +118,7 @@ class AlarmsUITestCase: XCTestCase {
         more.tap()
         let row = app.cells.staticTexts[tab].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
-        row.tap()
+        tapRow(row, in: app)
     }
 
     /// Opens a unit menu and picks an option, never the other unit menu's own button.
@@ -115,6 +152,57 @@ class AlarmsUITestCase: XCTestCase {
         app.descendants(matching: .any)["routine-\(label)"].firstMatch
     }
 
+    /// The line under an alarm that says when it rings next, or that it rang.
+    func ringClock(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.descendants(matching: .any)["routine-clock-\(label)"].firstMatch
+    }
+
+    /// Opens an alarm's editor from its row's ⋯ menu. A tap on the line of
+    /// an alarm with steps opens and closes its steps (option C, 2026-12-21).
+    func edit(_ label: String, in app: XCUIApplication) {
+        let more = app.buttons["routine-\(label)-more"]
+        reach(more, in: app)
+        tapRow(more, in: app)
+        let edit = app.buttons["menu-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), app.debugDescription)
+        edit.tap()
+        XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    /// Opens a ring's steps on the Agenda, by the chevron on its row, when they are closed.
+    func openRing(_ ringID: String, in app: XCUIApplication) {
+        let chevron = app.buttons["\(ringID)-steps"]
+        if chevron.exists, chevron.value as? String == "Closed" { chevron.tap() }
+    }
+
+    /// Taps a list row, or a control on one, once it sits clear of the tab
+    /// bar. The tab view's hard scroll edge takes touches on what lies under
+    /// it, while XCUITest still reads a row there as hittable. Commute
+    /// (y 722 to 857) and Shower (y 767, bar at 791) were tapped there on
+    /// CI on 2026-12-20 and 2026-12-21, and nothing opened. Short drags lift
+    /// the row without jumping past it. A row that cannot clear the bar
+    /// fails here, since a person could not reach it either. A bar under a
+    /// sheet is not hittable, and its rows are left alone.
+    /// scripts/check-row-taps.sh fails a test that taps a row another way.
+    func tapRow(_ row: XCUIElement, in app: XCUIApplication, at offset: CGVector? = nil) {
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        let bar = app.tabBars.firstMatch
+        if bar.exists && bar.isHittable && !bar.frame.isEmpty {
+            let edge = bar.frame.minY - 8
+            let middle = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            for _ in 0..<6 where row.frame.maxY > edge {
+                middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -180)))
+            }
+            XCTAssertLessThanOrEqual(
+                row.frame.maxY, edge, "\(row) stays under the tab bar:\n\(app.debugDescription)")
+        }
+        if let offset {
+            row.coordinate(withNormalizedOffset: offset).tap()
+        } else {
+            row.tap()
+        }
+    }
+
     /// One short drag of the alarm editor, about a quarter of the screen,
     /// so no row is jumped over. It starts above the keyboard and at the
     /// form's right edge, clear of the time wheel. A full swipe moved the
@@ -145,13 +233,39 @@ class AlarmsUITestCase: XCTestCase {
     /// first, then back up it. `above` looks up the form first, for a
     /// control known to be over the rows on screen.
     func reach(_ element: XCUIElement, in app: XCUIApplication, above: Bool = false) {
-        for _ in 0..<(above ? 10 : 6) {
-            if element.exists && element.isHittable { return }
-            nudge(app, up: !above)
+        // Ten down: the alarm editor gained Change on each step and the Changes
+        // section on 2026-12-17, and six quarter screens no longer reach its end.
+        // Clear of the bottom edge, where a tap on the last row of the
+        // editor landed on nothing (simulator, 2026-12-17).
+        let bottom = app.windows.firstMatch.frame.maxY - 80
+        // Clear of the sheet's own bar too. A control scrolled under it still
+        // reads as hittable, and its tap goes to the bar: Move Down after Move
+        // Up sat at y 73 and did nothing (CI, Xcode 27, 2026-12-21). The bar
+        // of the screen behind a sheet is not hittable and does not count.
+        let bars = app.navigationBars.allElementsBoundByIndex.filter(\.isHittable)
+        let top = bars.map(\.frame.maxY).max() ?? 0
+        // A control in the bar itself, as Save is, is reached where it is.
+        // Counted as under the bar, the drags pulled the event editor down
+        // (simulator, 2026-12-21).
+        let id = element.exists ? element.identifier : ""
+        let inBar = !id.isEmpty && bars.contains { $0.descendants(matching: .any)[id].exists }
+        func under() -> Bool { !inBar && element.exists && element.frame.minY < top }
+        func reached() -> Bool {
+            element.exists && element.isHittable && (inBar || element.frame.minY >= top) && element.frame.maxY < bottom
+        }
+        for _ in 0..<10 {
+            if reached() { return }
+            let before = element.exists ? element.frame : .null
+            nudge(app, up: !above && !under())
+            // The form's last row stays where it is at the end of the form,
+            // and may sit inside that margin: Delete Event under the event's
+            // Reminders (simulator, 2026-12-19). Dragging on would turn and
+            // pull the sheet down.
+            if element.exists && element.isHittable && !under() && element.frame == before { return }
         }
         for _ in 0..<(above ? 6 : 10) {
-            if element.exists && element.isHittable { return }
-            nudge(app, up: above)
+            if reached() { return }
+            nudge(app, up: above && !under())
         }
     }
 

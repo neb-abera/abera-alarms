@@ -22,7 +22,7 @@ final class LargeTextUITests: AlarmsUITestCase {
         var all = ["-UIPreferredContentSizeCategoryName", Self.largest]
         all.append(contentsOf: arguments)
         continueAfterFailure = true
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         app.launchArguments = ["-demo", "-reset-steps-open"] + all
         app.launch()
         if let tab { open(tab, in: app) }
@@ -132,7 +132,7 @@ final class LargeTextUITests: AlarmsUITestCase {
     /// wrapped to two in build 335.
     func testAStepsButtonsKeepTheirWordsWhole() {
         for size in [Self.largest, "UICTContentSizeCategoryL"] {
-            let app = XCUIApplication()
+            let app = aberaAlarms()
             executionTimeAllowance = 400
             app.launchArguments = ["-demo", "-reset-steps-open", "-UIPreferredContentSizeCategoryName", size]
             app.launch()
@@ -224,7 +224,7 @@ final class LargeTextUITests: AlarmsUITestCase {
     /// screen, and the Delay sheet shows "Delay by" and its unit whole.
     func testTheRingRowAndTheDelaySheetFitAtTheLargestText() {
         let app = launchLargest("-demo-ring-soon", tab: "Alarms")
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        let time = routine(app, "Gym")
         XCTAssertTrue(time.waitForExistence(timeout: 15), app.debugDescription)
         scroll(to: time, in: app)
         showsWhole(time, time.label, .subheadline, in: app)
@@ -238,7 +238,7 @@ final class LargeTextUITests: AlarmsUITestCase {
         }
         let delay = app.buttons["ring-delay-Gym"]
         scroll(to: delay, in: app)
-        delay.tap()
+        tapRow(delay, in: app)
         let label = app.staticTexts["Delay by"].firstMatch
         XCTAssertTrue(label.waitForExistence(timeout: 10), app.debugDescription)
         showsWhole(label, "Delay by", .body, in: app)

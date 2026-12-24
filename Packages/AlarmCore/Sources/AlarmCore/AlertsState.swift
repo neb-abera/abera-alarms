@@ -105,10 +105,13 @@ public struct AlertsState: Codable, Equatable, Sendable {
         var leaveBufferMinutes: Int?
         var travelMode: String?
         var homeAddress: String?
+        var arrivalBufferMinutes: Int?
+        var getReadyMinutes: Int?
         var phone: PhoneSettings {
             PhoneSettings(
                 checked: phoneSound, snoozeMinutes: phoneSnoozeMinutes, leaveBufferMinutes: leaveBufferMinutes,
-                travelMode: travelMode, homeAddress: homeAddress)
+                travelMode: travelMode, homeAddress: homeAddress, arrivalBufferMinutes: arrivalBufferMinutes,
+                getReadyMinutes: getReadyMinutes)
         }
     }
 
@@ -196,6 +199,32 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
     public var acknowledgedAt: Date?
     /// "phone", "browser" or "pushover".
     public var acknowledgedVia: String?
+    enum CodingKeys: String, CodingKey {
+        case key, title, location, startsAt, alertAt, skipped, muted, type, typeFrom, recurring, endsAt, allDay
+        case acknowledged, acknowledgedAt, acknowledgedVia, notifications, mode, meetingLink, remindersSet
+        case leaveByChoice = "leaveBy"
+    }
+
+    /// Each reminder of this occurrence, when the server sends them. An
+    /// older server sends none, and `allNotifications` makes one of `alertAt`.
+    public var notifications: [EventNotification]
+    /// Ring the time to leave, as the owner chose it. Nil follows the mode:
+    /// on for an event in person, off for a virtual one.
+    public var leaveByChoice: Bool?
+    /// In person or virtual, as the owner chose it. Nil follows the event:
+    /// see `detectedMode`.
+    public var mode: EventMode?
+    /// The event's location or description holds a meeting link.
+    public var meetingLink: Bool
+    /// The owner set this event's reminders. Until then they follow the
+    /// defaults for its mode. Neb set the defaults on 2026-12-17.
+    public var remindersSet: Bool
+
+    /// The phone rings the time to leave for this event.
+    public var leaveBy: Bool {
+        get { leaveByChoice ?? (effectiveMode == .inPerson) }
+        set { leaveByChoice = newValue }
+    }
 
     public var id: String { key }
 
@@ -231,8 +260,18 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
         allDay: Bool = false,
         acknowledged: Bool = false,
         acknowledgedAt: Date? = nil,
-        acknowledgedVia: String? = nil
+        acknowledgedVia: String? = nil,
+        notifications: [EventNotification] = [],
+        leaveBy: Bool? = nil,
+        mode: EventMode? = nil,
+        meetingLink: Bool = false,
+        remindersSet: Bool = true
     ) {
+        self.notifications = notifications
+        self.leaveByChoice = leaveBy
+        self.mode = mode
+        self.meetingLink = meetingLink
+        self.remindersSet = remindersSet
         self.key = key
         self.title = title
         self.location = location
@@ -267,6 +306,12 @@ public struct PlannedAlert: Codable, Equatable, Hashable, Sendable, Identifiable
         acknowledged = try container.decodeIfPresent(Bool.self, forKey: .acknowledged) ?? false
         acknowledgedAt = try container.decodeIfPresent(Date.self, forKey: .acknowledgedAt)
         acknowledgedVia = try container.decodeIfPresent(String.self, forKey: .acknowledgedVia)
+        notifications = try container.decodeIfPresent([EventNotification].self, forKey: .notifications) ?? []
+        leaveByChoice = try container.decodeIfPresent(Bool.self, forKey: .leaveByChoice)
+        mode = try? container.decodeIfPresent(EventMode.self, forKey: .mode)
+        meetingLink = try container.decodeIfPresent(Bool.self, forKey: .meetingLink) ?? false
+        // An older server sets no field: its reminders are the event's own.
+        remindersSet = try container.decodeIfPresent(Bool.self, forKey: .remindersSet) ?? true
     }
 }
 
@@ -292,11 +337,17 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
     public var travelMode: String
     /// Where the trip to the first event starts when the phone may not read its location.
     public var homeAddress: String?
+    /// How early to arrive at an event in person. Neb's rule, 2026-12-17: 15 minutes.
+    public var arrivalBufferMinutes: Int
+    /// How long before the time to leave the get-ready alarm rings. Neb's rule, 2026-12-17: 30 minutes.
+    public var getReadyMinutes: Int
 
     public static let travelModes: [(value: String, label: String)] = [
         ("driving", "Driving"), ("walking", "Walking"), ("transit", "Transit"),
     ]
     public static let maxLeaveBufferMinutes = 240
+    public static let maxArrivalBufferMinutes = 120
+    public static let maxGetReadyMinutes = 240
 
     /// "default", as abera.tech names the choice no one has changed.
     public static let defaultSound = "default"
@@ -310,8 +361,10 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
 
     public init(
         sound: String = "default", snoozeMinutes: Int = 9, leaveBufferMinutes: Int = 10, travelMode: String = "driving",
-        homeAddress: String? = nil
+        homeAddress: String? = nil, arrivalBufferMinutes: Int = 15, getReadyMinutes: Int = 30
     ) {
+        self.arrivalBufferMinutes = arrivalBufferMinutes
+        self.getReadyMinutes = getReadyMinutes
         self.sound = sound
         self.snoozeMinutes = snoozeMinutes
         self.leaveBufferMinutes = leaveBufferMinutes
@@ -321,15 +374,19 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case sound, snoozeMinutes, leaveBufferMinutes, travelMode, homeAddress
+        case arrivalBufferMinutes, getReadyMinutes
     }
 
     /// A sound this build does not bundle plays Siren (`AlarmSound`). Snooze
     /// stays within 1 to 30 minutes. An older server sends none of the
-    /// last three.
+    /// last five: arrive 15 minutes early and get ready 30 minutes before
+    /// leaving (Neb, 2026-12-17).
     init(
         checked sound: String?, snoozeMinutes: Int?, leaveBufferMinutes: Int? = nil, travelMode: String? = nil,
-        homeAddress: String? = nil
+        homeAddress: String? = nil, arrivalBufferMinutes: Int? = nil, getReadyMinutes: Int? = nil
     ) {
+        self.arrivalBufferMinutes = min(Self.maxArrivalBufferMinutes, max(0, arrivalBufferMinutes ?? 15))
+        self.getReadyMinutes = min(Self.maxGetReadyMinutes, max(0, getReadyMinutes ?? 30))
         let sound = sound ?? "default"
         self.sound = Self.sounds.contains { $0.value == sound } ? sound : "default"
         self.snoozeMinutes = min(30, max(1, snoozeMinutes ?? 9))
@@ -349,7 +406,9 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
             snoozeMinutes: try container.decodeIfPresent(Int.self, forKey: .snoozeMinutes),
             leaveBufferMinutes: try container.decodeIfPresent(Int.self, forKey: .leaveBufferMinutes),
             travelMode: try container.decodeIfPresent(String.self, forKey: .travelMode),
-            homeAddress: try container.decodeIfPresent(String.self, forKey: .homeAddress))
+            homeAddress: try container.decodeIfPresent(String.self, forKey: .homeAddress),
+            arrivalBufferMinutes: try container.decodeIfPresent(Int.self, forKey: .arrivalBufferMinutes),
+            getReadyMinutes: try container.decodeIfPresent(Int.self, forKey: .getReadyMinutes))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -359,6 +418,8 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
         try container.encode(leaveBufferMinutes, forKey: .leaveBufferMinutes)
         try container.encode(travelMode, forKey: .travelMode)
         try container.encodeIfPresent(homeAddress, forKey: .homeAddress)
+        try container.encode(arrivalBufferMinutes, forKey: .arrivalBufferMinutes)
+        try container.encode(getReadyMinutes, forKey: .getReadyMinutes)
     }
 
     /// The body PUT /api/alerts/phone-settings takes. A blank home address clears it.
@@ -367,6 +428,7 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
             "sound": .string(sound), "snoozeMinutes": .int(snoozeMinutes),
             "leaveBufferMinutes": .int(leaveBufferMinutes),
             "travelMode": .string(travelMode), "homeAddress": .string(homeAddress ?? ""),
+            "arrivalBufferMinutes": .int(arrivalBufferMinutes), "getReadyMinutes": .int(getReadyMinutes),
         ]
     }
 }

@@ -69,30 +69,36 @@ done
 [ -n "$device" ] || { echo "error: no iPhone simulator available. xcodebuild -showdestinations said:" >&2; tail -40 build/destinations.log >&2; exit 1; }
 xcrun simctl list devices | grep "$device"
 
-# Boot first and wait, so the first test does not pay the cold start
-# (51 s to launch the app on the xcode-27 runner) inside its two minutes.
-xcrun simctl boot "$device" 2>/dev/null || true
-xcrun simctl bootstatus "$device" -b
-# On an Intel Mac, SpringBoard crashes in -[SBHRippleSimulation clear] as a
-# widget lands on the Home Screen, and the widget is never placed. Both
-# WidgetUITests failed that way on the MacBook's iOS 26.5 simulator, with
-# eleven such crash reports from 17 to 19 December 2026, a fresh simulator
-# included. The arm64 runners in CI do not crash. Add Widget always plays
-# the ripple. A drop skips it under Reduce Motion, so on x86_64
-# AppUITests/WidgetUITests.swift drags the widget and Reduce Motion is on.
-# SpringBoard reads it at start, so the simulator boots again the first time.
-if [ "$(uname -m)" = x86_64 ] &&
-  [ "$(xcrun simctl spawn "$device" defaults read com.apple.Accessibility ReduceMotionEnabled 2>/dev/null)" != 1 ]; then
-  xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
-  xcrun simctl shutdown "$device"
-  xcrun simctl boot "$device"
+# Boot, and wait, so the first test does not pay the cold start (51 s to
+# launch the app on the xcode-27 runner) inside its two minutes. The boot
+# runs beside the build. Run one after the other, on main's CI run of 22
+# December 2026, the build began 2.2 to 6.9 minutes into the step.
+boot_simulator() {
+  xcrun simctl boot "$device" 2>/dev/null || true
   xcrun simctl bootstatus "$device" -b
-fi
-echo "timing: simulator ready at ${SECONDS} s"
-# The Photos picker still said Loading 113 s after it opened in the first
-# test to use it, on both tries, and the shard failed (Xcode 27 steps, main,
-# 2026-12-16). Photos opens here so the library loads while the app builds.
-xcrun simctl launch "$device" com.apple.mobileslideshow >/dev/null 2>&1 || true
+  # On an Intel Mac, SpringBoard crashes in -[SBHRippleSimulation clear] as a
+  # widget lands on the Home Screen, and the widget is never placed. Both
+  # WidgetUITests failed that way on the MacBook's iOS 26.5 simulator, with
+  # eleven such crash reports from 17 to 19 December 2026, a fresh simulator
+  # included. The arm64 runners in CI do not crash. Add Widget always plays
+  # the ripple. A drop skips it under Reduce Motion, so on x86_64
+  # AppUITests/WidgetUITests.swift drags the widget and Reduce Motion is on.
+  # SpringBoard reads it at start, so the simulator boots again the first time.
+  if [ "$(uname -m)" = x86_64 ] &&
+    [ "$(xcrun simctl spawn "$device" defaults read com.apple.Accessibility ReduceMotionEnabled 2>/dev/null)" != 1 ]; then
+    xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+    xcrun simctl shutdown "$device"
+    xcrun simctl boot "$device"
+    xcrun simctl bootstatus "$device" -b
+  fi
+  echo "timing: simulator ready at ${SECONDS} s"
+  # The Photos picker still said Loading 113 s after it opened in the first
+  # test to use it, on both tries, and the shard failed (Xcode 27 steps, main,
+  # 2026-12-16). Photos opens here so the library loads while the app builds.
+  xcrun simctl launch "$device" com.apple.mobileslideshow >/dev/null 2>&1 || true
+}
+boot_simulator > build/boot.log 2>&1 &
+boot_pid=$!
 
 mkdir -p build
 rm -rf build/AberaAlarms.xcresult build/WarmUp.xcresult
@@ -109,6 +115,8 @@ xcodebuild build-for-testing \
   "${signing[@]}" \
   > build/build-for-testing.log 2>&1 || { tail -80 build/build-for-testing.log >&2; exit 1; }
 echo "timing: built at ${SECONDS} s"
+wait "$boot_pid" || { cat build/boot.log >&2; echo "error: the simulator did not boot" >&2; exit 1; }
+cat build/boot.log
 xcrun simctl terminate "$device" com.apple.mobileslideshow >/dev/null 2>&1 || true
 
 # The first launch under XCUITest on a fresh simulator can take minutes or

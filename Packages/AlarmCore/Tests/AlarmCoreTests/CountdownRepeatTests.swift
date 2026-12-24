@@ -113,4 +113,12 @@ import Testing
         #expect(CountdownRepeat.allCases.map { $0.unit(2) } == ["Never", "hours", "days", "weeks", "months", "years"])
         #expect(CountdownRepeat.allCases.map { $0.unit(1) } == ["Never", "hour", "day", "week", "month", "year"])
     }
+
+    /// The Repeats menu names the unit, and the Every row beside it the
+    /// count. In build 470 a count of 2 made the menu read "Every days".
+    @Test func theRepeatsMenuNamesTheUnitWhateverTheCount() {
+        #expect(
+            CountdownRepeat.allCases.map(\.menuLabel)
+                == ["Never", "Every hour", "Every day", "Every week", "Every month", "Every year"])
+    }
 }

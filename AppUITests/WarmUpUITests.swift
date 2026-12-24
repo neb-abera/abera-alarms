@@ -13,7 +13,7 @@ final class WarmUpUITests: XCTestCase {
     /// scripts/test-app.sh runs this alone first and ignores its result,
     /// then runs every other test without it.
     func test0WarmUp() {
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         app.launchArguments = ["-demo"]
         let options = XCTExpectedFailure.Options()
         options.isStrict = false

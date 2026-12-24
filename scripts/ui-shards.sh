@@ -60,10 +60,18 @@ WARM_UP=WarmUpUITests
 # minutes, so they run in a shard of their own. On 2026-12-21 the steps
 # shard finished its tests at minute 68 of 70 (CI run 50756732576), so the
 # tests were cut into four shards of about 50 minutes each, by time.
-SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/3 StepsUITests:1/2
-mixed only AlarmsUITests:2/3 DecimalHoursUITests LargeTextUITests WidgetUITests
-system only DayUITests LockScreenUITests
-steps skip AlarmsUITests:1/3 AlarmsUITests:2/3 StepsUITests:1/2 DecimalHoursUITests LargeTextUITests WidgetUITests DayUITests LockScreenUITests}"
+# The two delayed-ring tests wait out 4 to 7 minutes each (2026-12-19), so
+# they run with the system shard's rings.
+# On 2026-12-22 main's tests plus LeaveAtOnceUITests put steps at 56.4
+# minutes, over its 56. One of LeaveAtOnce's three rings runs in system.
+# The same day all four Xcode 27 shards sat within 1.5 minutes of their
+# 56, so a fifth shard, alarms, took a share of each, by time: 46.6 to 48.0
+# minutes each by the recorded times (abera-alarms #116).
+SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/2 EditorWidthUITests LargeTextUITests
+mixed only AlarmsUITests:2/2 DecimalHoursUITests:1/2
+system only DayUITests:1/2 LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 DecimalHoursUITests:2/2
+alarms only DayUITests:2/2 StepsUITests:1/3 WidgetUITests
+steps skip AlarmsUITests EditorWidthUITests LargeTextUITests DecimalHoursUITests DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 StepsUITests:1/3 WidgetUITests}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3

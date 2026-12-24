@@ -362,6 +362,10 @@ public struct RoutineDraft: Codable, Equatable, Sendable {
         problems += repeatProblems
         problems += RoutineStep.problems(steps)
         problems += RoutineException.problems(exceptions ?? [], for: body.schedule)
+        let ids = Set(steps.map(\.id))
+        if (exceptions ?? []).contains(where: { $0.stepID.map { !ids.contains($0) } ?? false }) {
+            problems.append("A change names a step the alarm no longer has.")
+        }
         return problems
     }
 

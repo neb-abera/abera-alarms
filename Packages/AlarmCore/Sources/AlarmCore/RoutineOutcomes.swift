@@ -83,30 +83,34 @@ extension RoutineCycle {
         state.routineOutcomes.first { $0.routineId == routineID && $0.cycle == stamp }
     }
 
-    /// True once nothing in this ring is left to do: it was skipped, or it
-    /// was marked Done or its time has passed, and every step was checked
-    /// off. The list under the alarm then moves to the next ring. A Stop is
+    /// True once nothing in this ring is left to do: it was marked Done or
+    /// skipped, or its time has passed and every step was checked off. The
+    /// list under the alarm then moves to the next ring. Done settles the
+    /// ring as it stands: "If I mark a task overall as done then I am done
+    /// with it as is (subtasks status as is)" (Neb, 2026-12-23, after
+    /// Vitamin C serum still showed Coming under a Done "wake up"). A Stop is
     /// not needed: abera.tech lists a ring only for its stop window, so a
     /// 07:00 Stop was out of sight by 10:06, and the list kept offering Done
     /// for a ring that had rung (Neb's iPhone, 2026-11-21).
     public func isSettled(in state: AlertsState, acknowledgedHere: Set<String> = [], now: Date) -> Bool {
         let outcome = outcome(in: state)
-        if outcome?.status == .skipped { return true }
-        guard outcome?.status == .done || at <= now || acknowledgedHere.contains(key) else { return false }
+        if outcome != nil { return true }
+        guard at <= now || acknowledgedHere.contains(key) else { return false }
         let completed = Set(state.routineCompletions.map(\.stepKey))
         return steps.allSatisfy { completed.contains($0.key) }
     }
 }
 
 extension AlertsState {
-    /// The ring keys with an outcome, and the step keys of every skipped ring.
+    /// The ring keys with an outcome, and the step keys of every ring
+    /// marked Done or skipped: none of its steps rings after that. A step
+    /// checked off stays checked off.
     func answeredByOutcome() -> (rings: Set<String>, steps: Set<String>) {
         var rings = Set<String>()
         var steps = Set<String>()
         for outcome in routineOutcomes {
             rings.insert(outcome.ringKey)
-            guard outcome.status == .skipped,
-                let routine = routines.first(where: { $0.id == outcome.routineId })
+            guard let routine = routines.first(where: { $0.id == outcome.routineId })
             else { continue }
             for step in routine.steps {
                 steps.insert(RoutineCycle.stepKey(routineID: routine.id, stamp: outcome.cycle, stepID: step.id))
