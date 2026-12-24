@@ -22,7 +22,7 @@ struct RootView: View {
                 ProgressView()
             } else if model.paired {
                 TabView(selection: $tab) {
-                    Tab("Day", systemImage: "calendar.day.timeline.left", value: AppTab.day) {
+                    Tab("Agenda", systemImage: "list.bullet.rectangle", value: AppTab.day) {
                         DayView(model: model, onScreen: tab == .day)
                     }
                     Tab("Alarms", systemImage: "alarm", value: AppTab.alarms) {
@@ -38,6 +38,15 @@ struct RootView: View {
                         CountdownsView(model: model, onScreen: tab == .countdowns)
                     }
                 }
+                // A hard edge under the navigation bar and over the floating
+                // tab bar on every tab, so no line shows faded through
+                // either. On 2026-12-19 the Day tab's heading showed behind
+                // the navigation bar and its rows under the tab bar. Alarms
+                // and Calendar had the top edge alone.
+                .scrollEdgeEffectStyle(.hard, for: .all)
+                #if DEBUG
+                    .overlay(alignment: .topLeading) { if DemoSystemAlarms.on { DemoSystemAlarms() } }
+                #endif
             } else {
                 PairView(model: model)
             }
@@ -47,6 +56,34 @@ struct RootView: View {
         }
         .task { await model.start() }
     }
+}
+
+/// The page's own color, opaque, in the safe area the floating tab bar sits
+/// over, so no row shows under it. On 2026-12-20 at 20:20 Neb's iPhone
+/// showed a Day ring's "Skipped ... Undo" and an Alarms row under the tab
+/// bar, where the hard scroll edge left them faded. The top keeps the hard
+/// edge and the large titles: a fill there hid the titles, which iOS 26
+/// draws under the navigation bar (669dd43). Neb chose this over inline
+/// titles with a fill at the top too, on 2026-12-21.
+/// Every tab's root view wears it, outside any inset of its own.
+struct BarBackdrops: ViewModifier {
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { backdrop }
+    }
+
+    /// No height of its own. Its background fills the safe area beyond it,
+    /// as a background does unless told not to.
+    private var backdrop: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: 0)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// No row shows under the tab bar.
+    func barBackdrops() -> some View { modifier(BarBackdrops()) }
 }
 
 // MARK: Pairing
@@ -141,6 +178,9 @@ struct AlarmsView: View {
             // A hard edge under the bar, so a row scrolled up does not show
             // through the buttons (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
+            .undoDeleteBar(model)
+            // Outside the Undo bar's inset, so the backdrop fills only the tab bar's.
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -266,11 +306,9 @@ struct EventRow: View {
             }
         }
         .confirmationDialog(
-            "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
+            "Delete which \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
         ) {
             DeleteChoices(model: model, alert: alert)
-        } message: {
-            Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
         }
         .swipeActions {
             if !alert.isPending {
@@ -281,9 +319,15 @@ struct EventRow: View {
 
     @ViewBuilder private var swipeButtons: some View {
         // Red, without the destructive role: that role makes the list
-        // start removing the row, and the dialog below goes with it.
-        Button("Delete") { confirmingDelete = true }
-            .tint(.red)
+        // start removing the row, and a repeating event's dialog goes with it.
+        Button("Delete") {
+            if alert.recurring {
+                confirmingDelete = true
+            } else {
+                Task { await model.delete(.event(alert, scope: .occurrence)) }
+            }
+        }
+        .tint(.red)
         if alert.skipped {
             Button("Unskip") { Task { await model.unskip(alert) } }
                 .tint(.blue)
@@ -391,7 +435,9 @@ struct TypeMenu: View {
     }
 }
 
-/// Delete this event, or every event in its series when it repeats.
+/// Delete this event, or every event in its series when it repeats. The
+/// question is only which: one tap deletes, and Undo follows on the tab
+/// (Neb, 2026-12-21). An event that does not repeat skips it.
 struct DeleteChoices: View {
     @Bindable var model: AppModel
     let alert: PlannedAlert
@@ -408,7 +454,7 @@ struct DeleteChoices: View {
 
     /// The event goes from the list on the tap, and abera.tech deletes it after.
     private func delete(_ scope: EditScope) {
-        Task { await model.deleteEvent(alert, scope: scope) }
+        Task { await model.delete(.event(alert, scope: scope)) }
         done()
     }
 }
@@ -461,9 +507,15 @@ struct SpanField: View {
                 }
             }
         } else {
+            // The title wraps and the number and unit keep their width, so
+            // the row is never wider than the screen. Held to one line at its
+            // full width, "After Tretinoin cream, on dry skin" ran 360 pt in
+            // a 323 pt row on Neb's iPhone, and iOS centered the step's whole
+            // row and cut both of its edges (2026-12-21, 19:58).
             HStack {
-                Text(title).lineLimit(1).fixedSize()
-                Spacer()
+                Text(title)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 amount
                 unit
             }
@@ -605,6 +657,10 @@ struct EventEditor: View {
     @State private var alerts: Bool
     @State private var type: String
     @State private var lead: TimeSpan
+    @State private var leads: [EditableLead]
+    @State private var leaveBy: Bool
+    /// Nil follows the event.
+    @State private var mode: EventMode?
     @State private var scope = EditScope.occurrence
     @State private var confirmingDelete = false
     @FocusState private var leadFocused: Bool
@@ -623,63 +679,104 @@ struct EventEditor: View {
         _alerts = State(initialValue: alert.type != AlertType.none)
         _type = State(initialValue: alert.type == AlertType.notification ? AlertType.notification : AlertType.alarm)
         _lead = State(initialValue: TimeSpan(minutes: alert.leadMinutes))
+        // Until he sets his own, the defaults for its mode: 10 and 2 minutes
+        // before a virtual event, none before one in person.
+        _leads = State(
+            initialValue: alert.allNotifications.filter { $0.kind == .before }.compactMap(\.leadMinutes)
+                .sorted(by: >).map { EditableLead(span: TimeSpan(minutes: $0)) })
+        _leaveBy = State(initialValue: alert.leaveBy)
+        _mode = State(initialValue: alert.mode)
         if asksLead {
             _alerts = State(initialValue: true)
             _type = State(initialValue: AlertType.alarm)
+            // An event that was Off has no reminder for the cursor to wait
+            // in, so it gets one, seeded with its old lead.
+            if _leads.wrappedValue.isEmpty {
+                _leads = State(initialValue: [EditableLead(span: TimeSpan(minutes: alert.leadMinutes))])
+            }
         }
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("Title", text: $title)
-                        .accessibilityIdentifier("edit-title")
-                    // A started event keeps its own start in range.
-                    DatePicker("Starts", selection: $startsAt, in: min(alert.startsAt, Date())...)
-                    if alert.durationMinutes != nil {
-                        SpanField(title: "Length", span: $length, id: "edit-length")
-                    }
-                    TextField("Location", text: $location)
-                }
-                AlertFields(on: $alerts, type: $type, lead: $lead, series: alert.recurring, leadFocus: $leadFocused)
-                if alert.recurring {
+            ScrollViewReader { proxy in
+                Form {
                     Section {
-                        Picker("Change", selection: $scope) {
-                            Text("This event").tag(EditScope.occurrence)
-                            Text("All events").tag(EditScope.series)
+                        TextField("Title", text: $title)
+                            .accessibilityIdentifier("edit-title")
+                        // A started event keeps its own start in range.
+                        DatePicker("Starts", selection: $startsAt, in: min(alert.startsAt, Date())...)
+                        if alert.durationMinutes != nil {
+                            SpanField(title: "Length", span: $length, id: "edit-length")
                         }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("edit-scope")
-                    } footer: {
-                        Text("This event repeats.")
+                        TextField("Location", text: $location)
                     }
-                }
-                ForEach(problems, id: \.self) { problem in
-                    Text(problem).foregroundStyle(.red)
-                }
-                Section {
-                    // The dialog hangs on the button, so iOS shows it there.
-                    // On the form it opened 470 pt above (pass of 2026-12-18).
-                    Button("Delete Event", role: .destructive) { confirmingDelete = true }
+                    Section {
+                        Picker("Where", selection: $mode) {
+                            Text("Found from the event: \(alert.detectedMode.name)").tag(EventMode?.none)
+                            Text("In person").tag(EventMode?.some(.inPerson))
+                            Text("Virtual").tag(EventMode?.some(.virtual))
+                        }
+                        .accessibilityIdentifier("event-mode")
+                    } footer: {
+                        Text(
+                            (mode ?? alert.detectedMode) == .inPerson
+                                ? "In person: get ready \(model.phone.getReadyMinutes) min before leaving, and leave to arrive \(model.phone.arrivalBufferMinutes) min early."
+                                : "Virtual: reminders 10 and 2 min before, until you set your own.")
+                    }
+                    NotificationsSection(
+                        on: $alerts, type: $type, leads: $leads, leaveBy: $leaveBy,
+                        hasPlace: !location.trimmingCharacters(in: .whitespaces).isEmpty, series: alert.recurring,
+                        leadFocus: $leadFocused)
+                    if alert.recurring {
+                        Section {
+                            Picker("Change", selection: $scope) {
+                                Text("This event").tag(EditScope.occurrence)
+                                Text("All events").tag(EditScope.series)
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("edit-scope")
+                        } footer: {
+                            Text("This event repeats.")
+                        }
+                    }
+                    ForEach(problems, id: \.self) { problem in
+                        Text(problem).foregroundStyle(.red)
+                    }
+                    Section {
+                        // A repeating event asks which, in a dialog that hangs on
+                        // the button, so iOS shows it there. On the form it
+                        // opened 470 pt above (pass of 2026-12-18).
+                        Button("Delete Event", role: .destructive) {
+                            if alert.recurring {
+                                confirmingDelete = true
+                            } else {
+                                Task { await model.delete(.event(alert, scope: .occurrence)) }
+                                dismiss()
+                            }
+                        }
                         .accessibilityIdentifier("delete-event")
                         .confirmationDialog(
-                            "Delete \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
+                            "Delete which \(alert.title)?", isPresented: $confirmingDelete, titleVisibility: .visible
                         ) {
                             DeleteChoices(model: model, alert: alert) { dismiss() }
-                        } message: {
-                            Text("It is removed from Google Calendar, which keeps it in its trash for 30 days.")
                         }
+                    }
+                }
+                .task {
+                    // After the sheet rises, or the keyboard does not come up.
+                    // The form builds only the rows on screen, and Where and
+                    // its footer push the first reminder below them, so it is
+                    // scrolled into view first (simulator, 2026-12-19).
+                    guard asksLead else { return }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    proxy.scrollTo(NotificationsSection.firstLead, anchor: .center)
+                    try? await Task.sleep(for: .milliseconds(150))
+                    leadFocused = true
                 }
             }
             .navigationTitle("Edit Event")
             .navigationBarTitleDisplayMode(.inline)
-            .task {
-                // After the sheet rises, or the keyboard does not come up.
-                guard asksLead else { return }
-                try? await Task.sleep(for: .milliseconds(350))
-                leadFocused = true
-            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -710,11 +807,124 @@ struct EventEditor: View {
             key: alert.key, scope: alert.recurring ? scope : .occurrence,
             title: title.trimmingCharacters(in: .whitespacesAndNewlines), startsAt: startsAt,
             durationMinutes: alert.durationMinutes == nil ? nil : length.minutes,
-            location: location.isEmpty ? nil : location, leadMinutes: alerts ? lead.minutes : nil)
+            location: location.isEmpty ? nil : location,
+            leadMinutes: alerts && leadsChanged ? (leads.map(\.span.minutes).max() ?? lead.minutes) : nil,
+            // Sent only when changed: until then the reminders follow the mode.
+            leads: alerts && leadsChanged ? leads.map(\.span.minutes) : nil,
+            leaveBy: alerts && leaveBy != alert.leaveBy ? leaveBy : nil,
+            mode: mode == alert.mode ? nil : mode?.rawValue ?? "auto")
+    }
+
+    private var leadsChanged: Bool {
+        leads.map(\.span.minutes).sorted(by: >)
+            != alert.allNotifications.filter { $0.kind == .before }.compactMap(\.leadMinutes).sorted(by: >)
     }
 
     private var problems: [String] {
         edit.problems(now: Date(), listedStart: alert.startsAt)
+    }
+}
+
+/// One reminder in the editor, before it is saved.
+struct EditableLead: Identifiable, Equatable {
+    var id = UUID()
+    var span: TimeSpan
+}
+
+/// An event's reminders: how they ring, each time before the start, and the
+/// time to leave. Laid out as an alarm's steps are: one row each, a visible
+/// delete, and Add. Neb asked on 2026-12-17 for several reminders on one
+/// event and for alarms and events to work the same way.
+struct NotificationsSection: View {
+    @Binding var on: Bool
+    @Binding var type: String
+    @Binding var leads: [EditableLead]
+    @Binding var leaveBy: Bool
+    var hasPlace = false
+    var series = false
+    /// The cursor in the first "Before the start". Neb asked on 2026-12-15
+    /// for it to go there the moment the alert becomes an alarm.
+    var leadFocus: FocusState<Bool>.Binding?
+    /// The first reminder's row, for the editor to scroll to.
+    static let firstLead = "event-first-lead"
+
+    var body: some View {
+        Section {
+            Toggle("Remind me", isOn: $on)
+                .accessibilityIdentifier("event-alert")
+            if on {
+                Picker("Rings", selection: $type) {
+                    Text("Until stopped").tag(AlertType.alarm)
+                    Text("Once").tag(AlertType.notification)
+                }
+                .accessibilityIdentifier("event-type")
+                ForEach(Array($leads.enumerated()), id: \.element.id) { index, $lead in
+                    HStack {
+                        SpanField(
+                            title: "Before", span: $lead.span, id: "event-lead-\(index)",
+                            focus: index == 0 ? leadFocus : nil)
+                        Button(role: .destructive) {
+                            let id = lead.id
+                            leads.removeAll { $0.id == id }
+                        } label: {
+                            Image(systemName: "minus.circle.fill").font(.title3)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Delete the reminder \(EventNotification.leadText(lead.span.minutes))")
+                        .accessibilityIdentifier("delete-lead-\(index)")
+                    }
+                    .id(index == 0 ? AnyHashable(Self.firstLead) : AnyHashable(lead.id))
+                }
+                Button {
+                    let next = (leads.map(\.span.minutes).min() ?? 30)
+                    leads.append(EditableLead(span: TimeSpan(minutes: next >= 10 ? next / 2 : 0)))
+                } label: {
+                    Label("Add Reminder", systemImage: "plus.circle")
+                }
+                .disabled(leads.count >= EventNotification.maxBefore)
+                .accessibilityIdentifier("add-lead")
+                Toggle("Get ready and time to leave", isOn: $leaveBy)
+                    .disabled(!hasPlace)
+                    .accessibilityIdentifier("event-leave-by")
+                ForEach(EventEdit.leadProblems(leads.map(\.span.minutes)), id: \.self) { problem in
+                    Text(problem).foregroundStyle(.red)
+                }
+            }
+        } header: {
+            Text("Reminders")
+        } footer: {
+            Text(footer)
+        }
+        .onChange(of: on) { was, now in
+            if LeadPrompt.opens(wasOn: was, wasType: type, isOn: now, isType: type) { askLead() }
+        }
+        .onChange(of: type) { was, now in
+            if LeadPrompt.opens(wasOn: on, wasType: was, isOn: on, isType: now) { askLead() }
+        }
+    }
+
+    /// The field appears with the switch, so the cursor goes in once it is there.
+    private func askLead() {
+        guard let leadFocus else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            leadFocus.wrappedValue = true
+        }
+    }
+
+    private var footer: String {
+        guard on else { return "No reminder. The event is on Google Calendar." }
+        let times = leads.map(\.span.minutes).sorted(by: >).map { EventNotification.leadText($0).lowercased() }
+        let how = type == AlertType.alarm ? "rings until you stop it" : "rings once"
+        var text =
+            times.isEmpty
+            ? "No reminder before the start."
+            : "Each reminder \(how): \(times.joined(separator: ", ")). Each has Done, Delay, and Skip on the Agenda."
+        text +=
+            hasPlace
+            ? " Get ready and time to leave ring as alarms, from the trip Maps works out."
+            : " Time to leave needs a location."
+        return series ? text + " The reminders cover every event in the series." : text
     }
 }
 
@@ -936,21 +1146,8 @@ struct SystemDevice: DeviceChecks {
 
     func startTimer(seconds: Int, label: String, sound: String) async -> Date? {
         try? AlarmManager.shared.cancel(id: Self.timerID)
-        let alert = AlarmPresentation.Alert(title: "\(label)", secondaryButton: nil, secondaryButtonBehavior: nil)
-        let countdown = AlarmPresentation.Countdown(title: "\(label)", pauseButton: nil)
-        let attributes = AlarmAttributes<AlarmInfo>(
-            presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: nil),
-            metadata: AlarmInfo(key: "timer"),
-            tintColor: .accentColor)
-        let configuration = AlarmManager.AlarmConfiguration<AlarmInfo>(
-            countdownDuration: .init(preAlert: TimeInterval(seconds), postAlert: nil),
-            schedule: nil,
-            attributes: attributes,
-            stopIntent: nil,
-            secondaryIntent: nil,
-            sound: AlarmKitScheduler.sound(sound))
         do {
-            _ = try await AlarmManager.shared.schedule(id: Self.timerID, configuration: configuration)
+            try await Ringer.schedule(.timer(id: Self.timerID, seconds: seconds, label: label, sound: sound))
             let endsAt = Date().addingTimeInterval(TimeInterval(seconds))
             UserDefaults.standard.set(endsAt, forKey: Self.timerKey)
             UserDefaults.standard.set(label, forKey: Self.timerLabelKey)
@@ -996,20 +1193,8 @@ struct SystemDevice: DeviceChecks {
 
     func ringTest(sound: String) async -> Bool {
         try? AlarmManager.shared.cancel(id: Self.testAlarmID)
-        let alert = AlarmPresentation.Alert(title: "Test alarm", secondaryButton: nil, secondaryButtonBehavior: nil)
-        let attributes = AlarmAttributes<AlarmInfo>(
-            presentation: AlarmPresentation(alert: alert, countdown: nil, paused: nil),
-            metadata: AlarmInfo(key: "test"),
-            tintColor: .accentColor)
-        let configuration = AlarmManager.AlarmConfiguration<AlarmInfo>(
-            countdownDuration: nil,
-            schedule: .fixed(Date().addingTimeInterval(10)),
-            attributes: attributes,
-            stopIntent: nil,
-            secondaryIntent: nil,
-            sound: AlarmKitScheduler.sound(sound))
         do {
-            _ = try await AlarmManager.shared.schedule(id: Self.testAlarmID, configuration: configuration)
+            try await Ringer.schedule(.test(id: Self.testAlarmID, now: Date(), sound: sound))
             return true
         } catch {
             return false
@@ -1136,6 +1321,7 @@ struct TestAlarmControls: View {
         }
         if let error = model.testError {
             Text(error).foregroundStyle(.red).font(.subheadline)
+                .accessibilityIdentifier("test-error")
         }
     }
 }

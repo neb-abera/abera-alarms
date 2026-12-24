@@ -114,7 +114,9 @@ struct MapKitTravel: TravelEstimating {
     }
 
     /// Asks Maps for the trip to `event` when the answer is missing or old.
-    /// The departure asked about is an hour before the start, for typical traffic then.
+    /// The departure asked about is the time to leave: the start, less the
+    /// arrival buffer, less the last trip known, or an hour before the
+    /// start the first time. Maps answers with typical traffic for then.
     func refresh(_ event: PlannedAlert, settings: PhoneSettings, now: Date = Date()) async {
         guard let address = event.location?.trimmingCharacters(in: .whitespaces), !address.isEmpty else { return }
         let key = [address, event.startsAt.ISO8601Format(), settings.travelMode, settings.homeAddress ?? ""]
@@ -122,7 +124,10 @@ struct MapKitTravel: TravelEstimating {
         if let last = asked[event.key], last.key == key, now.timeIntervalSince(last.at) < 30 * 60 { return }
         asked[event.key] = (key, now)
         let result = await estimator.estimate(
-            to: address, departing: event.startsAt.addingTimeInterval(-3600), mode: settings.travelMode,
+            to: address,
+            departing: estimates[event.key].map { event.leaveAt(trip: $0.seconds, settings: settings) }
+                ?? event.startsAt.addingTimeInterval(-3600),
+            mode: settings.travelMode,
             home: settings.homeAddress)
         switch result {
         case .estimate(let estimate):

@@ -25,7 +25,7 @@ final class LockScreenUITests: AlarmsUITestCase {
         // 118.7 s and the other ran past the default 2 minutes (CI, 2026-12-02).
         // The waits below add up to 75 s more on a slow run, so 5 minutes.
         executionTimeAllowance = 300
-        let app = XCUIApplication()
+        let app = aberaAlarms()
         app.launchArguments = ["-demo", "-demo-lock-screen", "-reset-lock-screen"]
         start(app, in: self)
         app.launchArguments = ["-demo", "-demo-lock-screen"]
@@ -41,6 +41,14 @@ final class LockScreenUITests: AlarmsUITestCase {
         let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.005))
         let middle = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7))
         top.press(forDuration: 0.1, thenDragTo: middle)
+        // With notifications allowed, iOS asks on the card itself: "Allow
+        // Live Activities from Alarms?" Until it is answered the card's
+        // buttons do nothing. CI's system shard failed both tests on
+        // 2026-12-23 with the question on the card, once the base class
+        // answered the notification prompt Allow (#143). Before that XCTest
+        // refused it, and the card never asked.
+        let allowLive = springboard.buttons["Allow"].firstMatch
+        if allowLive.waitForExistence(timeout: 5) { allowLive.tap() }
         let next = springboard.buttons["Next set"].firstMatch
         if !next.waitForExistence(timeout: 15) {
             XCTFail("no Next set button in Notification Center:\n\(springboard.debugDescription)")

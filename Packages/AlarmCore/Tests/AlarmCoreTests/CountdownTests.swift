@@ -237,6 +237,15 @@ import Testing
         #expect(request.httpBody == nil)
     }
 
+    @Test func restoreNamesTheCountdownInThePath() async throws {
+        let transport = ScriptedTransport(body: okBody)
+        _ = try await AlertsClient(pairing: Fixtures.pairing, transport: transport).restoreCountdown(id: id)
+        let request = try #require(await transport.last)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/api/alerts/countdowns/6f1c2c1e-3b52-4a52-9a0e-2b8f2f6b0a11/restore")
+        #expect(request.httpBody == nil)
+    }
+
     @Test(arguments: [
         (400, #"{"errors":{"timeZone":["Not a time zone."]}}"#, APIError.refused("Not a time zone.")),
         (400, #"{"errors":{"label":["Too long."],"targetAt":["Out of range."]}}"#, APIError.refused("Too long.")),
@@ -287,6 +296,13 @@ import Testing
         report = await rig.sync.perform { client throws(APIError) in try await client.deleteCountdown(id: home.id) }
         #expect(report.error == .notFound)
         #expect(report.state?.countdowns.map(\.label) == ["Later"])
+
+        // Undo (#131): back under its own id, once.
+        report = await rig.sync.perform { client throws(APIError) in try await client.restoreCountdown(id: home.id) }
+        #expect(report.error == nil)
+        #expect(report.state?.countdowns.map(\.id).contains(home.id) == true)
+        report = await rig.sync.perform { client throws(APIError) in try await client.restoreCountdown(id: home.id) }
+        #expect(report.error == .notFound)
     }
 
     @Test func theFiftyFirstIsRefused() async {

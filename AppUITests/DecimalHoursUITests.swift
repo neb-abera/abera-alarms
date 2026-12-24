@@ -27,10 +27,28 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         button.tap()
     }
 
+    /// Scrolls down the list, then back up it, until `element` can be
+    /// tapped. The list builds only the rows near the screen, and a row the
+    /// list sorted below the fold does not exist until it is scrolled to.
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<8 {
-            guard !(element.exists && element.isHittable) else { break }
-            app.collectionViews.firstMatch.swipeUp()
+            if element.exists && element.isHittable { break }
+            list.swipeUp()
+        }
+        for _ in 0..<10 {
+            if element.exists && element.isHittable { break }
+            list.swipeDown()
+        }
+        // A row under the tab bar counts as hittable, and a tap on it goes
+        // to the tab bar. At large text the Dinner type button sat at 766 to
+        // 813 under a tab bar from 791 (CI Xcode 27, 2026-12-24), and its
+        // menu never opened. Drag it a short way up until it clears the bar.
+        let bar = app.tabBars.firstMatch
+        for _ in 0..<4 where element.exists && bar.exists && element.frame.maxY > bar.frame.minY {
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         }
     }
 
@@ -67,7 +85,7 @@ final class DecimalHoursUITests: AlarmsUITestCase {
     }
 
     /// One tap on Ring until stopped, then the number: the editor is up with
-    /// the cursor in Before the start and the old lead selected, so the keys
+    /// the cursor in the first reminder and the old lead selected, so the keys
     /// typed next replace it.
     private func ringUntilStoppedAsksForTheLead(_ app: XCUIApplication) {
         XCTAssertTrue(row(app, "standup").waitForExistence(timeout: 10))
@@ -78,14 +96,14 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         type.tap()
         app.buttons["Ring until stopped"].tap()
 
-        let lead = app.textFields["event-lead-amount"]
+        let lead = app.textFields["event-lead-0-amount"]
         XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(poll(5) { self.focused(lead) }, "the cursor is not in Before the start")
+        XCTAssertTrue(poll(5) { self.focused(lead) }, "the cursor is not in the first reminder")
         XCTAssertTrue(app.keyboards.keys["."].exists, "the keyboard has no decimal point")
         XCTAssertEqual(app.switches["event-alert"].value as? String, "1")
         app.typeText("1.5")
         XCTAssertEqual(lead.value as? String, "1.5")
-        choose("hours", from: "event-lead-unit", in: app)
+        choose("hours", from: "event-lead-0-unit", in: app)
         let save = app.buttons["save-event"]
         reach(save, in: app, above: true)
         save.tap()
@@ -95,12 +113,15 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         // The editor opens on what was saved: 1.5 hours.
         let dinner = row(app, "dinner")
         scrollTo(dinner, in: app)
-        dinner.tap()
-        XCTAssertTrue(lead.waitForExistence(timeout: 5), app.debugDescription)
+        tapRow(dinner, in: app)
+        // At large text the reminders sit below the fold, unbuilt until scrolled to.
+        XCTAssertTrue(app.buttons["save-event"].waitForExistence(timeout: 5), app.debugDescription)
+        reach(lead, in: app)
+        XCTAssertTrue(lead.exists, app.debugDescription)
         XCTAssertEqual(lead.value as? String, "1.5")
         XCTAssertTrue(
-            app.buttons["event-lead-unit"].firstMatch.label.contains("hours"),
-            app.buttons["event-lead-unit"].firstMatch.label)
+            app.buttons["event-lead-0-unit"].firstMatch.label.contains("hours"),
+            app.buttons["event-lead-0-unit"].firstMatch.label)
         XCTAssertFalse(focused(lead), "a tap on the event put the cursor in the lead")
     }
 
@@ -175,15 +196,21 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         delay(launch("-demo-ring-soon", "-AppleLocale", "de_DE", tab: nil), typing: "1,5", mark: ",")
     }
 
+    /// Pills, Floss, and Water ring near launch, so a delay of 1.5 hours
+    /// moves Gym below them, off the screen at large text. Wake at 05:30 did
+    /// the same on CI at 04:51 (2026-12-21), and the row was never found.
     func testADelayTakesDecimalHoursAtLargeText() {
-        delay(launch("-demo-ring-soon", Self.largeText[0], Self.largeText[1], tab: nil), typing: "1.5", mark: ".")
+        let app = launch(
+            "-demo-ring-soon", "-demo-step-soon", "-demo-step-rang", "-demo-interval-soon",
+            Self.largeText[0], Self.largeText[1], tab: nil)
+        delay(app, typing: "1.5", mark: ".")
     }
 
     private func delay(_ app: XCUIApplication, typing text: String, mark: String) {
         let delay = app.buttons["ring-delay-Gym"]
-        XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(delay, in: app)
-        delay.tap()
+        XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
+        tapRow(delay, in: app)
         let amount = app.textFields["delay-span-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
         type(text, into: amount)
@@ -192,7 +219,10 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         choose("hours", from: "delay-span-unit", in: app)
         XCTAssertTrue(app.buttons["delay-save"].isEnabled)
         app.buttons["delay-save"].tap()
-        let time = app.descendants(matching: .any)["ring-time-Gym"].firstMatch
+        // The delay sorts Gym after every alarm that rings sooner.
+        let time = routine(app, "Gym")
+        scrollTo(time, in: app)
+        XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(waitFor(time, labelContaining: "Delayed 1 h 30 min"), time.label)
     }
 
@@ -218,7 +248,7 @@ final class DecimalHoursUITests: AlarmsUITestCase {
         XCTAssertTrue(added.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(added.label.contains("Alarm, Every 90 minutes"), added.label)
 
-        added.tap()
+        tapRow(added, in: app)
         XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(amount.value as? String, "1.5")
         XCTAssertTrue(

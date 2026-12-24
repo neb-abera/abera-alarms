@@ -50,24 +50,72 @@ public enum AlarmList {
     }
 
     /// Steps show by default when the ring they list is today or has rung,
-    /// and the alarm is on.
+    /// and the alarm is on. A delayed ring counts by the day it was planned
+    /// for: today's ring delayed past midnight is still today's.
     public static func openByDefault(_ routine: Routine, cycle: RoutineCycle?, now: Date, calendar: Calendar) -> Bool {
         guard routine.enabled, let cycle else { return false }
+        let planned = cycle.planned(in: routine) ?? cycle.at
         return cycle.at <= now || calendar.isDate(cycle.at, inSameDayAs: now)
+            || calendar.isDate(planned, inSameDayAs: now)
     }
 
     /// Open or closed: his own choice for this ring when he made one, else
     /// the default. A choice holds for the ring it was made on. The next
-    /// ring starts from the default again.
+    /// ring starts from the default again. A ring whose steps are `flagged`,
+    /// one ringing during a meeting, opens by default whatever its day, so
+    /// the flag and its fixes show: tomorrow's clash sat under closed steps
+    /// on the Agenda in the evening (CI, 2026-12-22).
     public static func isOpen(
-        _ routine: Routine, cycle: RoutineCycle?, now: Date, calendar: Calendar, choices: [String: Bool]
+        _ routine: Routine, cycle: RoutineCycle?, now: Date, calendar: Calendar, choices: [String: Bool],
+        flagged: Bool = false
     ) -> Bool {
         if let cycle, let chosen = choices[cycle.key] { return chosen }
-        return openByDefault(routine, cycle: cycle, now: now, calendar: calendar)
+        return (flagged && routine.enabled && cycle != nil)
+            || openByDefault(routine, cycle: cycle, now: now, calendar: calendar)
     }
 
     /// The choices still about a ring the list can show. Older ones go.
     public static func pruned(_ choices: [String: Bool], keeping keys: Set<String>) -> [String: Bool] {
         choices.filter { keys.contains($0.key) }
+    }
+
+    /// The choices about a ring on `day` or later, by the stamp that ends
+    /// each ring's key. The Agenda opens and closes the steps of rings a
+    /// week ahead, so a choice holds until its day has passed.
+    public static func pruned(_ choices: [String: Bool], from day: CivilDate) -> [String: Bool] {
+        choices.filter { key, _ in
+            let parts = key.split(separator: ":", maxSplits: 2)
+            return parts.count == 3 && String(parts[2].prefix(10)) >= day.iso
+        }
+    }
+
+    /// The rings that show Done, Skip, and Delay as buttons: each ring that
+    /// has rung with steps left, and the one ring, of any alarm, that rings
+    /// next with nothing marked on it. Every other ring offers them in its
+    /// menu. Neb chose this on 2026-12-21 (option C): one tap for the alarm
+    /// that matters now, and one line for each other alarm.
+    public static func current(_ routines: [Routine], in state: AlertsState, now: Date, calendar: Calendar)
+        -> Set<String>
+    {
+        var keys = Set<String>()
+        var next: RoutineCycle?
+        for routine in routines where routine.enabled {
+            if let cycle = underWay(routine, in: state, now: now, calendar: calendar), cycle.outcome(in: state) == nil {
+                keys.insert(cycle.key)
+            }
+            // A ring already marked hands the buttons to the ring after it.
+            var from = now
+            for _ in 0..<4 {
+                guard let cycle = RoutineCycle.around(routine, now: from, calendar: calendar).next, cycle.at > from
+                else { break }
+                if cycle.outcome(in: state) == nil {
+                    if next.map({ cycle.at < $0.at }) ?? true { next = cycle }
+                    break
+                }
+                from = cycle.at
+            }
+        }
+        if let next { keys.insert(next.key) }
+        return keys
     }
 }

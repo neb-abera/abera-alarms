@@ -85,3 +85,41 @@ extension RoutineCycle {
     /// Minutes this ring was moved, or nil.
     public func delay(in routine: Routine) -> Int? { routine.delays[stamp] }
 }
+
+/// What a delayed ring says about the time it was planned for. On
+/// 2026-12-19 Neb's 07:30 wake up rang, he delayed it 30 minutes eight
+/// seconds into the ring, and it rang again at 08:00. The screen read
+/// "Delayed 30 min" and "Rang today at 08:00", and he thought one alarm
+/// had rung twice for no reason. A delay saved before its ring cancels the
+/// planned ring. One saved during or after the ring works as a snooze.
+extension RoutineCycle {
+    /// The time this ring was planned for before the delay, or nil when it
+    /// has none.
+    public func planned(in routine: Routine) -> Date? {
+        guard let minutes = delay(in: routine) else { return nil }
+        return at.addingTimeInterval(-TimeInterval(minutes * 60))
+    }
+
+    /// Whether the planned ring rang before the delay was saved. Nil when
+    /// the ring has no delay or the delay's save time is not known.
+    public func rangBeforeDelay(in routine: Routine, state: AlertsState) -> Bool? {
+        guard let planned = planned(in: routine),
+            let saved = state.routineDelays.first(where: { $0.routineId == routine.id && $0.cycle == stamp })
+        else { return nil }
+        return saved.at >= planned
+    }
+
+    /// The line under a delayed ring's time: "Rang at 07:30. Delayed
+    /// 30 min to 08:00." for a ring delayed once it had rung, and "Delayed
+    /// 30 min from 07:30. 07:30 will not ring." for one delayed ahead of
+    /// it. Nil for a ring with no delay.
+    public func delayText(in routine: Routine, state: AlertsState, now: Date, calendar: Calendar) -> String? {
+        guard let minutes = delay(in: routine), let planned = planned(in: routine) else { return nil }
+        let from = RingDay.clock(planned, calendar: calendar)
+        let words = RoutineDelay.words(minutes)
+        if rangBeforeDelay(in: routine, state: state) == true {
+            return "Rang at \(from). Delayed \(words) to \(RingDay.clock(at, calendar: calendar))."
+        }
+        return "Delayed \(words) from \(from). \(from) " + (planned > now ? "will not ring." : "did not ring.")
+    }
+}

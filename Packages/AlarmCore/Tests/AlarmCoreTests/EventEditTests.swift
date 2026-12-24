@@ -110,8 +110,9 @@ import Testing
         _ = await rig.sync.sync()
         let change = edit(daily(1), scope: .series, minutes: 15)
         _ = await rig.sync.perform { client throws(APIError) in try await client.updateEvent(change) }
+        // In person by its place: each day gets ready and leaves too, under the new title.
         let titles = Set(await rig.alarms.alarms.values.map(\.title))
-        #expect(titles == ["Stand-up"])
+        #expect(titles == ["Stand-up", "Get ready for Stand-up", "Leave for Stand-up"])
     }
 
     @Test(arguments: [(EditScope.occurrence, ["standup|day1"]), (EditScope.series, [String]())])
@@ -124,6 +125,27 @@ import Testing
         #expect(report.error == nil)
         #expect(await heldKeys(rig) == Set(left))
         #expect(await rig.server.deletions == ["standup|day0 \(scope.rawValue)"])
+    }
+
+    /// Undo of a delete (#131): the occurrence or the series comes back,
+    /// and its alarms with it. A second Undo finds nothing to restore.
+    @Test(arguments: [EditScope.occurrence, .series])
+    func undoingADeletePutsTheAlarmsBack(scope: EditScope) async {
+        let rig = Fixtures.rig([daily(0), daily(1)])
+        _ = await rig.sync.sync()
+        let before = await heldKeys(rig)
+        _ = await rig.sync.perform { client throws(APIError) in
+            try await client.deleteEvent(key: "standup|day0", scope: scope)
+        }
+        var report = await rig.sync.perform { client throws(APIError) in
+            try await client.restoreEvent(key: "standup|day0", scope: scope)
+        }
+        #expect(report.error == nil)
+        #expect(await heldKeys(rig) == before)
+        report = await rig.sync.perform { client throws(APIError) in
+            try await client.restoreEvent(key: "standup|day0", scope: scope)
+        }
+        #expect(report.error == .notFound)
     }
 
     @Test func anInvitationSomeoneElseOrganizesIsRefusedWithTheReason() async {
@@ -154,6 +176,14 @@ import Testing
         #expect(request.url?.query == nil)
         let body = try JSONDecoder().decode([String: String].self, from: try #require(request.httpBody))
         #expect(body == ["key": "uid@google.com|2026", "scope": "series"])
+
+        _ = try await client.restoreEvent(key: "uid@google.com|2026", scope: .occurrence)
+        request = try #require(await transport.last)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/api/alerts/events/restore")
+        #expect(request.url?.query == nil)
+        let restored = try JSONDecoder().decode([String: String].self, from: try #require(request.httpBody))
+        #expect(restored == ["key": "uid@google.com|2026", "scope": "occurrence"])
 
         _ = try await client.updateEvent(edit(daily(0), scope: .occurrence, minutes: 0))
         request = try #require(await transport.last)

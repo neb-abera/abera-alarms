@@ -2,15 +2,16 @@ import AlarmCore
 import SwiftUI
 import UIKit
 
-/// The first tab: a day's routine rings, their steps, and its calendar
-/// events on one timeline, with what clashes and when to leave. Neb asked
-/// for it on 2026-12-15: wake up in time for the morning routine and the
-/// trip to the first event, no alarm in a meeting, and a way to change a
-/// day. The Alarms and Calendar tabs stay as they are.
+/// The first tab, Agenda: every alarm ring, step, event reminder, time to
+/// leave, and event, today and the next 7 days, in the order they go off,
+/// in one list. Neb asked for one view as the default on 2026-12-15, and on
+/// 2026-12-17 said the paged Day tab did not read as that view: he wants to
+/// see that he wakes in time for the routine, the reminder to leave, and the
+/// event, in sequence. Changes to an alarm are made on the alarm, in the
+/// Alarms tab. A row opens the alarm or the event.
 struct DayView: View {
     @Bindable var model: AppModel
     var onScreen = true
-    @State private var selected = CivilDate(Date(), in: .current)
     /// The one sheet open, if any. One sheet modifier holds them all: the
     /// leaving settings, opened by a row inside the list, did not open while
     /// five sheet modifiers sat on the list (simulator, 2026-12-16).
@@ -18,33 +19,26 @@ struct DayView: View {
 
     enum DaySheet: Identifiable {
         case edit(Routine)
-        case change(Changing)
         case delay(RoutinesView.Delaying)
         case step(RoutinesView.StepOpened)
         case travel
         case event(EditRequest)
+        case change(RoutinesView.Changing)
 
         var id: String {
             switch self {
             case .edit(let routine): "edit-" + routine.id.uuidString
-            case .change(let changing): "change-" + changing.id
             case .delay(let delaying): "delay-" + delaying.id
             case .step(let opened): "step-" + opened.id
             case .travel: "travel"
             case .event(let request): "event-" + request.id
+            case .change(let changing): "change-" + changing.id
             }
         }
     }
 
-    /// The day the Day tab lists, and seven after it.
+    /// Today and the seven days after it.
     static let shownDays = 8
-
-    /// An exception sheet open for one alarm.
-    struct Changing: Identifiable {
-        var routine: Routine
-        var editing: ExceptionSheet.Editing
-        var id: String { routine.id.uuidString + editing.id }
-    }
 
     private var today: CivilDate { CivilDate(Date(), in: .current) }
     private var days: [CivilDate] { (0..<Self.shownDays).compactMap { today.adding(days: $0) } }
@@ -52,62 +46,75 @@ struct DayView: View {
     var body: some View {
         NavigationStack {
             TimelineView(.everyMinute) { context in
-                let plan = model.dayPlan(selected, now: context.date)
-                List {
-                    ReadinessSection(model: model)
-                    EditErrorSection(model: model)
-                    StatusSection(model: model)
-                    Section {
-                        DayStrip(days: days, selected: $selected)
+                let plans = days.map { model.dayPlan($0, now: context.date) }
+                ScrollViewReader { reader in
+                    List {
+                        ReadinessSection(model: model)
+                        EditErrorSection(model: model)
+                        StatusSection(model: model)
+                        ForEach(plans, id: \.day) { plan in
+                            Section {
+                                if plan.items.isEmpty {
+                                    Text("Nothing goes off.")
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityIdentifier("day-empty-\(plan.day.iso)")
+                                }
+                                // One list row per item, in one stack, so the List
+                                // knows the count without building the row and
+                                // builds only the rows on screen. A row that could
+                                // be none, one, or two made it build all of them:
+                                // 8 days of a ring every minute, about 11,500 rows,
+                                // held the app at full CPU for 30 s at launch
+                                // (simulator, 2026-12-21).
+                                let steps = plan.stepConflictsByRing()
+                                ForEach(plan.items.filter(\.drawnOnItsOwn)) { item in
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        row(item, plan: plan, steps: steps, now: context.date)
+                                    }
+                                    .id(item.id)
+                                }
+                            } header: {
+                                Text(DayStrip.heading(plan.day, today: today))
+                                    .accessibilityIdentifier("agenda-day-\(plan.day.iso)")
+                            }
+                        }
+                        Section {
+                        } footer: {
+                            if let horizon = model.state?.horizon,
+                                DayTimeline.bounds(of: days.last ?? today, calendar: .current).end > horizon
+                            {
+                                Text(
+                                    "Events after \(horizon.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())) are not loaded yet. Look-ahead on abera.tech/alerts sets how far abera.tech reads the calendar."
+                                )
+                                .accessibilityIdentifier("events-horizon")
+                            }
+                        }
                     }
-                    Section(DayStrip.heading(selected, today: today)) {
-                        if plan.items.isEmpty {
-                            Text("Nothing rings and no event is listed.")
-                                .foregroundStyle(.secondary)
-                                .accessibilityIdentifier("day-empty")
-                        }
-                        ForEach(plan.items) { item in
-                            row(item, plan: plan)
-                        }
-                    }
-                    Section {
-                    } footer: {
-                        if let horizon = model.state?.horizon,
-                            DayTimeline.bounds(of: selected, calendar: .current).end > horizon
-                        {
-                            Text(
-                                "Events after \(horizon.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())) are not loaded yet. Look-ahead on abera.tech/alerts sets how far abera.tech reads the calendar."
-                            )
-                            .accessibilityIdentifier("events-horizon")
-                        }
+                    // Opens at the next thing to go off, on whichever day it
+                    // falls. Looking at today alone, an evening with nothing
+                    // left opened at the top of today's past rows, and six
+                    // Agenda tests failed on main after 21:10 UTC
+                    // (CI, 2026-12-22).
+                    .onAppear {
+                        let next = plans.lazy.flatMap { $0.items.filter(\.drawnOnItsOwn) }
+                            .first { $0.at >= context.date }
+                        if let next { reader.scrollTo(next.id, anchor: .top) }
                     }
                 }
                 // A new home address or travel mode asks Maps again.
-                .task(id: "\(plan.firstPlace?.key ?? "")|\(model.phone.homeAddress ?? "")|\(model.phone.travelMode)") {
-                    if let first = plan.firstPlace { await model.travel.refresh(first, settings: model.phone) }
+                .task(
+                    id:
+                        "\(plans.flatMap(\.places).map(\.key).joined(separator: ","))|\(model.phone.homeAddress ?? "")|\(model.phone.travelMode)"
+                ) {
+                    for place in plans.flatMap(\.places) { await model.travel.refresh(place, settings: model.phone) }
+                    await model.updateLeaveTimes()
                 }
             }
-            .navigationTitle("Day")
+            .navigationTitle("Agenda")
+            .undoDeleteBar(model)
+            .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        if let before = selected.adding(days: -1), before >= today { selected = before }
-                    } label: {
-                        Label("Previous day", systemImage: "chevron.left")
-                    }
-                    .disabled(selected <= today)
-                    .accessibilityIdentifier("day-previous")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        if let after = selected.adding(days: 1), after <= days.last ?? today { selected = after }
-                    } label: {
-                        Label("Next day", systemImage: "chevron.right")
-                    }
-                    .disabled(selected >= days.last ?? today)
-                    .accessibilityIdentifier("day-next")
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         sheet = .travel
@@ -121,13 +128,6 @@ struct DayView: View {
                 switch sheet {
                 case .edit(let routine):
                     RoutineEditor(model: model, routine: routine)
-                case .change(let changing):
-                    ExceptionSheet(
-                        editing: changing.editing, schedule: changing.routine.schedule,
-                        routineDays: changing.routine.days,
-                        save: { exception in Task { await model.saveException(changing.routine, exception) } },
-                        delete: { id in Task { await model.deleteException(changing.routine, id: id) } },
-                        others: changing.routine.exceptions)
                 case .delay(let delaying):
                     if let routine = model.routines.first(where: { $0.id == delaying.routineID }) {
                         DelaySheet(model: model, routine: routine, cycle: delaying.cycle)
@@ -138,53 +138,54 @@ struct DayView: View {
                     TravelSettingsView(model: model)
                 case .event(let request):
                     EventEditor(model: model, alert: request.alert, asksLead: request.asksLead)
+                case .change(let changing):
+                    let routine = model.routines.first { $0.id == changing.routine.id } ?? changing.routine
+                    ExceptionSheet(
+                        editing: changing.editing, schedule: routine.schedule, routineDays: routine.days,
+                        steps: routine.steps.map { .init(id: $0.id, label: $0.label, offsetMinutes: $0.offsetMinutes) },
+                        others: routine.exceptions,
+                        save: { exception in Task { await model.saveException(routine, exception) } },
+                        delete: { id in Task { await model.deleteException(routine, id: id) } })
                 }
             }
-            // A new day at midnight moves the strip with it.
-            .onChange(of: today) { old, new in if selected < new { selected = new } }
         }
     }
 
     @ViewBuilder
-    private func row(_ item: DayItem, plan: DayPlan) -> some View {
+    private func row(
+        _ item: DayItem, plan: DayPlan, steps: [String: [String: [DayConflict]]], now: Date
+    ) -> some View {
         switch item.kind {
         case .ring(let routine, let cycle, let normal):
-            DayRingRow(
-                model: model, routine: routine, cycle: cycle, normal: normal, item: item,
-                edit: { sheet = .edit(routine) },
-                change: { hour, minute in
-                    sheet = .change(
-                        Changing(
-                            routine: routine, editing: editing(for: routine, cycle: cycle, hour: hour, minute: minute)))
-                },
-                delay: { sheet = .delay(RoutinesView.Delaying(routineID: routine.id, cycle: cycle)) })
-        case .step(let routine, let cycle, let ring):
-            DayStepRow(
-                model: model, routine: routine, cycle: cycle, ring: ring, item: item, ticking: onScreen,
-                open: { sheet = .step(RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring)) },
-                change: {
-                    sheet = .change(
-                        Changing(
-                            routine: routine, editing: editing(for: routine, cycle: cycle, hour: nil, minute: nil)))
-                })
-        case .resting(let routine, let cycle, let step):
-            Label("\(step.label) rests today. \(routine.label) rings it on other days.", systemImage: "moon.zzz")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 20)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("day-resting-\(step.label)-\(cycle.stamp)")
+            AlarmRow(
+                model: model, routine: routine, cycle: cycle, place: .agenda,
+                actions: AlarmRowActions(
+                    edit: { sheet = .edit(routine) },
+                    delay: { cycle in sheet = .delay(RoutinesView.Delaying(routineID: routine.id, cycle: cycle)) },
+                    change: { step in sheet = .change(RoutinesView.Changing.new(routine, step: step)) },
+                    openStep: { cycle, ring in
+                        sheet = .step(RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring))
+                    },
+                    separate: { _ in sheet = .edit(routine) }),
+                normal: normal, conflicts: item.conflicts, stepConflicts: steps[cycle.key] ?? [:],
+                conflictID: item.id, sounds: item.sounds, ticking: onScreen)
+        case .step, .resting:
+            // Drawn under their ring, which opens and closes them.
+            EmptyView()
         case .off(let routine, let exception, let day):
-            HStack {
-                Label("\(routine.label) is off today", systemImage: "alarm.waves.left.and.right")
-                    .symbolVariant(.slash)
-                    .foregroundStyle(.secondary)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("day-off-\(routine.label)-\(day.iso)")
-                Spacer()
-                Button("Change") { sheet = .change(Changing(routine: routine, editing: .existing(exception))) }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("day-off-change-\(routine.label)")
+            AgendaLine(
+                at: nil, timeText: "All day", symbol: "alarm.waves.left.and.right", tint: .secondary,
+                title: "\(routine.label) is off", detail: exception.lastsText, dimmed: true
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("day-off-\(routine.label)-\(day.iso)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { sheet = .edit(routine) }
+            .contentShape(Rectangle())
+            .onTapGesture { sheet = .edit(routine) }
+        case .notification(let event, let note):
+            NotificationRow(model: model, event: event, note: note, now: now) {
+                sheet = .event(EditRequest(alert: event, asksLead: false))
             }
         case .event(let event, let allDay):
             // The trip to the day's first event with a place, when Maps cannot work it out, sits above that event.
@@ -194,10 +195,7 @@ struct DayView: View {
                 TravelProblemRow(problem: problem, event: event) { sheet = .travel }
             }
             VStack(alignment: .leading, spacing: 6) {
-                if allDay {
-                    Text("All day").font(.caption).foregroundStyle(.secondary)
-                }
-                EventRow(model: model, alert: event, ticking: onScreen, idPrefix: "day-event") { sheet = .event($0) }
+                AgendaEventRow(model: model, event: event, allDay: allDay) { sheet = .event($0) }
                 ForEach(item.conflicts, id: \.self) { conflict in
                     if case .ringsInside(let count) = conflict {
                         Label(
@@ -206,38 +204,133 @@ struct DayView: View {
                         )
                         .font(.subheadline)
                         .foregroundStyle(.orange)
+                        .padding(.leading, 108)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("conflict-event-\(event.key)")
                     }
                 }
             }
         case .leaveBy(let leave):
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Leave by \(DayText.time(leave.at))").font(.headline)
-                    Text(
-                        "For \(leave.event.title) at \(DayText.time(leave.event.startsAt)): \(leave.travel.text) \(DayText.mode(model.phone.travelMode)) from \(leave.travel.origin == .here ? "here" : "home")"
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                AgendaLine(
+                    at: leave.at, symbol: "figure.walk.departure", tint: .blue, title: "Leave for \(leave.event.title)",
+                    detail: leaveDetail(leave), struck: leave.note?.skipped ?? false,
+                    dimmed: !item.sounds
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("leave-by")
+                .contentShape(Rectangle())
+                .onTapGesture { sheet = .event(EditRequest(alert: leave.event, asksLead: false)) }
+                if let note = leave.note {
+                    if note.pending {
+                        GoOffButtons(
+                            id: "note-\(note.key)",
+                            done: { Task { await model.done(note, of: leave.event) } },
+                            delay: { minutes in Task { await model.delay(note, of: leave.event, minutes: minutes) } },
+                            skip: { Task { await model.skip(note, of: leave.event) } })
+                    } else {
+                        GoOffMark(
+                            id: "note-\(note.key)", text: note.skipped ? "Skipped" : "Done", done: !note.skipped,
+                            undo: note.skipped ? { Task { await model.unskip(note, of: leave.event) } } : nil)
+                    }
                 }
-            } icon: {
-                Image(systemName: "figure.walk.departure").foregroundStyle(.blue)
             }
+        }
+    }
+}
+
+extension DayItem {
+    /// A step and a resting step are drawn under their ring, not as rows of their own.
+    var drawnOnItsOwn: Bool {
+        switch kind {
+        case .step, .resting: false
+        default: true
+        }
+    }
+}
+
+extension DayPlan {
+    /// What clashes with each step, by its ring's key, then the step ring's
+    /// key. Made once for the day: made for each ring, it read the whole day
+    /// once a row, and 1,440 rings a day took seconds (simulator, 2026-12-21).
+    func stepConflictsByRing() -> [String: [String: [DayConflict]]] {
+        var found: [String: [String: [DayConflict]]] = [:]
+        for item in items {
+            if case .step(_, let ringCycle, let ring) = item.kind, !item.conflicts.isEmpty {
+                found[ringCycle.key, default: [:]][ring.key] = item.conflicts
+            }
+        }
+        return found
+    }
+}
+
+extension DayView {
+    /// "25 min drive from here, 15 min early for 10:00". With no trip yet:
+    /// "Trip not known yet: 15 min before 10:00".
+    func leaveDetail(_ leave: LeaveBy) -> String {
+        let early = model.phone.arrivalBufferMinutes
+        let starts = DayText.time(leave.event.startsAt)
+        var text: String
+        if let trip = leave.travel {
+            text =
+                "\(trip.text) \(DayText.mode(model.phone.travelMode)) from \(trip.origin == .here ? "here" : "home"), \(early) min early for \(starts)"
+        } else {
+            text = "Trip not known yet: \(early) min early for \(starts)"
+        }
+        if leave.note == nil { text += ". Silent: turn on Time to Leave in the event to ring it" }
+        return text
+    }
+}
+
+/// One reminder of an event, at the time it rings, with Done, Delay, and
+/// Skip as an alarm's ring has. Neb asked on 2026-12-17 for several
+/// reminders on an event, each with the usual Delay.
+struct NotificationRow: View {
+    @Bindable var model: AppModel
+    let event: PlannedAlert
+    let note: EventNotification
+    let now: Date
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            AgendaLine(
+                at: note.ringsAt,
+                symbol: note.kind == .getReady ? "tshirt" : event.isAlarm ? "alarm" : "bell.fill",
+                tint: note.kind == .getReady ? .blue : .orange,
+                title: note.kind == .getReady ? "Get ready for \(event.title)" : event.title,
+                detail: detail, struck: note.skipped, dimmed: !note.pending
+            )
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("leave-by")
+            .accessibilityIdentifier("day-note-\(note.key)")
+            .contentShape(Rectangle())
+            .onTapGesture(perform: open)
+            if note.pending {
+                GoOffButtons(
+                    id: "note-\(note.key)",
+                    done: { Task { await model.done(note, of: event) } },
+                    delay: { minutes in Task { await model.delay(note, of: event, minutes: minutes) } },
+                    skip: { Task { await model.skip(note, of: event) } })
+            } else if note.skipped {
+                GoOffMark(
+                    id: "note-\(note.key)", text: "Skipped", done: false,
+                    undo: { Task { await model.unskip(note, of: event) } })
+            } else {
+                GoOffMark(id: "note-\(note.key)", text: "Done", done: true)
+            }
         }
     }
 
-    /// The exception a "Change for This Day…" opens: the one already on
-    /// that date, or a new one for that date alone.
-    private func editing(for routine: Routine, cycle: RoutineCycle, hour: Int?, minute: Int?) -> ExceptionSheet.Editing
-    {
-        let day = CivilDate(iso: String(cycle.stamp.prefix(10))) ?? CivilDate(cycle.at, in: .current)
-        if let existing = routine.exception(on: day), existing.from == existing.to, hour == nil {
-            return .existing(existing)
+    /// "Reminder 1 h before, starts 10:00", and where a Delay moved it from.
+    private var detail: String {
+        var text =
+            note.kind == .getReady
+            ? "Get ready to leave, starts \(DayText.time(event.startsAt))"
+            : "Reminder \(note.text.lowercased()), starts \(DayText.time(event.startsAt))"
+        if let delayed = note.delayedTo, note.pending, delayed != note.alertAt {
+            text += ". Delayed from \(DayText.time(note.alertAt))"
         }
-        return .new(from: day, hour: hour, minute: minute)
+        return text
     }
 }
 
@@ -292,7 +385,8 @@ struct DayStrip: View {
 }
 
 enum DayText {
-    static func time(_ date: Date) -> String { date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()) }
+    /// The phone's own short time: "5:30 AM", or "05:30" on a 24-hour phone.
+    static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
     static func mode(_ mode: String) -> String {
         switch mode {
@@ -303,115 +397,77 @@ enum DayText {
     }
 }
 
-/// A routine's own ring on the day: its time, a change for the day, Done,
-/// Skip, and Delay, and what clashes with one tap to fix it.
-struct DayRingRow: View {
+/// An event on the Agenda, at its start: its type and a tap to open it.
+struct AgendaEventRow: View {
     @Bindable var model: AppModel
-    let routine: Routine
-    let cycle: RoutineCycle
-    let normal: Date?
-    let item: DayItem
-    let edit: () -> Void
-    let change: (Int?, Int?) -> Void
-    let delay: () -> Void
+    let event: PlannedAlert
+    let allDay: Bool
+    /// Opens the editor, with the cursor in the first reminder after Ring
+    /// until stopped.
+    let open: (EditRequest) -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(DayText.time(cycle.at))
-                        .font(.system(size: 34, weight: .light).monospacedDigit())
-                    Text(routine.label).font(.headline)
-                    if let normal {
-                        Text("Changed for this day. Normally \(DayText.time(normal)).")
-                            .font(.caption)
-                            .foregroundStyle(.blue)
-                            .accessibilityIdentifier("day-exception-\(routine.label)-\(cycle.stamp)")
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("day-ring-\(routine.label)-\(cycle.stamp)")
-                .contentShape(Rectangle())
-                .onTapGesture { edit() }
-                Spacer()
-            }
-            if let control = control {
-                RingControlRow(
-                    model: model, routine: routine, control: control, delay: { _ in delay() }, idPrefix: "day-ring")
-            }
-            ForEach(item.conflicts, id: \.self) { conflict in
-                ConflictBox(
-                    model: model, routine: routine, cycle: cycle, at: cycle.at, conflict: conflict, id: item.id,
-                    change: change)
-            }
-            Button {
-                change(nil, nil)
-            } label: {
-                Label("Change for This Day…", systemImage: "calendar.badge.clock")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("day-change-\(routine.label)-\(cycle.stamp)")
-        }
-    }
-
-    private var control: AppModel.RingControl? {
-        guard routine.enabled, let state = model.state else { return nil }
-        if let outcome = cycle.outcome(in: state) { return .marked(cycle, outcome) }
-        return .mark(cycle)
-    }
-}
-
-/// One step on the day, checked off with the same circle as on the Alarms
-/// tab, and what clashes with it.
-struct DayStepRow: View {
-    @Bindable var model: AppModel
-    let routine: Routine
-    let cycle: RoutineCycle
-    let ring: RoutineCycle.StepRing
-    let item: DayItem
-    var ticking = true
-    let open: () -> Void
-    let change: () -> Void
-
-    var body: some View {
-        let done = model.completion(routine, ring)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top) {
-                Button {
-                    Task {
-                        if done == nil {
-                            await model.completeStep(routine, cycle: cycle, step: ring.step)
-                        } else {
-                            await model.undoStep(routine, cycle: cycle, step: ring.step)
+        // At the accessibility sizes the line takes the row's width and
+        // its two buttons go under it, as on an alarm's row.
+        let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        layout {
+            AgendaLine(
+                at: allDay ? nil : event.startsAt, timeText: "All day", symbol: "calendar", tint: .purple,
+                title: event.title, detail: detail, struck: event.skipped, dimmed: event.skipped
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("day-event-\(event.key)")
+            // VoiceOver's double tap opens the editor through this action,
+            // not through a touch on the row's center (simulator pass of
+            // 2026-12-19).
+            .accessibilityAddTraits(event.isPending ? [] : .isButton)
+            .accessibilityAction { openEditor() }
+            .contentShape(Rectangle())
+            .onTapGesture { openEditor() }
+            if !event.isPending {
+                HStack(alignment: .firstTextBaseline) {
+                    // An all-day event has no trip and no reminders to set by it.
+                    if !allDay { ModeButton(model: model, event: event) }
+                    // Ring until stopped opens the editor with the cursor in the
+                    // first reminder: one tap, then the number.
+                    TypeMenu(model: model, alert: event, idPrefix: "day-event-type") {
+                        // A sheet asked for while the menu is still closing is
+                        // dropped, so it opens once the menu has gone.
+                        let request = EditRequest(alert: event, asksLead: true)
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(400))
+                            open(request)
                         }
                     }
-                } label: {
-                    Image(systemName: done == nil ? "circle" : "checkmark.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(done == nil ? Color.secondary : Color.green)
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(done == nil ? "Check off \(ring.step.label)" : "Undo \(ring.step.label)")
-                .accessibilityIdentifier("day-check-\(ring.step.label)-\(cycle.stamp)")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(ring.step.label).strikethrough(done != nil)
-                    Text("\(DayText.time(ring.at)), step of \(routine.label)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("day-step-\(ring.step.label)-\(cycle.stamp)")
-                .contentShape(Rectangle())
-                .onTapGesture { open() }
-                Spacer()
-            }
-            ForEach(item.conflicts, id: \.self) { conflict in
-                ConflictBox(
-                    model: model, routine: routine, cycle: cycle, at: ring.at, conflict: conflict, id: item.id,
-                    change: { _, _ in change() })
             }
         }
-        .padding(.leading, 20)
+    }
+
+    private func openEditor() {
+        if !event.isPending { open(EditRequest(alert: event, asksLead: false)) }
+    }
+
+    /// "Event until 11:00, 1 Main St, 2 reminders".
+    private var detail: String {
+        var parts: [String] = []
+        if !allDay, let end = event.endsAt {
+            parts.append("Event until \(DayText.time(end))")
+        } else {
+            parts.append("Event")
+        }
+        if let location = event.location, !location.isEmpty { parts.append(location) }
+        let count = event.allNotifications.count
+        parts.append(count == 0 ? "no reminder" : count == 1 ? "1 reminder" : "\(count) reminders")
+        if event.type != AlertType.none, event.leaveBy {
+            parts.append(event.effectiveMode == .inPerson ? "get ready and leave" : "time to leave")
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -457,7 +513,10 @@ struct ConflictBox: View {
                 Button {
                     Task { await model.saveException(routine, earlier) }
                 } label: {
-                    Text("Ring at \(earlier.timeText) This Day").fontWeight(.semibold).lineLimit(1).fixedSize()
+                    // Wraps at a large text size: under a step's indent it
+                    // ran past the screen's edge at Accessibility L (2026-12-21).
+                    Text("Ring at \(RoutineText.time(hour: earlier.hour ?? 0, minute: earlier.minute ?? 0)) This Day")
+                        .fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("fix-earlier-\(id)")
@@ -467,6 +526,9 @@ struct ConflictBox: View {
         }
         .font(.subheadline)
         .foregroundStyle(.orange)
+        // Inside the row's width at every text size: at Accessibility L the
+        // fix sat 0.7 pt past the screen's left edge (2026-12-21).
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func delayButton(_ minutes: Int, _ event: PlannedAlert) -> some View {
@@ -528,24 +590,46 @@ struct TravelSettingsView: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var buffer: TimeSpan
+    @State private var arrival: TimeSpan
+    @State private var ready: TimeSpan
     @State private var mode: String
     @State private var home: String
 
     init(model: AppModel) {
         self.model = model
         _buffer = State(initialValue: TimeSpan(model.phone.leaveBufferMinutes, .minutes))
+        _arrival = State(initialValue: TimeSpan(model.phone.arrivalBufferMinutes, .minutes))
+        _ready = State(initialValue: TimeSpan(model.phone.getReadyMinutes, .minutes))
         _mode = State(initialValue: model.phone.travelMode)
         _home = State(initialValue: model.phone.homeAddress ?? "")
     }
 
     private var problem: String? {
-        buffer.minutes > PhoneSettings.maxLeaveBufferMinutes || buffer.minutes < 0
-            ? "At most \(PhoneSettings.maxLeaveBufferMinutes / 60) hours." : nil
+        if buffer.minutes > PhoneSettings.maxLeaveBufferMinutes || buffer.minutes < 0 {
+            return "Before leaving is at most \(PhoneSettings.maxLeaveBufferMinutes / 60) hours."
+        }
+        if arrival.minutes > PhoneSettings.maxArrivalBufferMinutes {
+            return "Arrive early by at most \(PhoneSettings.maxArrivalBufferMinutes / 60) hours."
+        }
+        if ready.minutes > PhoneSettings.maxGetReadyMinutes {
+            return "Get ready at most \(PhoneSettings.maxGetReadyMinutes / 60) hours before leaving."
+        }
+        return nil
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    SpanField(title: "Arrive early by", span: $arrival, id: "arrival-buffer")
+                    SpanField(title: "Get ready before leaving", span: $ready, id: "get-ready")
+                } header: {
+                    Text("Events in person")
+                } footer: {
+                    Text(
+                        "An event in person rings Get ready this long before the time to leave, and leaves to arrive this early. A virtual event rings 10 and 2 minutes before."
+                    )
+                }
                 Section {
                     SpanField(title: "Before leaving", span: $buffer, id: "leave-buffer")
                 } header: {
@@ -589,6 +673,8 @@ struct TravelSettingsView: View {
                     Button("Save") {
                         var settings = model.phone
                         settings.leaveBufferMinutes = buffer.minutes
+                        settings.arrivalBufferMinutes = arrival.minutes
+                        settings.getReadyMinutes = ready.minutes
                         settings.travelMode = mode
                         let trimmed = home.trimmingCharacters(in: .whitespacesAndNewlines)
                         settings.homeAddress = trimmed.isEmpty ? nil : trimmed
@@ -601,5 +687,180 @@ struct TravelSettingsView: View {
                 }
             }
         }
+    }
+}
+
+/// One line of the Agenda: the time it goes off, what kind of thing it is,
+/// its name, and one line of detail. Every ring, step, reminder, time to
+/// leave, and event has this shape, so the list reads as one sequence. Neb
+/// asked on 2026-12-17 to see things go off in the right order.
+struct AgendaLine<Trailing: View>: View {
+    /// The time in the left column, or nil for `timeText`.
+    var at: Date?
+    var timeText: String = ""
+    let symbol: String
+    var tint: Color = .accentColor
+    let title: String
+    var detail: String?
+    var struck = false
+    var dimmed = false
+    @ViewBuilder var trailing: () -> Trailing
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                // The time and the symbol on one line, the name under them
+                // at the row's whole width. In columns at the largest size
+                // the time read "01:3" over "9", the symbol sat on it, and
+                // "Standup" broke into "Standu" and "p" (simulator, 2026-12-22).
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        time
+                        symbolImage
+                        Spacer(minLength: 4)
+                        trailing()
+                    }
+                    names
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    time.frame(minWidth: 76, alignment: .leading)
+                    symbolImage.frame(width: 22)
+                    names
+                    Spacer(minLength: 4)
+                    trailing()
+                }
+            }
+        }
+        .opacity(dimmed ? 0.55 : 1)
+    }
+
+    private var time: some View {
+        Text(at.map(DayText.time) ?? timeText)
+            .font(.body.monospacedDigit().weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    private var symbolImage: some View {
+        Image(systemName: symbol).foregroundStyle(tint)
+    }
+
+    private var names: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).strikethrough(struck)
+            if let detail, !detail.isEmpty {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension AgendaLine where Trailing == EmptyView {
+    init(
+        at: Date?, timeText: String = "", symbol: String, tint: Color = .accentColor, title: String,
+        detail: String? = nil, struck: Bool = false, dimmed: Bool = false
+    ) {
+        self.init(
+            at: at, timeText: timeText, symbol: symbol, tint: tint, title: title, detail: detail, struck: struck,
+            dimmed: dimmed, trailing: { EmptyView() })
+    }
+}
+
+/// Done, Delay, and Skip: the same three buttons under an alarm's ring and
+/// under an event's reminder. Neb asked on 2026-12-17 for alarms and events
+/// to share one design.
+struct GoOffButtons: View {
+    let id: String
+    let done: () -> Void
+    let delay: (Int) -> Void
+    /// "Other…" in the Delay menu, for any number of minutes. Nil hides it.
+    var otherDelay: (() -> Void)?
+    let skip: () -> Void
+
+    static let delays = [5, 10, 15, 30, 60]
+
+    var body: some View {
+        // Beside the time column when it fits, under it at a large text
+        // size, and one per line at the largest.
+        ViewThatFits(in: .horizontal) {
+            HStack { buttons }.padding(.leading, 108)
+            HStack { buttons }
+            VStack(alignment: .leading, spacing: 8) { buttons }
+        }
+        .buttonStyle(.bordered)
+        .font(.subheadline.weight(.semibold))
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button(action: done) { Text("Done").lineLimit(1).fixedSize() }
+            .tint(.green)
+            .accessibilityIdentifier("\(id)-done")
+        Button(action: skip) { Text("Skip").lineLimit(1).fixedSize() }
+            .tint(.orange)
+            .accessibilityIdentifier("\(id)-skip")
+        Menu {
+            ForEach(Self.delays, id: \.self) { minutes in
+                Button("\(minutes) min") { delay(minutes) }
+            }
+            if let otherDelay {
+                Button("Other…", action: otherDelay)
+            }
+        } label: {
+            Text("Delay").lineLimit(1).fixedSize()
+        }
+        .tint(.blue)
+        .accessibilityIdentifier("\(id)-delay")
+    }
+}
+
+/// What a Done or Skip left, with Undo: the same under a ring and a reminder.
+struct GoOffMark: View {
+    let id: String
+    let text: String
+    let done: Bool
+    var undo: (() -> Void)?
+
+    var body: some View {
+        HStack {
+            Label(text, systemImage: done ? "checkmark.circle.fill" : "forward.fill")
+                .font(.subheadline)
+                .foregroundStyle(done ? Color.green : Color.orange)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("\(id)-mark")
+            Spacer()
+            if let undo {
+                Button("Undo", action: undo)
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("\(id)-undo")
+            }
+        }
+        .padding(.leading, 108)
+    }
+}
+
+/// In person or virtual, shown on the event and switched with one tap. It
+/// sets the event's default alarms. Neb asked on 2026-12-17 that the choice
+/// show and never be guessed silently.
+struct ModeButton: View {
+    @Bindable var model: AppModel
+    let event: PlannedAlert
+
+    var body: some View {
+        let mode = event.effectiveMode
+        Button {
+            Task { await model.setMode(event, mode == .inPerson ? .virtual : .inPerson) }
+        } label: {
+            Image(systemName: mode == .inPerson ? "figure.walk" : "video")
+                .font(.title3)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(
+            "\(mode.name)\(event.mode == nil ? ", found from the event" : ""). Switch to \(mode == .inPerson ? "virtual" : "in person")"
+        )
+        .accessibilityIdentifier("day-event-mode-\(event.key)")
     }
 }

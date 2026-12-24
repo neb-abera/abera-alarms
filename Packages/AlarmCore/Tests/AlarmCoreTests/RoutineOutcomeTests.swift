@@ -83,7 +83,15 @@ import Testing
         #expect(rings.count == 6)
         #expect(rings.allSatisfy { $0.routine == nil && $0.snoozeMinutes == 9 })
         #expect(rings.first?.startsAt == at(7, 30, day: 22))
-        // Done leaves the steps of that ring to ring.
+        // Done is done as it stands: the ring's open steps do not ring
+        // (Neb, 2026-12-23). Tomorrow's still do.
+        #expect(!alarms.contains { $0.key == stepKey(today) })
+        #expect(alarms.contains { $0.key == stepKey(tomorrow) })
+    }
+
+    @Test func undoOfDoneBringsBackTheStepsOfThatRing() {
+        // Undo clears the outcome: the state is as before the Done.
+        let alarms = held(state(), now: at(6, 40))
         #expect(alarms.contains { $0.key == stepKey(today) })
     }
 
@@ -140,10 +148,10 @@ import Testing
         #expect(shown(state(), now: at(6, 40)) == today)
     }
 
-    @Test func doneWithEveryStepCheckedOffMovesTheListToTomorrow() {
+    @Test func doneMovesTheListToTomorrowWithAStepOpenOrNot() {
         let checked = RoutineCompletion(
             routineId: routineID, stepId: medication.id, cycle: today, completedAt: at(6, 45))
-        #expect(shown(state(outcomes: [outcome(.done, today)]), now: at(6, 50)) == today, "a step is still open")
+        #expect(shown(state(outcomes: [outcome(.done, today)]), now: at(6, 50)) == tomorrow, "a step is still open")
         #expect(shown(state(outcomes: [outcome(.done, today)], completions: [checked]), now: at(6, 50)) == tomorrow)
     }
 
@@ -173,6 +181,9 @@ import Testing
         let cycle = try #require(RoutineCycle.around(wake, now: at(6, 40), calendar: calendar).next)
         #expect(!cycle.isSettled(in: state(), now: at(6, 40)))
         #expect(cycle.isSettled(in: state(outcomes: [outcome(.skipped, today)]), now: at(6, 40)))
+        #expect(
+            cycle.isSettled(in: state(outcomes: [outcome(.done, today)]), now: at(6, 40)),
+            "Done with a step open is settled")
         #expect(!cycle.isSettled(in: state(), now: at(6, 40)), "not rung yet")
         #expect(!cycle.isSettled(in: state(), now: at(7, 1)), "rung, with a step open")
     }
