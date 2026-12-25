@@ -13,6 +13,10 @@ import XCTest
 func aberaAlarms() -> XCUIApplication {
     let app = XCUIApplication()
     app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
+    // UI_TEST_TZ runs the app in another time zone, to try the tests at
+    // another hour: TEST_RUNNER_TZ and TEST_RUNNER_UI_TEST_TZ on the
+    // xcodebuild command move the test runner and the app together.
+    if let zone = ProcessInfo.processInfo.environment["UI_TEST_TZ"] { app.launchEnvironment["TZ"] = zone }
     return app
 }
 
