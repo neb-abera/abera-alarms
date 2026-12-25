@@ -163,6 +163,22 @@ import Testing
         #expect(ring.heardText(in: state(), now: at(6, 0), calendar: calendar) == nil)
     }
 
+    /// A ring marked Done or Skipped did not ring unheard: a mark ahead keeps
+    /// it from ringing, and one after it is his answer. Only a stop says
+    /// Heard at (simulator, Agenda, 2026-12-25).
+    @Test func aMarkedRingNeverSaysRangUnheard() throws {
+        let ring = try cycle(now: at(6, 50))
+        for status in [RoutineOutcome.Status.done, .skipped] {
+            var marked = state(window: 30)
+            marked.routineOutcomes = [
+                RoutineOutcome(routineId: routineID, cycle: "2026-12-26T06:45", status: status, at: at(6, 40))
+            ]
+            #expect(ring.heardText(in: marked, now: at(7, 16), calendar: calendar) == nil, "\(status)")
+            marked.routineStops = [RoutineStop(key: ringKey, at: at(6, 51), via: "phone")]
+            #expect(ring.heardText(in: marked, now: at(7, 16), calendar: calendar) == "Heard at 06:51", "\(status)")
+        }
+    }
+
     /// Heard is a fact: it settles nothing and counts as no step done.
     @Test func heardIsNoOutcomeAndNoCheckOff() throws {
         let stop = RoutineStop(key: ringKey, at: at(6, 51), via: "phone")

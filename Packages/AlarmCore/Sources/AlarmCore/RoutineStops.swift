@@ -39,11 +39,15 @@ extension AlertsState {
 extension RoutineCycle {
     /// What the ring line says of this ring once it has rung: "Heard at
     /// 06:51" when someone stopped it, anywhere, and "Rang unheard at
-    /// 06:45" once its stop window has ended with no stop. Nil before it
-    /// rings and while it still rings.
+    /// 06:45" once its stop window has ended with no stop and no Done or
+    /// Skip. Nil before it rings and while it still rings.
     public func heardText(in state: AlertsState, now: Date, calendar: Calendar) -> String? {
         if let stop = state.stop(of: key) { return "Heard at \(RingDay.clock(stop.at, calendar: calendar))" }
-        guard at.addingTimeInterval(TimeInterval(state.stopAfterMinutes * 60)) <= now else { return nil }
+        // Done or Skip ahead keeps the ring from ringing, and either after it
+        // is his answer: neither rang unheard.
+        guard outcome(in: state) == nil,
+            at.addingTimeInterval(TimeInterval(state.stopAfterMinutes * 60)) <= now
+        else { return nil }
         return "Rang unheard at \(RingDay.clock(at, calendar: calendar))"
     }
 }
