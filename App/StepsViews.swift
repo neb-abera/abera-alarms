@@ -390,9 +390,13 @@ struct ChecklistView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(ring.step.label)
                             .strikethrough(done != nil)
-                        Text(StepText.line(ring: ring, done: done, now: now))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(
+                            StepText.line(
+                                ring: ring, done: done,
+                                answered: cycle.outcome(in: model.state ?? AlertsState()) != nil, now: now)
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("step-\(ring.step.label)-\(cycle.stamp)")
@@ -427,8 +431,10 @@ struct StatusTag: View {
 }
 
 enum StepText {
-    static func status(_ ring: RoutineCycle.StepRing, done: RoutineCompletion?, now: Date) -> StepStatus {
-        StepStatus.of(ringAt: ring.at, done: done != nil, now: now)
+    static func status(_ ring: RoutineCycle.StepRing, done: RoutineCompletion?, answered: Bool, now: Date)
+        -> StepStatus
+    {
+        StepStatus.of(ringAt: ring.at, done: done != nil, answered: answered, now: now)
     }
 
     /// Orange for rung and not checked off, green for done, `idle` for coming.
@@ -437,6 +443,7 @@ enum StepText {
         case .rang: .orange
         case .done: .green
         case .coming: idle
+        case .notDone: .gray
         }
     }
 
@@ -464,7 +471,9 @@ enum StepText {
         "\(RingDay.word(date, now: now, calendar: .current)) at \(date.formatted(date: .omitted, time: .shortened))"
     }
 
-    static func line(ring: RoutineCycle.StepRing, done: RoutineCompletion?, now: Date) -> String {
+    /// `answered` is true when the ring is marked Done or Skipped: an open
+    /// step then rings no more, and the line says so.
+    static func line(ring: RoutineCycle.StepRing, done: RoutineCompletion?, answered: Bool, now: Date) -> String {
         if let done {
             // The ring's day is said once when it is the day it was done.
             let ring =
@@ -472,6 +481,7 @@ enum StepText {
                 ? "at \(ring.at.formatted(date: .omitted, time: .shortened))" : on(ring.at, now: now)
             return "Done \(on(done.completedAt, now: now)). Does not ring \(ring)."
         }
+        if answered { return "Not checked off. Does not ring \(on(ring.at, now: now))." }
         return ring.at > now ? "Rings \(on(ring.at, now: now))" : "Rang \(on(ring.at, now: now)), not checked off"
     }
 }

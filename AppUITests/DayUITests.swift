@@ -325,6 +325,68 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(any(app, "ring-mark-Get ready"), labelContaining: "Done"), app.debugDescription)
     }
 
+    /// Marks Gym on the Agenda, after a delay of `delay` minutes when it is
+    /// not nil, and reads its open step Stretch. Neb's iPhone on 24 Dec 2026
+    /// at 21:24: night routine delayed 2 h and marked Done, and its open
+    /// step still read Coming, "Rings today at 23:34".
+    private func markGymAndReadStretch(_ mark: String, delay: Int?) throws -> String {
+        let app = launch("-demo-ring-soon", tab: "Agenda")
+        let ring = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Gym-' AND NOT identifier CONTAINS '-more'"))
+            .firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 15), app.debugDescription)
+        let line = ring.identifier
+        // Gym rings 2 minutes after launch. A delay must keep it on today.
+        let latest = Date().addingTimeInterval(TimeInterval((delay ?? 0) + 5) * 60)
+        try XCTSkipIf(!Calendar.current.isDateInToday(latest), "Gym's ring would leave today")
+        if let delay {
+            let button = app.buttons["\(line)-delay"]
+            scrollTo(button, in: app)
+            tapRow(button, in: app)
+            let choice = app.buttons["delay-\(delay)"]
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+            choice.tap()
+        }
+        let chevron = app.buttons["\(line)-steps"]
+        XCTAssertTrue(revealRow(chevron, in: app), app.debugDescription)
+        if chevron.value as? String == "Closed" { tapRow(chevron, in: app) }
+        let stretch = starting(app, "day-step-Stretch-")
+        XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
+        XCTAssertTrue(stretch.label.contains("Coming"), stretch.label)
+        let button = app.buttons["\(line)-\(mark)"]
+        XCTAssertTrue(revealRow(button, in: app), app.debugDescription)
+        tapRow(button, in: app)
+        XCTAssertTrue(waitFor(any(app, "\(line)-mark"), labelContaining: mark == "done" ? "Done" : "Skipped"))
+        XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
+        XCTAssertTrue(poll(5) { stretch.label.contains("Not done") }, stretch.label)
+        return stretch.label
+    }
+
+    func testAnOpenStepOfADelayedRingMarkedDoneDoesNotSayItRings() throws {
+        let label = try markGymAndReadStretch("done", delay: 30)
+        XCTAssertTrue(label.contains("Not checked off. Does not ring"), label)
+        XCTAssertFalse(label.contains("Coming"), label)
+        XCTAssertFalse(label.contains("Rings "), label)
+    }
+
+    func testAnOpenStepOfARingMarkedDoneDoesNotSayItRings() throws {
+        let label = try markGymAndReadStretch("done", delay: nil)
+        XCTAssertTrue(label.contains("Not checked off. Does not ring"), label)
+        XCTAssertFalse(label.contains("Coming"), label)
+    }
+
+    func testAnOpenStepOfADelayedRingSkippedDoesNotSayItRings() throws {
+        let label = try markGymAndReadStretch("skip", delay: 30)
+        XCTAssertTrue(label.contains("Not checked off. Does not ring"), label)
+        XCTAssertFalse(label.contains("Coming"), label)
+    }
+
+    func testAnOpenStepOfARingSkippedDoesNotSayItRings() throws {
+        let label = try markGymAndReadStretch("skip", delay: nil)
+        XCTAssertTrue(label.contains("Not checked off. Does not ring"), label)
+        XCTAssertFalse(label.contains("Coming"), label)
+    }
+
     /// On the Agenda too, a tap on an alarm with steps opens its editor and
     /// its chevron opens and closes the steps (option B, Neb, 2026-12-23).
     func testATapOnAnAlarmWithStepsOnTheAgendaOpensItsEditorAndTheChevronItsSteps() {

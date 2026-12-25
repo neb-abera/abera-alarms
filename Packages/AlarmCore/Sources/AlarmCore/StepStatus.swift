@@ -8,9 +8,15 @@ public enum StepStatus: String, Sendable {
     case rang = "Rang"
     case coming = "Coming"
     case done = "Done"
+    /// Not checked off, under a ring marked Done or Skipped: it does not
+    /// ring. Neb's iPhone on 24 Dec 2026 showed such a step as Coming,
+    /// "Rings today at 23:34", under a Done night routine.
+    case notDone = "Not done"
 
-    public static func of(ringAt: Date, done: Bool, now: Date) -> StepStatus {
+    /// `answered` is true when the step's ring is marked Done or Skipped.
+    public static func of(ringAt: Date, done: Bool, answered: Bool = false, now: Date) -> StepStatus {
         if done { return .done }
+        if answered { return .notDone }
         return ringAt > now ? .coming : .rang
     }
 }

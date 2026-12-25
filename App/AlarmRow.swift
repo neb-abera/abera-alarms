@@ -663,6 +663,9 @@ struct AlarmStepRows: View {
         .foregroundStyle(.secondary)
     }
 
+    /// Whether this ring is marked Done or Skipped: its open steps ring no more.
+    private var answered: Bool { cycle.outcome(in: model.state ?? AlertsState()) != nil }
+
     private func row(_ ring: RoutineCycle.StepRing) -> some View {
         let done = model.completion(routine, ring)
         return VStack(alignment: .leading, spacing: 6) {
@@ -677,7 +680,8 @@ struct AlarmStepRows: View {
                     }
                 } label: {
                     TimelineView(Ticking.schedule(ticking)) { context in
-                        let status = StepStatus.of(ringAt: ring.at, done: done != nil, now: context.date)
+                        let status = StepStatus.of(
+                            ringAt: ring.at, done: done != nil, answered: answered, now: context.date)
                         Image(systemName: done == nil ? "circle" : "checkmark.circle.fill")
                             .font(.title2)
                             .foregroundStyle(StepText.color(status, idle: .secondary))
@@ -695,10 +699,10 @@ struct AlarmStepRows: View {
                             Task { await model.renameStep(ring.step, in: routine, to: name) }
                         }
                         TimelineView(Ticking.schedule(ticking)) { context in
-                            let status = StepText.status(ring, done: done, now: context.date)
+                            let status = StepText.status(ring, done: done, answered: answered, now: context.date)
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 StatusTag(status: status)
-                                Text(StepText.line(ring: ring, done: done, now: context.date))
+                                Text(StepText.line(ring: ring, done: done, answered: answered, now: context.date))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(StepText.color(status, idle: .secondary))
                             }
