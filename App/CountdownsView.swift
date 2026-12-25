@@ -13,6 +13,10 @@ struct CountdownsView: View {
     @State private var reopened: AppModel.RefusedCountdown?
     @State private var calculating = false
     var onScreen = true
+    /// Shown, whatever the tab bar reports. Opened from More, where the
+    /// tab sits since the aberaTech screens moved in (2026-12-25), the tab
+    /// was not reported selected and the clocks waited a day.
+    @State private var shown = false
 
     var body: some View {
         NavigationStack {
@@ -31,7 +35,7 @@ struct CountdownsView: View {
                         .accessibilityIdentifier("no-countdowns")
                 }
                 ForEach(model.countdowns) { countdown in
-                    CountdownRow(countdown: countdown, ticking: onScreen)
+                    CountdownRow(countdown: countdown, ticking: onScreen || shown)
                         .contentShape(Rectangle())
                         .onTapGesture { editing = countdown }
                         .swipeActions {
@@ -43,6 +47,8 @@ struct CountdownsView: View {
                 }
             }
             .navigationTitle("Countdowns")
+            .onAppear { shown = true }
+            .onDisappear { shown = false }
             .undoDeleteBar(model)
             .barBackdrops()
             .refreshable { await model.sync() }
