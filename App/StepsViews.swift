@@ -49,7 +49,9 @@ struct StepsEditorSection: View {
                     .buttonStyle(.borderless)
                 }
             }
-            .onDelete { steps.remove(atOffsets: $0) }
+            // A step's own Delete button deletes it. In the always-on edit
+            // mode below, the row's red delete circle would be a second way.
+            .deleteDisabled(true)
             .onMove { steps.move(fromOffsets: $0, toOffset: $1) }
             Button {
                 steps.append(EditableStep(label: "", after: TimeSpan(5, .minutes)))
@@ -88,9 +90,13 @@ struct StepsEditorSection: View {
             Text(
                 steps.isEmpty
                     ? "A step rings after the alarm, such as Take medication 5 minutes later. Check one off and it does not ring that day. The next day every step is set again."
-                    : "Each step rings its time after the one above it. A step every 2 days rings every other day from its first day, and on a day it does not ring it takes no time. Check one off and it does not ring until the next time the alarm rings. Move Up and Move Down change the order, and each step keeps its own time after the one above it."
+                    : "Each step rings its time after the one above it. A step every 2 days rings every other day from its first day, and on a day it does not ring it takes no time. Check one off and it does not ring until the next time the alarm rings. Drag a step by its ≡ handle, or use Move Up and Move Down, to change the order. Each step keeps its own time after the one above it."
             )
         }
+        // Edit mode on, for this section only, puts a ≡ handle on every step
+        // with no Reorder button and no extra tap. Neb picked this, option A,
+        // on 2026-12-25. Its fields and buttons still take taps.
+        .environment(\.editMode, .constant(.active))
     }
 
     /// The step's buttons. `whole` keeps each on one line at its own width,

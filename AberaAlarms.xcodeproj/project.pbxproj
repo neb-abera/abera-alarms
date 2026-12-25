@@ -53,6 +53,7 @@
 		C81C7FC1A755EA1434881AD4 /* AlarmsUITestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC4CDEF9F7BB45B20F91D236 /* AlarmsUITestCase.swift */; };
 		CDFF3E835C13A95FAA6E6D1C /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D1EAB7B27CD3EB5A7CF344 /* WidgetStore.swift */; };
 		DB15419C87DF8B5D7C88D72E /* AlarmCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5C1DB0A5BDFD4210EC59B6A7 /* AlarmCore */; };
+		DC5CD01777B396729D6C11D9 /* StepDragUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BB08127C609DC042587F4CF /* StepDragUITests.swift */; };
 		E4DC7525B58540D4E190F542 /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D1EAB7B27CD3EB5A7CF344 /* WidgetStore.swift */; };
 		E615D06F5BDC8331FA418EC9 /* AlarmsWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E414D4650C857B71B2B474A /* AlarmsWidget.swift */; };
 		EA41E2865CC490119C719469 /* PushDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA375A6D175B012E7A00735A /* PushDelegate.swift */; };
@@ -100,6 +101,7 @@
 		07F853DE7398DE23AC8D350B /* Travel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Travel.swift; sourceTree = "<group>"; };
 		092AF9585513534132A6D55D /* DayUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayUITests.swift; sourceTree = "<group>"; };
 		09FDAE5CCBD05F9BAE5644A0 /* Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demo.swift; sourceTree = "<group>"; };
+		0BB08127C609DC042587F4CF /* StepDragUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepDragUITests.swift; sourceTree = "<group>"; };
 		109FDAD022B2FBCE1704C3C4 /* SoundSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundSettingsView.swift; sourceTree = "<group>"; };
 		18942D83DFFA3BC6C8B7F613 /* WidgetFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFeed.swift; sourceTree = "<group>"; };
 		1AB8C6AD30D64F7BB5F2BD47 /* AlarmKitScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmKitScheduler.swift; sourceTree = "<group>"; };
@@ -280,6 +282,7 @@
 				E5B84E39B0483EA163D27A45 /* LargeTextUITests.swift */,
 				AC65F37126C2793CFA8576F8 /* LeaveAtOnceUITests.swift */,
 				3179CE1167CE3557099D7FB4 /* LockScreenUITests.swift */,
+				0BB08127C609DC042587F4CF /* StepDragUITests.swift */,
 				9B4250F207760EF5CA68039E /* StepSkipUITests.swift */,
 				C2DF61F07935743E8020FBCF /* StepsUITests.swift */,
 				1ABE2EE340BA567492912FDA /* TabLayoutUITests.swift */,
@@ -426,6 +429,7 @@
 				B2B4B9B53EC061F9023CCF6C /* LargeTextUITests.swift in Sources */,
 				6A4E2DD58909E8CEADFF1392 /* LeaveAtOnceUITests.swift in Sources */,
 				553E2EA9D3289A567DEB63B3 /* LockScreenUITests.swift in Sources */,
+				DC5CD01777B396729D6C11D9 /* StepDragUITests.swift in Sources */,
 				2B150A98371F5CEFE15C62BE /* StepSkipUITests.swift in Sources */,
 				909E842F3570E144227CAC43 /* StepsUITests.swift in Sources */,
 				C5431ABE1FEFBBC9267CEA6A /* TabLayoutUITests.swift in Sources */,
