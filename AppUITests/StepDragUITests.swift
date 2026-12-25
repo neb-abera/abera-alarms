@@ -6,8 +6,13 @@ import XCTest
 /// above it. The 9-step routine is his night routine.
 @MainActor
 final class StepDragUITests: AlarmsUITestCase {
+    /// The step names in view, for a failure's message. A list builds only
+    /// the rows near the screen, so a row out of view is left out.
     private func labels(_ app: XCUIApplication) -> [String] {
-        (0..<9).compactMap { app.textFields["step-label-\($0)"].value as? String }
+        (0..<9).compactMap { index in
+            let field = app.textFields["step-label-\(index)"]
+            return field.exists ? "\(index): \(field.value as? String ?? "")" : nil
+        }
     }
 
     private func handles(_ app: XCUIApplication) -> XCUIElementQuery {
@@ -42,8 +47,10 @@ final class StepDragUITests: AlarmsUITestCase {
         let app = openNightEditor()
         XCTAssertGreaterThan(handles(app).count, 0, app.debugDescription)
         // Edit mode draws a red minus on a row that can be deleted. None shows.
+        // The red circle's button is named "Delete" and a step name, never "Delete Step".
         XCTAssertEqual(
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete '")).count, 0, app.debugDescription)
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label != 'Delete Step'")).count,
+            0, app.debugDescription)
         // The fields and buttons still take taps.
         let name = app.textFields["step-label-0"]
         name.tap()
