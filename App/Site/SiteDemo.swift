@@ -18,7 +18,9 @@
     enum SiteDemo {
         static let token = "abt_" + String(repeating: "D", count: 43)
 
-        static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> SiteDependencies? {
+        static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments)
+            -> SiteDependencies?
+        {
             guard arguments.contains("-demo") else { return nil }
             let site = arguments.contains("-site-demo")
             let owner = arguments.contains("-site-owner")

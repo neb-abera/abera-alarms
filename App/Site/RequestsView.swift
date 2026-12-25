@@ -100,10 +100,13 @@ struct RequestRow: View {
                 StatusBadge(status: item.status)
                 if let due = item.due {
                     if item.overdue() {
-                        Label("Overdue, due \(AberaCore.DayText.display(due))", systemImage: "exclamationmark.circle.fill")
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("overdue")
+                        Label(
+                            "Overdue, due \(AberaCore.DayText.display(due))",
+                            systemImage: "exclamationmark.circle.fill"
+                        )
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("overdue")
                     } else {
                         Text("Due \(AberaCore.DayText.display(due))").foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
