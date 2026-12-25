@@ -13,6 +13,7 @@
 		0F54B98BDB5A3A8E72AC3C35 /* WorkoutActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4081CA2CA8C755D797C6B56 /* WorkoutActivity.swift */; };
 		1195A46C96C80469377E9DBF /* AlarmsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A38D1652297D6AE051F5D2C7 /* AlarmsUITests.swift */; };
 		18DCD966D02D1F3E4F680E40 /* DayUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 092AF9585513534132A6D55D /* DayUITests.swift */; };
+		1DA6A9810917244E8E002285 /* SiteUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25B480D4A484D94AB3DA2D44 /* SiteUITests.swift */; };
 		21A0EE61A30E51A88A5E116F /* WorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B890D84B86C41523A8B16CA1 /* WorkoutView.swift */; };
 		251C86245DE7A09805731B63 /* Ringer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C6767EC6925B9E6E6B5B18 /* Ringer.swift */; };
 		26314729ED620EADBDA0FEC9 /* WarmUpUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623B559993B81E3C4B0E358B /* WarmUpUITests.swift */; };
@@ -119,6 +120,7 @@
 		1E414D4650C857B71B2B474A /* AlarmsWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmsWidget.swift; sourceTree = "<group>"; };
 		23E603AC5600ACDAB0C86E0D /* AlarmsWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = AlarmsWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		23FD542C36135ED632A687A1 /* AlarmInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmInfo.swift; sourceTree = "<group>"; };
+		25B480D4A484D94AB3DA2D44 /* SiteUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteUITests.swift; sourceTree = "<group>"; };
 		25BC4ED3BD714FA459CFCBA5 /* rise.caf */ = {isa = PBXFileReference; path = rise.caf; sourceTree = "<group>"; };
 		2BB38860B8B6E179D39318BB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2CA6D700A9139CAC1B300812 /* ExceptionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExceptionSheet.swift; sourceTree = "<group>"; };
@@ -317,6 +319,7 @@
 				E5B84E39B0483EA163D27A45 /* LargeTextUITests.swift */,
 				AC65F37126C2793CFA8576F8 /* LeaveAtOnceUITests.swift */,
 				3179CE1167CE3557099D7FB4 /* LockScreenUITests.swift */,
+				25B480D4A484D94AB3DA2D44 /* SiteUITests.swift */,
 				C2DF61F07935743E8020FBCF /* StepsUITests.swift */,
 				1ABE2EE340BA567492912FDA /* TabLayoutUITests.swift */,
 				623B559993B81E3C4B0E358B /* WarmUpUITests.swift */,
@@ -464,6 +467,7 @@
 				B2B4B9B53EC061F9023CCF6C /* LargeTextUITests.swift in Sources */,
 				6A4E2DD58909E8CEADFF1392 /* LeaveAtOnceUITests.swift in Sources */,
 				553E2EA9D3289A567DEB63B3 /* LockScreenUITests.swift in Sources */,
+				1DA6A9810917244E8E002285 /* SiteUITests.swift in Sources */,
 				909E842F3570E144227CAC43 /* StepsUITests.swift in Sources */,
 				C5431ABE1FEFBBC9267CEA6A /* TabLayoutUITests.swift in Sources */,
 				26314729ED620EADBDA0FEC9 /* WarmUpUITests.swift in Sources */,
