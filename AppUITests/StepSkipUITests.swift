@@ -89,7 +89,7 @@ final class StepSkipUITests: AlarmsUITestCase {
         XCTAssertTrue(skip.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(skip, in: app)
         tapRow(skip, in: app)
-        let fold = app.buttons["ring-skipped-steps-Gym"]
+        let fold = app.descendants(matching: .any)["ring-skipped-steps-Gym"].firstMatch
         XCTAssertTrue(fold.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(fold.label.hasSuffix("will ring") || fold.label.hasSuffix("will not ring"), fold.label)
     }

@@ -435,25 +435,37 @@ struct AlarmRow: View {
     private func markLine(_ cycle: RoutineCycle, _ outcome: RoutineOutcome) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             markLabel(cycle, outcome)
-            if outcome.status == .skipped, !routine.steps.isEmpty {
-                let open = model.stepsOpen(routine, cycle: cycle, at: now)
-                Button {
-                    model.toggleSteps(routine, cycle: cycle, at: now)
-                } label: {
-                    HStack {
-                        Text(Self.foldWords(routine.steps.count))
-                        Spacer()
-                        Image(systemName: open ? "chevron.down" : "chevron.right")
+            if outcome.status == .skipped, !cycle.steps.isEmpty {
+                // The steps that would have rung that time. The tap opens them
+                // where the row lists that ring: the Agenda's day. On Alarms
+                // the row has moved on to the next ring, so the line only says it.
+                let words = Self.foldWords(cycle.steps.count)
+                if cycle.key == self.cycle?.key {
+                    let open = model.stepsOpen(routine, cycle: cycle, at: now)
+                    Button {
+                        model.toggleSteps(routine, cycle: cycle, at: now)
+                    } label: {
+                        HStack {
+                            Text(words)
+                            Spacer()
+                            Image(systemName: open ? "chevron.down" : "chevron.right")
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.borderless)
+                    .padding(.leading, 20)
+                    .accessibilityLabel(open ? "Hide steps" : words)
+                    .accessibilityIdentifier(ids("skipped-steps"))
+                } else {
+                    Text(words)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 20)
+                        .accessibilityIdentifier(ids("skipped-steps"))
                 }
-                .buttonStyle(.borderless)
-                .padding(.leading, 20)
-                .accessibilityLabel(open ? "Hide steps" : Self.foldWords(routine.steps.count))
-                .accessibilityIdentifier(ids("skipped-steps"))
             }
         }
     }
@@ -479,6 +491,7 @@ struct AlarmRow: View {
                 Task { await model.unmark(routine, cycle: cycle) }
             } label: {
                 Text("Undo").lineLimit(1).fixedSize().frame(minHeight: 44)
+                    .foregroundStyle(Color.accentColor)
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier(ids("undo"))
@@ -747,6 +760,8 @@ struct AlarmStepRows: View {
                         Button("Undo") { Task { await model.undoStep(routine, cycle: cycle, step: ring.step) } }
                             .buttonStyle(.borderless)
                             .font(.callout)
+                            // The row's own style is primary. Undo reads as a button in blue.
+                            .foregroundStyle(Color.accentColor)
                             .accessibilityLabel("Undo skip of \(ring.step.label)")
                             .accessibilityIdentifier("\(prefix)undo-skip-\(ring.step.label)-\(cycle.stamp)")
                     }
