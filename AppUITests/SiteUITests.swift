@@ -22,15 +22,17 @@ final class SiteUITests: AlarmsUITestCase {
 
     // MARK: One app (2026-12-25)
 
-    /// Heb sees Requests, the Wish list, and Me, and no alarm. Nothing asks
-    /// her for alarm or notification permission, with the real AlarmKit.
+    /// Heb sees the aberaTech app's tabs, Requests, Fitness, the Wish list,
+    /// and Me, and no alarm. Nothing asks her for alarm or notification
+    /// permission, with the real AlarmKit.
     func testAHouseholdMemberSeesNoAlarmAndIsAskedNothing() {
         let app = site("-demo-real-alarms")
         let requests = app.tabBars.buttons["Requests"]
         XCTAssertTrue(requests.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.tabBars.buttons["Wish list"].exists)
-        XCTAssertTrue(app.tabBars.buttons["Me"].exists)
-        for tab in ["Agenda", "Alarms", "Timer", "Calendar", "Countdowns", "Fitness", "More"] {
+        for tab in ["Fitness", "Wish list", "Me"] {
+            XCTAssertTrue(app.tabBars.buttons[tab].exists, "\(tab) is missing for a household member")
+        }
+        for tab in ["Agenda", "Alarms", "Timer", "Calendar", "Countdowns", "More"] {
             XCTAssertFalse(app.tabBars.buttons[tab].exists, "\(tab) shows to a household member")
         }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

@@ -4,7 +4,7 @@ An iPhone app, aberaTech on the Home Screen, that rings the alarms [abera.tech/a
 
 ## abera.tech: Requests, Fitness, Wish list, and Me
 
-- Sign in with Google on the first screen, or in Me. A household member's account sees Requests, the Wish list, and Me, and no alarm. The app asks a household member for no alarm, notification, or Health permission.
+- Sign in with Google on the first screen, or in Me. A household member's account sees Requests, Fitness, the Wish list, and Me, as in the aberaTech app, and no alarm. The app asks a household member for no alarm, notification, or Health permission.
 - Owner tabs: Agenda, Alarms, Timer, and Calendar in the tab bar. More holds Countdowns, Requests, Fitness, Wish list, and Me. Me > Open to picks the tab the app starts on, Agenda until changed.
 - Apple Health: the owner's weigh-ins from the last 30 days go to abera.tech/fitness when the app opens, when Health adds one, and about twice a day in the background (`App/Site/HealthKitWeights.swift`).
 - `Packages/AberaCore` holds the sign-in, the abera.tech API, and the weigh-in sync, with no Apple-only framework. Each Swift file imports AlarmCore or AberaCore, never both: the two define `APIError`, `CredentialStore`, and other names alike.

@@ -61,15 +61,17 @@ struct SiteGate<Content: View>: View {
     }
 }
 
-/// What a household member sees: Requests and the Wish list, and never an
-/// alarm. The app asks a household member for no alarm, notification, or
-/// Health permission.
+/// What a household member sees: the aberaTech app's four tabs, as before
+/// the apps merged, and never an alarm. The app asks a household member for
+/// no alarm, notification, or Health permission. Neb decided on 2026-12-15
+/// that Heb's account sees no alarms.
 struct HouseholdTabs: View {
     @Bindable var site: SiteModel
 
     var body: some View {
         TabView {
             Tab("Requests", systemImage: "tray.full") { RequestsView(model: site).barBackdrops() }
+            Tab("Fitness", systemImage: "figure.run") { FitnessView(model: site).barBackdrops() }
             Tab("Wish list", systemImage: "gift") { WishListView(model: site).barBackdrops() }
             Tab("Me", systemImage: "person.crop.circle") { MeView(model: site).barBackdrops() }
         }
