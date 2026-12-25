@@ -625,14 +625,35 @@ final class AppModel {
         _ routine: Routine, cycle: RoutineCycle, step: RoutineStep, note: String? = nil, photo: Data? = nil,
         removePhoto: Bool = false
     ) async {
+        // A skipped step checked off is done now, not when it was skipped.
+        let earlier = completion(routine, cycle, step).flatMap { $0.skipped ? nil : $0.completedAt }
         let draft = CompletionDraft(
             routineId: routine.id, stepId: step.id, cycle: cycle.stamp, note: note, removePhoto: removePhoto,
-            completedAt: completion(routine, cycle, step)?.completedAt ?? Date())
+            completedAt: earlier ?? Date())
         // The photo is saved on the phone by the sync. Until then the row
         // shows that it has one.
         var shown = draft
         if photo != nil { shown.photoName = "saving" }
         await tapStep(.complete(shown)) { await self.dependencies.sync.completeStep(draft, photo: photo) }
+    }
+
+    /// Skips a step for this ring alone. It does not ring, and Undo or a
+    /// tap on its circle takes the skip back. Neb picked Skip in the
+    /// step's ⋯ menu and a swipe right (1A, 2026-12-22).
+    func skipStep(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
+        let draft = CompletionDraft(
+            routineId: routine.id, stepId: step.id, cycle: cycle.stamp, completedAt: Date(), status: .skipped)
+        await tapStep(.complete(draft)) { await self.dependencies.sync.completeStep(draft, photo: nil) }
+    }
+
+    /// The circle on a step: open checks it off, checked takes it back,
+    /// and skipped checks it off. The circle is always Done.
+    func tapCircle(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
+        if let done = completion(routine, cycle, step), !done.skipped {
+            await undoStep(routine, cycle: cycle, step: step)
+        } else {
+            await completeStep(routine, cycle: cycle, step: step)
+        }
     }
 
     func undoStep(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
@@ -879,7 +900,8 @@ final class AppModel {
     /// A ring with a flagged step opens by default (`AlarmList.isOpen`).
     func stepsOpen(_ routine: Routine, cycle: RoutineCycle, at now: Date, flagged: Bool = false) -> Bool {
         AlarmList.isOpen(
-            routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices, flagged: flagged)
+            routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices, flagged: flagged,
+            skipped: state.flatMap { cycle.outcome(in: $0) }?.status == .skipped)
     }
 
     /// Opens or closes one ring's steps. A choice holds until its day has passed.
