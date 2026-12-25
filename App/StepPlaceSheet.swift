@@ -15,7 +15,6 @@ struct StepPlaceSheet: View {
     @State private var targetID: UUID
     @State private var anchor: UUID??
     @State private var gap: Int
-    @State private var refusal: String?
     @State private var saving = false
     @Environment(\.dismiss) private var dismiss
 
@@ -95,9 +94,6 @@ struct StepPlaceSheet: View {
                     }
                     newTimes(target)
                 }
-                if let refusal {
-                    Text(refusal).foregroundStyle(.red).accessibilityIdentifier("place-refusal")
-                }
             }
             .navigationTitle("\(kind.rawValue) \u{201C}\(step.label)\u{201D}")
             .navigationBarTitleDisplayMode(.inline)
@@ -161,11 +157,15 @@ struct StepPlaceSheet: View {
         }
     }
 
+    /// The sheet closes at the tap, and the alarms show the step in its
+    /// new place at once, as every change does, while abera.tech is told.
+    /// The plan was checked before Move was on. A refusal from abera.tech
+    /// shows on the Alarms tab, as for any alarm change. Waiting here held
+    /// the sheet open through a move's two saves.
     private func save() async {
         saving = true
-        defer { saving = false }
-        refusal = await model.placeStep(
-            step.id, kind, from: sourceID, to: targetID, after: chosenAnchor, gap: gap)
-        if refusal == nil { dismiss() }
+        let anchor = chosenAnchor
+        dismiss()
+        _ = await model.placeStep(step.id, kind, from: sourceID, to: targetID, after: anchor, gap: gap)
     }
 }
