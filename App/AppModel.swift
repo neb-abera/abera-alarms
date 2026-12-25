@@ -723,13 +723,24 @@ final class AppModel {
         case .success(let plan):
             var targetDraft = target.draft
             targetDraft.steps = plan.target
-            var changes: [RoutineChange] = [.update(id: target.id, draft: targetDraft)]
-            if source.id != target.id, kind == .move {
-                var sourceDraft = source.draft
-                sourceDraft.steps = plan.source
-                changes.append(.update(id: source.id, draft: sourceDraft))
+            // The alarm it lands in first, so a refusal there leaves the step
+            // where it was, and it is never in neither alarm. A save that
+            // cannot go out waits on the phone and goes out later, even after
+            // a restart (StepMoveSyncTests).
+            guard await changeRoutines([.update(id: target.id, draft: targetDraft)]) else {
+                let reason = routineError ?? ""
+                routineError = "\(plan.placed.label) stays in \(source.label). \(reason)"
+                return routineError
             }
-            return await changeRoutines(changes) ? nil : routineError
+            guard source.id != target.id, kind == .move else { return nil }
+            var sourceDraft = source.draft
+            sourceDraft.steps = plan.source
+            guard await changeRoutines([.update(id: source.id, draft: sourceDraft)]) else {
+                let reason = routineError ?? ""
+                routineError = "\(plan.placed.label) is now in \(target.label) and still in \(source.label). \(reason)"
+                return routineError
+            }
+            return nil
         }
     }
 
