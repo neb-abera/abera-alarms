@@ -67,11 +67,11 @@ WARM_UP=WarmUpUITests
 # The same day all four Xcode 27 shards sat within 1.5 minutes of their
 # 56, so a fifth shard, alarms, took a share of each, by time: 46.6 to 48.0
 # minutes each by the recorded times (abera-alarms #116).
-SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/2 EditorWidthUITests LargeTextUITests
+SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/2 EditorWidthUITests LargeTextUITests StepPlaceUITests
 mixed only AlarmsUITests:2/2 DecimalHoursUITests:1/2
 system only DayUITests:1/2 LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 DecimalHoursUITests:2/2
 alarms only DayUITests:2/2 StepsUITests:1/3 WidgetUITests
-steps skip AlarmsUITests EditorWidthUITests LargeTextUITests DecimalHoursUITests DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 StepsUITests:1/3 WidgetUITests}"
+steps skip AlarmsUITests EditorWidthUITests LargeTextUITests StepPlaceUITests DecimalHoursUITests DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 StepsUITests:1/3 WidgetUITests}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3

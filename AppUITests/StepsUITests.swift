@@ -1064,8 +1064,16 @@ final class StepsUITests: AlarmsUITestCase {
     /// Delay moves a coming ring and its step later, and Ring as planned
     /// puts them back. Neb asked on 2026-11-23, to do his morning routine
     /// after his workout.
-    func testDelayMovesTheRingAndItsStepsAndCanBeUndone() {
+    func testDelayMovesTheRingAndItsStepsAndCanBeUndone() throws {
         let app = launch("-demo-ring-soon", tab: nil)
+        // Gym rings 2 minutes after launch. In the 2 minutes before midnight
+        // that ring is tomorrow, its steps start closed, and Delay is no
+        // button on the row: main failed here twice at 23:59 UTC (CI run
+        // 51683225797, 2026-12-24). -demo-now will pin the clock once the
+        // app reads AppClock everywhere. Until then the test skips there.
+        let clock = ringClock(app, "Gym")
+        XCTAssertTrue(clock.waitForExistence(timeout: 10), app.debugDescription)
+        try XCTSkipIf(clock.label.contains("tomorrow"), "Gym's ring is tomorrow: \(clock.label)")
         let delay = app.buttons["ring-delay-Gym"]
         XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
         openSteps(app, "Gym")

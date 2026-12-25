@@ -337,7 +337,7 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(ring.waitForExistence(timeout: 15), app.debugDescription)
         let line = ring.identifier
         // Gym rings 2 minutes after launch. A delay must keep it on today.
-        let latest = Date().addingTimeInterval(TimeInterval((delay ?? 0) + 5) * 60)
+        let latest = TestClock.now.addingTimeInterval(TimeInterval((delay ?? 0) + 5) * 60)
         try XCTSkipIf(!Calendar.current.isDateInToday(latest), "Gym's ring would leave today")
         if let delay {
             let button = app.buttons["\(line)-delay"]
@@ -671,7 +671,7 @@ final class DayUITests: AlarmsUITestCase {
         // For the next days up to a weekday ring, an hour early, then back
         // to normal. On a Saturday the next day holds no ring, and the
         // sheet refuses a change that covers none (simulator, 2026-12-19).
-        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: Date())] ?? 1
+        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: TestClock.now)] ?? 1
         let span = days == 1 ? "next day" : "next \(days) days"
         replace(count, with: "\(days)", in: app)
         app.segmentedControls["exception-unit"].buttons["days"].tap()
@@ -790,7 +790,7 @@ final class DayUITests: AlarmsUITestCase {
         // and covers the demo's change for Saturday, and Save stays off:
         // "Sat 26 Dec and Fri 25 Dec to Mon 28 Dec cover the same day" (CI,
         // 16:22 UTC, Friday 2026-12-25).
-        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: Date())] ?? 1
+        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: TestClock.now)] ?? 1
         replace(app.textFields["exception-count"], with: "\(days)", in: app)
         app.segmentedControls["exception-unit"].buttons["days"].tap()
         XCTAssertTrue(poll(5) { app.buttons["save-exception"].isEnabled }, app.debugDescription)

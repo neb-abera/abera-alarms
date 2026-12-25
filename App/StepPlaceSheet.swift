@@ -24,7 +24,7 @@ struct StepPlaceSheet: View {
         self.step = step
         self.sourceID = source.id
         _kind = State(initialValue: kind)
-        let other = model.orderedRoutines(at: Date()).first { $0.id != source.id }
+        let other = model.orderedRoutines(at: AppClock.now).first { $0.id != source.id }
         // A copy goes to another alarm first. A move starts where the step is.
         _targetID = State(initialValue: kind == .copy ? (other?.id ?? source.id) : source.id)
         _anchor = State(initialValue: nil)
@@ -60,7 +60,7 @@ struct StepPlaceSheet: View {
                     .accessibilityIdentifier("place-kind")
                 }
                 Section("To") {
-                    ForEach(model.orderedRoutines(at: Date())) { alarm in
+                    ForEach(model.orderedRoutines(at: AppClock.now)) { alarm in
                         choice(
                             "\(alarm.label), \(RoutineText.time(hour: alarm.hour, minute: alarm.minute))",
                             picked: alarm.id == targetID, id: "place-to-\(alarm.label)"

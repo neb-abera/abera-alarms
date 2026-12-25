@@ -630,7 +630,7 @@ final class AppModel {
         let earlier = completion(routine, cycle, step).flatMap { $0.skipped ? nil : $0.completedAt }
         let draft = CompletionDraft(
             routineId: routine.id, stepId: step.id, cycle: cycle.stamp, note: note, removePhoto: removePhoto,
-            completedAt: earlier ?? Date())
+            completedAt: earlier ?? AppClock.now)
         // The photo is saved on the phone by the sync. Until then the row
         // shows that it has one.
         var shown = draft
@@ -643,7 +643,7 @@ final class AppModel {
     /// step's ⋯ menu and a swipe right (1A, 2026-12-22).
     func skipStep(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
         let draft = CompletionDraft(
-            routineId: routine.id, stepId: step.id, cycle: cycle.stamp, completedAt: Date(), status: .skipped)
+            routineId: routine.id, stepId: step.id, cycle: cycle.stamp, completedAt: AppClock.now, status: .skipped)
         await tapStep(.complete(draft)) { await self.dependencies.sync.completeStep(draft, photo: nil) }
     }
 

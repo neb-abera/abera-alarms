@@ -2,7 +2,7 @@
 # The 2026-12-25 baseline. The app moves to AppClock.now and the UI tests to
 # TestClock.now after the step skip and one-app branches merge.
 App/AlarmRow.swift	2
-App/AppModel.swift	14
+App/AppModel.swift	13
 App/CountdownsView.swift	1
 App/DateCalculatorView.swift	2
 App/DayView.swift	1
@@ -17,7 +17,7 @@ App/WidgetFeed.swift	1
 App/WorkoutView.swift	8
 AppUITests/AlarmsUITestCase.swift	5
 AppUITests/AlarmsUITests.swift	2
-AppUITests/DayUITests.swift	11
+AppUITests/DayUITests.swift	10
 AppUITests/DelayRingUITests.swift	4
 AppUITests/EditorWidthUITests.swift	1
 AppUITests/LeaveAtOnceUITests.swift	3
