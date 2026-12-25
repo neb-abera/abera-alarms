@@ -20,6 +20,8 @@ final class StepPlaceUITests: AlarmsUITestCase {
 
     private func openSteps(_ app: XCUIApplication, _ label: String) {
         let toggle = app.descendants(matching: .any)["steps-toggle-\(label)"].firstMatch
+        // The alarm may sit above the rows in view: from the top, swipes go down the list.
+        for _ in 0..<6 where !toggle.exists { app.collectionViews.firstMatch.swipeDown() }
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(toggle, in: app)
         if toggle.value as? String == "Closed" { tapRow(toggle, in: app) }
