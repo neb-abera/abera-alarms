@@ -916,11 +916,20 @@ final class DayUITests: AlarmsUITestCase {
         reach(problem, in: app)
         XCTAssertTrue(problem.exists, app.debugDescription)
         XCTAssertTrue(problem.label.contains("is changed. Choose other dates or weekdays."), problem.label)
-        // Its own weekday back on, the change covers one day and saves.
+        // Its own weekday back on, the change covers one day and saves. Once
+        // that day's Run has rung, the day covers only a ring that has rung,
+        // and Save waits for that reason instead (Neb's "the next real ring",
+        // simulator, 16:15 on Friday 2026-12-25).
         reach(only, in: app)
         only.tap()
-        XCTAssertTrue(save.isEnabled)
-        XCTAssertFalse(any(app, "exception-problem").exists)
+        let rung = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'only rings that have rung'"))
+            .firstMatch
+        if rung.waitForExistence(timeout: 3) {
+            XCTAssertFalse(save.isEnabled)
+        } else {
+            XCTAssertTrue(save.isEnabled)
+            XCTAssertFalse(any(app, "exception-problem").exists)
+        }
     }
 
     // MARK: Large text
