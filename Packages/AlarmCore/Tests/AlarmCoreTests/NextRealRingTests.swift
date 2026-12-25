@@ -209,6 +209,65 @@ import Testing
             saturday.ringsProblem(after: now, schedule: commute, exceptions: [saturday], calendar: calendar) == nil)
     }
 
+    // MARK: Until and Dates start from the next real ring
+
+    /// An Until and a Dates change built from the defaults, as the sheet
+    /// builds them before he picks anything.
+    func defaults(_ schedule: RoutineSchedule, now: Date, exceptions: [RoutineException] = []) throws -> (
+        until: RoutineException, dates: RoutineException
+    ) {
+        let d = try #require(schedule.changeDefaults(after: now, exceptions: exceptions, calendar: calendar))
+        let until = RoutineException.off(from: d.from.iso, to: d.to.iso)
+        var withTime = until
+        withTime.untilTime = String(format: "%02d:%02d", d.untilHour, d.untilMinute)
+        let dates = RoutineException.off(from: d.dates.iso, to: d.dates.iso)
+        return (withTime, dates)
+    }
+
+    func savable(_ change: RoutineException, _ schedule: RoutineSchedule, now: Date) -> Bool {
+        RoutineException.problems([change], for: schedule).isEmpty
+            && change.ringsProblem(after: now, schedule: schedule, exceptions: [change], calendar: calendar) == nil
+    }
+
+    /// The ring planned on `day` the change turns off, by the rule ring(planned:) applies.
+    func turnsOff(_ change: RoutineException, _ schedule: RoutineSchedule, day: Int) -> Bool {
+        let planned = schedule.instant(of: date(day), in: calendar.timeZone)!
+        return schedule.ring(planned: planned, exceptions: [change], calendar: calendar) == nil
+    }
+
+    @Test func beforeTodaysRingUntilAndDatesTakeTodaysRing() throws {
+        let (until, dates) = try defaults(night, now: at(25, 20, 0))
+        #expect(until.from == iso(25) && until.to == iso(26) && until.untilTime == "21:30")
+        #expect(turnsOff(until, night, day: 25) && !turnsOff(until, night, day: 26))
+        #expect(dates.from == iso(25) && dates.to == iso(25))
+        #expect(savable(until, night, now: at(25, 20, 0)) && savable(dates, night, now: at(25, 20, 0)))
+    }
+
+    @Test func afterTodaysRingUntilAndDatesTakeTomorrowsRing() throws {
+        let (until, dates) = try defaults(night, now: at(25, 23, 0))
+        #expect(until.from == iso(26) && until.to == iso(27) && until.untilTime == "21:30")
+        #expect(turnsOff(until, night, day: 26) && !turnsOff(until, night, day: 27))
+        #expect(dates.from == iso(26))
+        #expect(savable(until, night, now: at(25, 23, 0)) && savable(dates, night, now: at(25, 23, 0)))
+    }
+
+    @Test func onADayTheAlarmSkipsTheyTakeTheNextWeekday() throws {
+        // Commute rings weekdays at 07:00. Saturday 26 Dec at 12:00.
+        let (until, dates) = try defaults(commute, now: at(26, 12, 0))
+        #expect(until.from == iso(28) && until.to == iso(29) && until.untilTime == "07:00")
+        #expect(turnsOff(until, commute, day: 28) && !turnsOff(until, commute, day: 29))
+        #expect(dates.from == iso(28) && dates.to == iso(28))
+        #expect(savable(until, commute, now: at(26, 12, 0)) && savable(dates, commute, now: at(26, 12, 0)))
+    }
+
+    /// The old default, today until the alarm's own time, covered only a ring
+    /// that had rung once evening came, and the sheet refused it.
+    @Test func theOldDefaultWasRefusedInTheEvening() {
+        var old = RoutineException.off(from: iso(25), to: iso(25))
+        old.untilTime = "21:30"
+        #expect(!savable(old, night, now: at(25, 23, 0)))
+    }
+
     // MARK: Replacing in general
 
     @Test func aChangeThatDoesNotMeetTheNewOneStays() throws {

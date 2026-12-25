@@ -141,6 +141,9 @@ struct ExceptionSheet: View {
     /// True once he picks Starting himself. Until then "For the next N
     /// rings" shows the day of the first of them.
     @State private var startPicked = false
+    /// True once he picks the last day or the time it ends himself.
+    @State private var toPicked = false
+    @State private var untilPicked = false
     @State private var to: Date
     @State private var lasts: Lasts
     @State private var count: Int
@@ -358,6 +361,41 @@ struct ExceptionSheet: View {
         return "\(what) \(lasts), then rings \(normal) again."
     }
 
+    /// A binding that notes he set the value himself, so a default never
+    /// overwrites it.
+    private func picked(_ value: Binding<Date>, _ mark: @escaping () -> Void) -> Binding<Date> {
+        Binding(
+            get: { value.wrappedValue },
+            set: {
+                value.wrappedValue = $0
+                mark()
+            })
+    }
+
+    /// Until and Dates start from the next real ring, as "For the next
+    /// ring" does (Neb, 2026-12-25, "1: the next real ring"): Until runs to
+    /// the ring after it, and Dates take its day. A new Until at 23:00
+    /// started today and ended at the alarm's own time, covering only a ring
+    /// that had rung, and Save stayed off (CI, 2026-12-25). What he set
+    /// himself stays, and the sheet still refuses a choice of his that
+    /// covers no ring. A change already saved keeps its own dates.
+    private func startFromTheNextRing(_ chosen: Lasts) {
+        guard chosen != .next, case .new = editing,
+            let defaults = schedule.changeDefaults(after: AppClock.now, exceptions: rest, calendar: .current)
+        else { return }
+        let calendar = Calendar.current
+        func day(_ civil: CivilDate) -> Date {
+            calendar.date(from: DateComponents(year: civil.year, month: civil.month, day: civil.day)) ?? from
+        }
+        if !startPicked { from = day(chosen == .until ? defaults.from : defaults.dates) }
+        if !toPicked { to = day(chosen == .until ? defaults.to : defaults.dates) }
+        if chosen == .until, !untilPicked,
+            let time = calendar.date(from: DateComponents(hour: defaults.untilHour, minute: defaults.untilMinute))
+        {
+            untilTime = time
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -425,13 +463,21 @@ struct ExceptionSheet: View {
                             .accessibilityIdentifier("exception-unit")
                         }
                     case .until:
-                        DatePicker("Until", selection: $to, in: from..., displayedComponents: .date)
-                            .accessibilityIdentifier("exception-to")
-                        DatePicker("At", selection: $untilTime, displayedComponents: .hourAndMinute)
-                            .accessibilityIdentifier("exception-until-time")
+                        DatePicker(
+                            "Until", selection: picked($to) { toPicked = true }, in: from..., displayedComponents: .date
+                        )
+                        .accessibilityIdentifier("exception-to")
+                        DatePicker(
+                            "At", selection: picked($untilTime) { untilPicked = true },
+                            displayedComponents: .hourAndMinute
+                        )
+                        .accessibilityIdentifier("exception-until-time")
                     case .dates:
-                        DatePicker("Last day", selection: $to, in: from..., displayedComponents: .date)
-                            .accessibilityIdentifier("exception-to")
+                        DatePicker(
+                            "Last day", selection: picked($to) { toPicked = true }, in: from...,
+                            displayedComponents: .date
+                        )
+                        .accessibilityIdentifier("exception-to")
                         if target == nil {
                             Toggle("Only on some days of the week", isOn: $limited)
                                 .accessibilityIdentifier("exception-limited")
@@ -471,6 +517,7 @@ struct ExceptionSheet: View {
             }
             .navigationTitle(step.map { "Change \($0.label)" } ?? "Change the Alarm")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: lasts) { _, chosen in startFromTheNextRing(chosen) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
