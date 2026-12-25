@@ -2,6 +2,7 @@ import AlarmCore
 import PhotosUI
 import SwiftUI
 import UIKit
+import os
 
 /// The steps of a routine in its editor: each with a label and its time
 /// after the item before it, typed as a number with its unit.
@@ -52,7 +53,12 @@ struct StepsEditorSection: View {
                 // edit mode below, a red delete circle would be a second way.
                 .deleteDisabled(true)
             }
-            .onMove { steps.move(fromOffsets: $0, toOffset: $1) }
+            .onMove { source, destination in
+                // Logged, so a test run shows whether a drag reached the list.
+                Logger(subsystem: "tech.abera.alarms", category: "editor")
+                    .notice("step move \(Array(source), privacy: .public) to \(destination, privacy: .public)")
+                steps.move(fromOffsets: source, toOffset: destination)
+            }
             Button {
                 steps.append(EditableStep(label: "", after: TimeSpan(5, .minutes)))
             } label: {

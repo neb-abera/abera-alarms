@@ -36,6 +36,24 @@ final class StepDragUITests: AlarmsUITestCase {
         }
     }
 
+    /// The ≡ handle on step `index`'s card: the one level with its name
+    /// field or just below it. The handles carry no step name.
+    private func handle(_ index: Int, in app: XCUIApplication) -> XCUIElement {
+        let field = app.textFields["step-label-\(index)"]
+        let all = handles(app).allElementsBoundByIndex
+        let below = all.filter { $0.frame.maxY > field.frame.minY }
+        return below.min { abs($0.frame.midY - field.frame.midY) < abs($1.frame.midY - field.frame.midY) }
+            ?? handles(app).firstMatch
+    }
+
+    /// Drags one handle onto another, as a finger does: hold, then move
+    /// slowly, then hold before letting go.
+    private func drag(_ index: Int, onto other: Int, in app: XCUIApplication, hold: TimeInterval = 0.6) {
+        let from = handle(index, in: app)
+        let to = handle(other, in: app)
+        from.press(forDuration: 0.5, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: hold)
+    }
+
     /// Holds a step's handle, drags it slowly to `target`, holds there for
     /// the list to scroll when the target is at the edge, and drops it.
     private func drag(_ handle: XCUIElement, to target: XCUICoordinate, hold: TimeInterval = 0.6) {
@@ -89,8 +107,7 @@ final class StepDragUITests: AlarmsUITestCase {
     func testACancelledDragChangesNothing() {
         let app = openNightEditor()
         let list = app.collectionViews.firstMatch
-        let second = app.textFields["step-label-1"]
-        drag(handles(app).element(boundBy: 0), to: second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.2)))
+        drag(0, onto: 1, in: app)
         XCTAssertEqual(app.textFields["step-label-1"].value as? String, "Wash face", "\(labels(app))")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(waitForGone(app.buttons["save-routine"]), app.debugDescription)
@@ -105,7 +122,7 @@ final class StepDragUITests: AlarmsUITestCase {
         let second = app.textFields["step-label-1"]
         let list = app.collectionViews.firstMatch
         for _ in 0..<4 where !second.isHittable { list.swipeUp() }
-        drag(handles(app).element(boundBy: 0), to: second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.5)))
+        drag(0, onto: 1, in: app)
         XCTAssertEqual(app.textFields["step-label-1"].value as? String, "Wash face", "\(labels(app))")
     }
 }
