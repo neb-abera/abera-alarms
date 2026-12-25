@@ -370,6 +370,13 @@ final class DayUITests: AlarmsUITestCase {
             item.tap()
         }
         XCTAssertTrue(waitFor(any(app, "\(line)-mark"), labelContaining: mark == "done" ? "Done" : "Skipped"))
+        // A skipped ring folds its steps unless they were opened by hand
+        // (5A, 2026-12-22). Its line opens them again.
+        let fold = app.buttons["\(line)-skipped-steps"]
+        if mark == "skip", fold.waitForExistence(timeout: 5), fold.label != "Hide steps" {
+            XCTAssertTrue(revealRow(fold, in: app), app.debugDescription)
+            tapRow(fold, in: app)
+        }
         XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
         XCTAssertTrue(poll(5) { stretch.label.contains("Not done") }, stretch.label)
         keep(app, "after \(mark)\(delay.map { ", delayed \($0) min" } ?? "")")
