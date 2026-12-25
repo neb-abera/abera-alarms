@@ -133,7 +133,8 @@ final class WidgetUITests: XCTestCase {
     /// reads it again: the widget draws from the snapshot with no app running.
     private func check(_ app: XCUIApplication, shows texts: [String]) {
         // The empty state, when the widget cannot read the app group.
-        XCTAssertFalse(onHomeScreen("Open aberaTech to load").waitForExistence(timeout: 5), "the widget read no snapshot")
+        XCTAssertFalse(
+            onHomeScreen("Open aberaTech to load").waitForExistence(timeout: 5), "the widget read no snapshot")
         // 20 s was too short on the Xcode 27 runner (CI, 2026-12-14).
         for text in texts {
             XCTAssertTrue(
