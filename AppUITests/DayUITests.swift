@@ -671,14 +671,24 @@ final class DayUITests: AlarmsUITestCase {
         // For the next days up to a weekday ring, an hour early, then back
         // to normal. On a Saturday the next day holds no ring, and the
         // sheet refuses a change that covers none (simulator, 2026-12-19).
-        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: Date())] ?? 1
+        let weekday = Calendar.current.component(.weekday, from: Date())
+        let days = [1: 2, 7: 3][weekday] ?? 1
         let span = days == 1 ? "next day" : "next \(days) days"
         replace(count, with: "\(days)", in: app)
         app.segmentedControls["exception-unit"].buttons["days"].tap()
         let preview = any(app, "exception-preview")
         XCTAssertTrue(waitFor(preview, labelContaining: "for the \(span)"), preview.label)
         XCTAssertTrue(preview.label.contains("Rings at \(clock(6, 0))"), preview.label)
-        XCTAssertTrue(preview.label.contains("then rings at \(clock(7, 0)) again"), preview.label)
+        // What follows the change is the next ring it leaves alone. The demo
+        // adds the next Saturday at 08:00, after today on every weekday
+        // (nextDate skips today on a Saturday). On a Friday the change covers
+        // Friday alone, so that Saturday ring comes next and the sheet names
+        // it: "then rings at 8:00 AM from Sat 26 Dec". On a Saturday the
+        // change covers Saturday to Monday, and on every other day it covers
+        // today, so a weekday 07:00 comes next. GitHub's Macs run on UTC, so
+        // a round can cross into another weekday from Neb's.
+        let after = weekday == 6 ? "then rings at \(clock(8, 0)) from " : "then rings at \(clock(7, 0)) again"
+        XCTAssertTrue(preview.label.contains(after), preview.label)
         app.buttons["save-exception"].tap()
         let note = starting(app, "change-note-Commute-\(day(0))")
         reach(note, in: app)
@@ -790,7 +800,8 @@ final class DayUITests: AlarmsUITestCase {
         // and covers the demo's change for Saturday, and Save stays off:
         // "Sat 26 Dec and Fri 25 Dec to Mon 28 Dec cover the same day" (CI,
         // 16:22 UTC, Friday 2026-12-25).
-        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: Date())] ?? 1
+        let weekday = Calendar.current.component(.weekday, from: Date())
+        let days = [1: 2, 7: 3][weekday] ?? 1
         replace(app.textFields["exception-count"], with: "\(days)", in: app)
         app.segmentedControls["exception-unit"].buttons["days"].tap()
         XCTAssertTrue(poll(5) { app.buttons["save-exception"].isEnabled }, app.debugDescription)
