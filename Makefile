@@ -49,6 +49,8 @@ gates:
 	scripts/check-alarm-row.sh
 	scripts/check-app-launch.sh --self-test
 	scripts/check-app-launch.sh
+	scripts/check-bare-date.sh --self-test
+	scripts/check-bare-date.sh
 	scripts/check-one-delete.sh --self-test
 	scripts/check-one-delete.sh
 	scripts/check-required-contexts.sh --self-test
