@@ -354,9 +354,21 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
         XCTAssertTrue(stretch.label.contains("Coming"), stretch.label)
         keep(app, "before \(mark)\(delay.map { ", delayed \($0) min" } ?? "")")
+        // Done and Skip sit on the row only for the soonest ring of all the
+        // alarms. A delay can hand that to another alarm, so then they come
+        // from the row's menu (simulator, 2026-12-25).
         let button = app.buttons["\(line)-\(mark)"]
-        XCTAssertTrue(revealRow(button, in: app), app.debugDescription)
-        tapRow(button, in: app)
+        if button.exists {
+            XCTAssertTrue(revealRow(button, in: app), app.debugDescription)
+            tapRow(button, in: app)
+        } else {
+            let more = app.buttons["\(line)-more"]
+            XCTAssertTrue(revealRow(more, in: app), app.debugDescription)
+            tapRow(more, in: app)
+            let item = app.buttons["menu-\(mark)"]
+            XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
+            item.tap()
+        }
         XCTAssertTrue(waitFor(any(app, "\(line)-mark"), labelContaining: mark == "done" ? "Done" : "Skipped"))
         XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
         XCTAssertTrue(poll(5) { stretch.label.contains("Not done") }, stretch.label)
