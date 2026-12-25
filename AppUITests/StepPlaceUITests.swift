@@ -56,25 +56,32 @@ final class StepPlaceUITests: AlarmsUITestCase {
         app.buttons["place-save"].tap()
         XCTAssertTrue(waitForGone(app.buttons["place-save"]), app.debugDescription)
 
-        openSteps(app, "Skincare")
-        XCTAssertTrue(first(app, "step-Take medication-").exists, app.debugDescription)
+        // Skincare's steps are open: it rings tonight. The copy shows under
+        // its ring, and the original stays under Morning's.
         let copies = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'step-Take medication-'"))
         XCTAssertTrue(poll(10) { copies.count == 2 }, "the original stays under Morning: \(copies.count)")
+        let stamps = Set((0..<copies.count).map { copies.element(boundBy: $0).identifier })
+        XCTAssertEqual(stamps.count, 2, "one under each alarm's ring: \(stamps)")
     }
 
     func testMoveToTakesTheStepOutOfItsAlarm() {
         let app = launch("-demo-steps", "-demo-skincare", tab: nil)
         openSteps(app, "Morning")
+        let before = first(app, "step-Beauty care-")
+        XCTAssertTrue(before.waitForExistence(timeout: 10), app.debugDescription)
+        let underMorning = before.identifier
         openPlace(app, step: "Beauty care", "menu-move-step-to")
         let to = app.buttons["place-to-Skincare"]
         scrollTo(to, in: app)
         to.tap()
         app.buttons["place-save"].tap()
         XCTAssertTrue(waitForGone(app.buttons["place-save"]), app.debugDescription)
+        // One Beauty care, now under Skincare's ring tonight, not Morning's.
         let beauty = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'step-Beauty care-'"))
-        openSteps(app, "Skincare")
-        XCTAssertTrue(poll(10) { beauty.count == 1 }, "Beauty care is under Skincare only: \(beauty.count)")
+        XCTAssertTrue(
+            poll(10) { beauty.count == 1 && beauty.element(boundBy: 0).identifier != underMorning },
+            "Beauty care left Morning: \(beauty.count)")
     }
 }
