@@ -70,6 +70,8 @@
 
         static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> Dependencies? {
             guard arguments.contains("-demo") else { return nil }
+            // `-demo-now 2026-12-23T10:00` moves the app's clock (AppClock).
+            AppClock.set(fromArguments: arguments)
             var initial = state(now: Date(), started: arguments.contains("-demo-started"))
             if arguments.contains("-demo-steps") { initial.routines.append(morning) }
             if arguments.contains("-demo-step-soon") { initial.routines.append(pills(now: Date())) }
