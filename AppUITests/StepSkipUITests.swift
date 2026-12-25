@@ -74,9 +74,16 @@ final class StepSkipUITests: AlarmsUITestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(line, in: app)
         line.swipeRight()
-        let skip = app.buttons["Skip"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
-        skip.tap()
+        // The swipe's own Skip, beside the row: the alarm's Done, Skip, and
+        // Delay line also has a Skip when its ring is the next (CI, 23:16 UTC,
+        // 2026-12-25).
+        let skips = app.buttons.matching(identifier: "Skip")
+        XCTAssertTrue(skips.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        let skip = skips.allElementsBoundByIndex.min {
+            abs($0.frame.midY - line.frame.midY) < abs($1.frame.midY - line.frame.midY)
+        }
+        XCTAssertNotNil(skip, app.debugDescription)
+        skip?.tap()
         XCTAssertTrue(waitFor(line, labelContaining: "Skipped this time"), line.label)
 
         // A tap on the circle of a skipped step checks it off.

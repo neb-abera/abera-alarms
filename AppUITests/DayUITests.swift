@@ -140,8 +140,9 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(agenda.waitForExistence(timeout: 15))
         XCTAssertTrue(agenda.isSelected)
         XCTAssertTrue(app.navigationBars["Agenda"].exists)
-        // Five tabs, each one tap. The date calculator is a button on Countdowns.
-        for tab in ["Alarms", "Timer", "Calendar", "Countdowns"] {
+        // Five tabs, each one tap, and Countdowns under More (Neb's option A,
+        // 2026-12-25).
+        for tab in ["Alarms", "Timer", "Calendar", "More"] {
             XCTAssertTrue(app.tabBars.buttons[tab].exists, tab)
         }
         XCTAssertFalse(app.tabBars.buttons["Day"].exists)
