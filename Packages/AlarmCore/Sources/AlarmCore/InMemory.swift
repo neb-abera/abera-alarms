@@ -513,17 +513,27 @@ public actor FakeAlertsServer: HTTPTransport {
         case ("GET", "/api/alerts/status"):
             break
         case ("POST", "/api/alerts/ack") where key.hasPrefix(DesiredAlarm.routinePrefix):
-            guard let index = state.routineRings.firstIndex(where: { $0.key == key }) else {
+            // abera.tech lists each ring of a routine for its stop window.
+            // This server lists only the rings a test set, so a ring of one
+            // of its routines counts as listed too. Without that a stop in
+            // the demo answered 404 and the phone dropped it: "Heard at"
+            // never showed (HeardAtUITests, simulator, 2026-12-25).
+            let index = state.routineRings.firstIndex(where: { $0.key == key })
+            let routineID =
+                RoutineCycle.parseParentKey(key)?.routineID ?? RoutineCycle.parseStepKey(key)?.routineID
+            guard index != nil || state.routines.contains(where: { $0.id == routineID }) else {
                 return respond(request, 404, Data())
             }
             // The phone's stop time counts between the ring and now, as on
             // abera.tech. The first stop of a ring stands.
-            let ring = state.routineRings[index]
+            let ring = index.map { state.routineRings[$0] }
             let sent = body["at"].flatMap(ServerDates.parse)
-            let at = sent.flatMap { $0 >= ring.alertAt && $0 <= now() ? $0 : nil } ?? now()
-            state.routineRings[index].acknowledged = true
-            state.routineRings[index].acknowledgedAt = ring.acknowledgedAt ?? at
-            state.routineRings[index].acknowledgedVia = ring.acknowledgedVia ?? body["via"]
+            let at = sent.flatMap { $0 >= (ring?.alertAt ?? .distantPast) && $0 <= now() ? $0 : nil } ?? now()
+            if let index, let ring {
+                state.routineRings[index].acknowledged = true
+                state.routineRings[index].acknowledgedAt = ring.acknowledgedAt ?? at
+                state.routineRings[index].acknowledgedVia = ring.acknowledgedVia ?? body["via"]
+            }
             if state.stop(of: key) == nil {
                 state.routineStops.append(RoutineStop(key: key, at: at, via: body["via"] ?? "phone"))
             }

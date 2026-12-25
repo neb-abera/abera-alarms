@@ -95,6 +95,28 @@ import Testing
         #expect(body["at"].flatMap(ServerDates.parse) == now)
     }
 
+    /// A stop that reaches the server is in routineStops at once, and the
+    /// line says Heard at. The demo server answered 404 to a ring it did
+    /// not list, and the phone dropped the stop (simulator, 2026-12-25).
+    @Test func aStopTheServerTakesIsHeardOnTheLine() async throws {
+        let now = at(6, 51)
+        let server = FakeAlertsServer(state: state(), token: Fixtures.token, now: { now })
+        let sync = AlarmSync(
+            credentials: MemoryCredentials(Fixtures.pairing), transport: server, alarms: MemoryAlarms(),
+            documents: MemoryDocuments(), now: { now })
+        _ = await sync.sync()
+
+        let report = await sync.acknowledge(key: ringKey)
+
+        #expect(report.error == nil)
+        #expect(await server.state.stop(of: ringKey)?.at == now)
+        let shown = try #require(report.state)
+        #expect(shown.stop(of: ringKey)?.at == now)
+        #expect(
+            RingClock.text(for: wake, in: shown, at: at(6, 52), calendar: calendar) == "Heard at 06:51, 6 steps to go")
+        #expect(await sync.pending().isEmpty)
+    }
+
     // MARK: The ring line on Alarms
 
     @Test func aStoppedRingSaysHeardAtWithItsStepsToGo() {
