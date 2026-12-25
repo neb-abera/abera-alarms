@@ -353,13 +353,24 @@ final class DayUITests: AlarmsUITestCase {
         let stretch = starting(app, "day-step-Stretch-")
         XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
         XCTAssertTrue(stretch.label.contains("Coming"), stretch.label)
+        keep(app, "before \(mark)\(delay.map { ", delayed \($0) min" } ?? "")")
         let button = app.buttons["\(line)-\(mark)"]
         XCTAssertTrue(revealRow(button, in: app), app.debugDescription)
         tapRow(button, in: app)
         XCTAssertTrue(waitFor(any(app, "\(line)-mark"), labelContaining: mark == "done" ? "Done" : "Skipped"))
         XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
         XCTAssertTrue(poll(5) { stretch.label.contains("Not done") }, stretch.label)
+        keep(app, "after \(mark)\(delay.map { ", delayed \($0) min" } ?? "")")
         return stretch.label
+    }
+
+    /// A screenshot kept in the result bundle, for the pull request's
+    /// before and after.
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     func testAnOpenStepOfADelayedRingMarkedDoneDoesNotSayItRings() throws {
