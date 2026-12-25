@@ -48,10 +48,10 @@ struct StepsEditorSection: View {
                     }
                     .buttonStyle(.borderless)
                 }
+                // A step's own Delete button deletes it. In the always-on
+                // edit mode below, a red delete circle would be a second way.
+                .deleteDisabled(true)
             }
-            // A step's own Delete button deletes it. In the always-on edit
-            // mode below, the row's red delete circle would be a second way.
-            .deleteDisabled(true)
             .onMove { steps.move(fromOffsets: $0, toOffset: $1) }
             Button {
                 steps.append(EditableStep(label: "", after: TimeSpan(5, .minutes)))
