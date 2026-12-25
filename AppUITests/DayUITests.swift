@@ -778,6 +778,15 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-exception", "-demo-held", tab: "Alarms")
         openChange("Commute", in: app)
         app.segmentedControls["exception-kind"].buttons["Off"].tap()
+        // Days up to the next weekday ring, as in the swipe test above. Once
+        // today's 07:00 has passed, "the next ring" runs to the next weekday
+        // and covers the demo's change for Saturday, and Save stays off:
+        // "Sat 26 Dec and Fri 25 Dec to Mon 28 Dec cover the same day" (CI,
+        // 16:22 UTC, Friday 2026-12-25).
+        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: Date())] ?? 1
+        replace(app.textFields["exception-count"], with: "\(days)", in: app)
+        app.segmentedControls["exception-unit"].buttons["days"].tap()
+        XCTAssertTrue(poll(5) { app.buttons["save-exception"].isEnabled }, app.debugDescription)
         app.buttons["save-exception"].tap()
         // Before 07:00 Commute next rings today and sorts near the top. Off
         // today moves its next ring to tomorrow, and the row sorts down,
