@@ -47,17 +47,22 @@ public struct AlertsClient: Sendable {
         try await call("GET", "status", body: nil)
     }
 
-    public func acknowledge(key: String) async throws(APIError) -> AlertsState {
-        try await call("POST", "ack", body: Self.acknowledgement(key))
+    public func acknowledge(key: String, at: Date? = nil) async throws(APIError) -> AlertsState {
+        try await call("POST", "ack", body: Self.acknowledgement(key, at: at))
     }
 
     /// The same acknowledgement as a request, for the system to send.
-    public func acknowledgeRequest(key: String) -> URLRequest {
-        request("POST", "ack", body: Self.acknowledgement(key))
+    public func acknowledgeRequest(key: String, at: Date? = nil) -> URLRequest {
+        request("POST", "ack", body: Self.acknowledgement(key, at: at))
     }
 
-    static func acknowledgement(_ key: String) -> [String: String] {
-        ["key": key, "via": AcknowledgedVia.phone.rawValue]
+    /// A routine ring's stop carries when it was stopped, so one made
+    /// offline counts at its own time on abera.tech: "Heard at 06:51" (Neb's
+    /// pick A, 2026-12-22). An event's stop carries none.
+    static func acknowledgement(_ key: String, at: Date? = nil) -> [String: String] {
+        var body = ["key": key, "via": AcknowledgedVia.phone.rawValue]
+        if let at, key.hasPrefix(DesiredAlarm.routinePrefix) { body["at"] = at.formatted(.iso8601) }
+        return body
     }
 
     public func skip(key: String) async throws(APIError) -> AlertsState {

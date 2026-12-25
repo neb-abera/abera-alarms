@@ -516,9 +516,17 @@ public actor FakeAlertsServer: HTTPTransport {
             guard let index = state.routineRings.firstIndex(where: { $0.key == key }) else {
                 return respond(request, 404, Data())
             }
+            // The phone's stop time counts between the ring and now, as on
+            // abera.tech. The first stop of a ring stands.
+            let ring = state.routineRings[index]
+            let sent = body["at"].flatMap(ServerDates.parse)
+            let at = sent.flatMap { $0 >= ring.alertAt && $0 <= now() ? $0 : nil } ?? now()
             state.routineRings[index].acknowledged = true
-            state.routineRings[index].acknowledgedAt = Date()
-            state.routineRings[index].acknowledgedVia = body["via"]
+            state.routineRings[index].acknowledgedAt = ring.acknowledgedAt ?? at
+            state.routineRings[index].acknowledgedVia = ring.acknowledgedVia ?? body["via"]
+            if state.stop(of: key) == nil {
+                state.routineStops.append(RoutineStop(key: key, at: at, via: body["via"] ?? "phone"))
+            }
             acknowledgements.append(key)
         case ("POST", "/api/alerts/ack") where noted != nil:
             state.alerts[noted!.0].notifications[noted!.1].acknowledged = true
