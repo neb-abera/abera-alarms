@@ -30,6 +30,8 @@
     /// launch, with its step Stretch at the same minute.
     /// `-demo-step-rang` adds Floss, rung 3 minutes before launch, with
     /// Brush rung and Rinse still to ring.
+    /// `-demo-heard` gives abera.tech a stop of Floss's ring from the phone,
+    /// a minute after it rang, so its line says "Heard at".
     /// `-demo-weekly` adds Weekly review, at 09:00 on the weekday two days
     /// from now only, with its step Review. Its steps start closed.
     /// `-demo-interval-soon` adds Water, every minute from a first ring 2 to 3
@@ -80,6 +82,9 @@
             if arguments.contains("-demo-skincare") { initial.routines.append(skincare(now: Date())) }
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
+            if arguments.contains("-demo-heard"), let floss = initial.routines.first(where: { $0.label == "Floss" }) {
+                initial.routineStops.append(contentsOf: heardStop(of: floss, now: Date()))
+            }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
             if arguments.contains("-demo-day") {
                 // Get ready is the day's only routine, so its rows sit at the
@@ -424,6 +429,18 @@
                         id: UUID(uuidString: "00000000-0000-4000-8000-000000000072")!, label: "Rinse",
                         offsetMinutes: 10),
                 ], updatedAt: now.addingTimeInterval(-86_400))
+        }
+
+        /// A stop of Floss's ring from the phone, a minute after it rang: the
+        /// record a Stop on the Lock Screen leaves on abera.tech.
+        static func heardStop(of floss: Routine, now: Date) -> [RoutineStop] {
+            let ring = Calendar.current.dateInterval(of: .minute, for: now.addingTimeInterval(-180))?.start ?? now
+            let at = ring.addingTimeInterval(60)
+            guard
+                let key = RoutineRing.key(
+                    routineID: floss.id, schedule: floss.schedule, stoppedAt: at, window: 1800, calendar: .current)
+            else { return [] }
+            return [RoutineStop(key: key, at: at, via: "phone")]
         }
 
         /// Water, every minute, first at the minute at least 80 s ahead.

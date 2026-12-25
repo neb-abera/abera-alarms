@@ -116,6 +116,8 @@ struct AlarmRow: View {
             // word to a line (simulator, 2026-12-21).
             if place == .alarms {
                 underName(status)
+            } else {
+                underName(heardLine)
             }
             if !selecting {
                 if let marked {
@@ -182,6 +184,24 @@ struct AlarmRow: View {
         if !selecting {
             more
             if !routine.steps.isEmpty, cycle != nil { stepsButton }
+        }
+    }
+
+    /// The Agenda: "Heard at 06:51" once the ring was stopped, anywhere,
+    /// or "Rang unheard at 06:45" once its stop window ended with no stop.
+    /// A fact from the same record the Alarms tab reads, never a status
+    /// (Neb's pick A, 2026-12-22).
+    @ViewBuilder
+    private var heardLine: some View {
+        if let cycle {
+            TimelineView(Ticking.schedule(ticking)) { context in
+                if let text = cycle.heardText(in: model.state ?? AlertsState(), now: context.date, calendar: .current) {
+                    Text(text)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("\(lineID)-heard")
+                }
+            }
         }
     }
 
@@ -295,8 +315,10 @@ struct AlarmRow: View {
                     let state = model.state ?? AlertsState()
                     if let clock = RingClock.text(for: routine, in: state, at: context.date) {
                         // A ring that has rung with steps left is orange, with Rang beside it.
-                        let rang =
-                            AlarmList.underWay(routine, in: state, now: context.date, calendar: .current) != nil
+                        // Once heard it is a plain fact, "Heard at 06:51", and no status (Neb's
+                        // pick A, 2026-12-22).
+                        let underWay = AlarmList.underWay(routine, in: state, now: context.date, calendar: .current)
+                        let rang = underWay.map { state.stop(of: $0.key) == nil } ?? false
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             if rang { StatusTag(status: .rang) }
                             Text(clock)

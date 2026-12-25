@@ -40,6 +40,10 @@ public struct AlertsState: Codable, Equatable, Sendable {
     /// Rings moved later, for cycles from two days ago on. An older server
     /// sends none.
     public var routineDelays: [RoutineDelay] { didSet { attachDelays() } }
+    /// When rings were stopped, from two days ago on, with the stops the
+    /// phone has not sent yet laid over them: "Heard at 06:51". An older
+    /// server sends none.
+    public var routineStops: [RoutineStop]
     /// How far the listed events reach: abera.tech sends none after it. Nil
     /// from an older server.
     public var horizon: Date?
@@ -64,7 +68,8 @@ public struct AlertsState: Codable, Equatable, Sendable {
         rules: [TypeRule] = [],
         routineCompletions: [RoutineCompletion] = [],
         routineOutcomes: [RoutineOutcome] = [],
-        routineDelays: [RoutineDelay] = []
+        routineDelays: [RoutineDelay] = [],
+        routineStops: [RoutineStop] = []
     ) {
         self.configured = configured
         self.timeZone = timeZone
@@ -83,13 +88,14 @@ public struct AlertsState: Codable, Equatable, Sendable {
         self.routineCompletions = routineCompletions
         self.routineOutcomes = routineOutcomes
         self.routineDelays = routineDelays
+        self.routineStops = routineStops
         attachDelays()
     }
 
     enum CodingKeys: String, CodingKey {
         case configured, timeZone, mutedUntil, lastFetchAt, lastFetchError, lastSuccessAt, calendarWrite, alerts,
             routines, countdowns, phone, settings, routineRings, stopAfterMinutes, rules, routineCompletions,
-            routineOutcomes, routineDelays, horizon
+            routineOutcomes, routineDelays, routineStops, horizon
     }
 
     private struct ServerSettings: Decodable {
@@ -134,6 +140,7 @@ public struct AlertsState: Codable, Equatable, Sendable {
         try container.encode(routineCompletions, forKey: .routineCompletions)
         try container.encode(routineOutcomes, forKey: .routineOutcomes)
         try container.encode(routineDelays, forKey: .routineDelays)
+        try container.encode(routineStops, forKey: .routineStops)
         try container.encodeIfPresent(horizon, forKey: .horizon)
     }
 
@@ -167,6 +174,7 @@ public struct AlertsState: Codable, Equatable, Sendable {
             try container.decodeIfPresent([RoutineCompletion].self, forKey: .routineCompletions) ?? []
         routineOutcomes = try container.decodeIfPresent([RoutineOutcome].self, forKey: .routineOutcomes) ?? []
         routineDelays = try container.decodeIfPresent([RoutineDelay].self, forKey: .routineDelays) ?? []
+        routineStops = try container.decodeIfPresent([RoutineStop].self, forKey: .routineStops) ?? []
         horizon = try container.decodeIfPresent(Date.self, forKey: .horizon)
         attachDelays()
     }
