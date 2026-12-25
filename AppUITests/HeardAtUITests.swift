@@ -42,19 +42,75 @@ final class HeardAtUITests: AlarmsUITestCase {
 
         app.activate()
         let clock = ringClock(app, "Gym")
-        XCTAssertTrue(waitFor(clock, labelContaining: "Heard at "), clock.label)
-        XCTAssertTrue(clock.label.contains("step to go") || clock.label.contains("steps to go"), clock.label)
-        // A fact, not a decision: no Skip, no Done, and Done and Skip are still offered.
+        // A fact, not a decision: SpringBoard's Stop leaves no Skip or Done.
+        XCTAssertTrue(clock.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertFalse(app.descendants(matching: .any)["ring-mark-Gym"].exists, app.debugDescription)
-        keep(app, "after: Alarms")
+
+        // The iOS 26.5 simulator never runs AlarmKit's Stop intent: mobiletimerd
+        // performs AcknowledgeRoutineIntent and the app logs "Could not find an
+        // intent with identifier AcknowledgeRoutineIntent", with or without the
+        // debug dylib, in Release, and with the intent in the widget too
+        // (2026-12-25). Neb's iPhone runs it: abera.tech holds his phone stops
+        // of 23 to 25 Dec. So the check is an expected failure there, strict
+        // on iOS 26 and not on iOS 27, and the log says which way it went.
+        // testAStopAbera_techHoldsReadsHeardAtOnBothTabs proves the line.
+        let ios = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = ios < 27
+        var heardAlarms = false
+        var heardAgenda = false
+        XCTExpectFailure("The simulator does not run AlarmKit's Stop intent", options: options) {
+            heardAlarms = waitFor(clock, labelContaining: "Heard at ")
+            XCTAssertTrue(heardAlarms, clock.label)
+            keep(app, "after: Alarms")
+            open("Agenda", in: app)
+            let heard = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Gym-' AND identifier ENDSWITH '-heard'"))
+                .firstMatch
+            heardAgenda = heard.waitForExistence(timeout: 15) && heard.label.hasPrefix("Heard at ")
+            XCTAssertTrue(heardAgenda, app.debugDescription)
+            keep(app, "after: Agenda")
+        }
+        print("HeardAtUITests: SpringBoard Stop recorded on iOS \(ios): Alarms \(heardAlarms), Agenda \(heardAgenda)")
+    }
+
+    /// abera.tech holds a stop of Floss's ring from the phone, a minute after
+    /// it rang, as a Stop on the Lock Screen leaves it. The ring line says
+    /// "Heard at" with that time, on Alarms and on the Agenda, and no Skip or
+    /// Done is recorded (Neb's pick A, 2026-12-22).
+    func testAStopAbera_techHoldsReadsHeardAtOnBothTabs() {
+        // The demo dates Floss and its stop from the device's clock at launch.
+        // This reads that clock too. It becomes TestClock.now once the app
+        // reads AppClock (feature/fixed-clock).
+        let launched = Date(timeIntervalSinceNow: 0)
+        let app = launch("-demo-step-rang", "-demo-heard", tab: nil)
+        let ring = Calendar.current.dateInterval(of: .minute, for: launched.addingTimeInterval(-180))?.start ?? launched
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: ring.addingTimeInterval(60))
+        let heardAt = String(format: "Heard at %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+
+        let clock = ringClock(app, "Floss")
+        XCTAssertTrue(clock.waitForExistence(timeout: 15), app.debugDescription)
+        reach(clock, in: app)
+        XCTAssertTrue(waitFor(clock, labelContaining: heardAt), clock.label)
+        XCTAssertTrue(clock.label.contains("steps to go"), clock.label)
+        XCTAssertFalse(app.descendants(matching: .any)["ring-mark-Floss"].exists, app.debugDescription)
+        keep(app, "Alarms: Floss heard")
 
         open("Agenda", in: app)
         let heard = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Gym-' AND identifier ENDSWITH '-heard'"))
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Floss-' AND identifier ENDSWITH '-heard'"))
             .firstMatch
         XCTAssertTrue(heard.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(heard.label.hasPrefix("Heard at "), heard.label)
-        keep(app, "after: Agenda")
+        reach(heard, in: app)
+        XCTAssertEqual(heard.label, heardAt)
+        XCTAssertFalse(
+            app.descendants(matching: .any)
+                .matching(
+                    NSPredicate(format: "identifier BEGINSWITH 'day-ring-Floss-' AND identifier ENDSWITH '-mark'")
+                )
+                .firstMatch.exists,
+            app.debugDescription)
+        keep(app, "Agenda: Floss heard")
     }
 
     /// True when the simulator refused the alarms the app set without
