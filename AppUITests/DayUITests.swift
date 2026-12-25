@@ -834,22 +834,17 @@ final class DayUITests: AlarmsUITestCase {
         // Every change waits 10 minutes for abera.tech.
         let app = launch("-demo-exception", "-demo-held", tab: "Alarms")
         openChange("Commute", in: app)
-        app.segmentedControls["exception-kind"].buttons["Off"].tap()
-        // Days up to the next weekday ring, as in the swipe test above. Once
-        // today's 07:00 has passed, "the next ring" runs to the next weekday
-        // and covers the demo's change for Saturday, and Save stays off:
-        // "Sat 26 Dec and Fri 25 Dec to Mon 28 Dec cover the same day" (CI,
-        // 16:22 UTC, Friday 2026-12-25).
-        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: Date())] ?? 1
-        replace(app.textFields["exception-count"], with: "\(days)", in: app)
-        app.segmentedControls["exception-unit"].buttons["days"].tap()
+        // Rings at, for the next ring: it reaches a ring he will hear at any
+        // hour. Off for today after its 07:00 covered only a ring that had
+        // rung, and Off on the Saturday the demo adds saves no change of its
+        // own (Neb's "the next real ring", 2026-12-25).
         XCTAssertTrue(poll(5) { app.buttons["save-exception"].isEnabled }, app.debugDescription)
         app.buttons["save-exception"].tap()
-        // Before 07:00 Commute next rings today and sorts near the top. Off
-        // today moves its next ring to tomorrow, and the row sorts down,
-        // out of the rows the list has built (CI, 05:28 to 06:32 UTC,
-        // 2026-12-23). Scroll to it again.
-        let note = starting(app, "change-note-Commute-\(day(0))")
+        // The row sorts by its next ring and can move out of the rows the
+        // list has built (CI, 05:28 to 06:32 UTC, 2026-12-23). Scroll to it.
+        let note = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'change-note-Commute-' AND label CONTAINS 'For the next ring'")
+        ).firstMatch
         if !note.waitForExistence(timeout: 5) { scrollTo(note, in: app) }
         XCTAssertTrue(note.exists, app.debugDescription)
         XCTAssertTrue(any(app, "routine-sync-Commute").waitForExistence(timeout: 10), app.debugDescription)
