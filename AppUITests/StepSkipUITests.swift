@@ -97,4 +97,27 @@ final class StepSkipUITests: AlarmsUITestCase {
         // and is no button. A button there opened nothing (2026-12-25).
         XCTAssertFalse(app.buttons["ring-skipped-steps-Gym"].exists, app.debugDescription)
     }
+
+    /// On the Agenda the row lists the skipped ring itself, so its fold
+    /// line opens the steps that will not ring (5A).
+    func testOnTheAgendaASkippedRingsLineOpensItsFoldedSteps() {
+        let app = launch("-demo-ring-soon", tab: "Agenda")
+        let skip = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-ring-Gym-' AND identifier ENDSWITH '-skip'")
+        ).firstMatch
+        XCTAssertTrue(skip.waitForExistence(timeout: 15), app.debugDescription)
+        scrollTo(skip, in: app)
+        tapRow(skip, in: app)
+        let fold = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-ring-Gym-' AND identifier ENDSWITH '-skipped-steps'")
+        ).firstMatch
+        XCTAssertTrue(fold.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(fold.label, "1 step, it will not ring")
+        let stretch = first(app, "day-step-Stretch-")
+        XCTAssertFalse(stretch.exists, "a skipped ring's steps start folded")
+        scrollTo(fold, in: app)
+        tapRow(fold, in: app)
+        XCTAssertTrue(stretch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(fold.label, "Hide steps")
+    }
 }
