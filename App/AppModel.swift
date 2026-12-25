@@ -781,6 +781,15 @@ final class AppModel {
         return await saveRoutine(id: routine.id, draft)
     }
 
+    /// Saves an alarm's changes as a whole, as the change sheet leaves them:
+    /// a new change, and what is left of any it replaced (Neb, 2026-12-25).
+    @discardableResult
+    func saveExceptions(_ routine: Routine, _ exceptions: [RoutineException]) async -> Bool {
+        var draft = routine.draft
+        draft.exceptions = exceptions
+        return await saveRoutine(id: routine.id, draft)
+    }
+
     /// Takes one exception off an alarm: the normal time comes back.
     func deleteException(_ routine: Routine, id: UUID) async {
         var draft = routine.draft

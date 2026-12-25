@@ -273,7 +273,7 @@ struct RoutinesView: View {
                     editing: changing.editing, schedule: routine.schedule, routineDays: routine.days,
                     steps: routine.steps.map { .init(id: $0.id, label: $0.label, offsetMinutes: $0.offsetMinutes) },
                     others: routine.exceptions,
-                    save: { exception in Task { await model.saveException(routine, exception) } },
+                    save: { changes in Task { await model.saveExceptions(routine, changes) } },
                     delete: { id in Task { await model.deleteException(routine, id: id) } })
             }
             .sheet(
@@ -606,7 +606,7 @@ struct RoutineEditor: View {
                 ExceptionSheet(
                     editing: editing, schedule: draft.schedule, routineDays: days.sorted(), steps: changeTargets,
                     others: exceptions,
-                    save: { exception in exceptions = RoutineException.saving(exception, in: exceptions) },
+                    save: { changes in exceptions = changes },
                     delete: { id in exceptions.removeAll { $0.id == id } })
             }
             .onAppear { model.clearRoutineError() }

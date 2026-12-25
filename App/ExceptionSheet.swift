@@ -127,14 +127,20 @@ struct ExceptionSheet: View {
     let routineDays: [Int]
     /// The alarm's steps, to name the one a change is for.
     var steps: [Target] = []
-    /// The alarm's other changes: a new one that covers the same day says so before Save.
+    /// The alarm's other changes. One that meets the new change on a date
+    /// gives way to it, and the sheet names it before Save (Neb, 2026-12-25).
     var others: [RoutineException] = []
-    let save: (RoutineException) -> Void
+    /// Saves the alarm's changes as a whole: the new one, and what is left
+    /// of any it replaced.
+    let save: ([RoutineException]) -> Void
     var delete: ((UUID) -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     @State private var target: UUID?
     @State private var from: Date
+    /// True once he picks Starting himself. Until then "For the next N
+    /// rings" shows the day of the first of them.
+    @State private var startPicked = false
     @State private var to: Date
     @State private var lasts: Lasts
     @State private var count: Int
@@ -149,7 +155,8 @@ struct ExceptionSheet: View {
 
     init(
         editing: Editing, schedule: RoutineSchedule, routineDays: [Int], steps: [Target] = [],
-        others: [RoutineException] = [], save: @escaping (RoutineException) -> Void, delete: ((UUID) -> Void)? = nil
+        others: [RoutineException] = [], save: @escaping ([RoutineException]) -> Void,
+        delete: ((UUID) -> Void)? = nil
     ) {
         self.editing = editing
         self.schedule = schedule
@@ -206,12 +213,46 @@ struct ExceptionSheet: View {
     private var step: Target? { steps.first { $0.id == target } }
     private var first: CivilDate { CivilDate(from, in: .current) }
 
+    /// The changes it meets give way, so the rings it counts are the
+    /// others' rings: its own saved version left out.
+    private var rest: [RoutineException] { others.filter { $0.id != id } }
+
+    /// What Starting shows: for "the next N rings" the day of the first of
+    /// them, the next ring as it will sound, until he picks a day himself
+    /// (Neb, 2026-12-25). Rings are counted from the day he picks.
+    private var starting: Binding<Date> {
+        Binding(
+            get: {
+                guard lasts == .next, unit == .rings, !startPicked, let ring = rings.first else { return from }
+                return Calendar.current.startOfDay(for: ring)
+            },
+            set: {
+                from = $0
+                startPicked = true
+            })
+    }
+
+    /// "For the next N rings": those rings as they will sound, changes
+    /// counted, from the Starting day and never one that has passed.
+    private var rings: [Date] {
+        guard lasts == .next, unit == .rings else { return [] }
+        return schedule.nextRings(count, from: first, after: Date(), exceptions: rest, calendar: .current)
+    }
+
+    /// The dates and weekdays a change for `rings` covers.
+    private var ringDays: (from: CivilDate, to: CivilDate, days: [Int]?)? {
+        guard lasts == .next, unit == .rings, rings.count == count else { return nil }
+        return RoutineException.ringDays(rings, schedule: schedule, off: off || target != nil, calendar: .current)
+    }
+
     /// The last date the change covers, from how long it lasts.
     private var last: CivilDate? {
         switch lasts {
         case .next:
-            schedule.lastDate(of: .init(count: count, unit: unit), from: first, after: Date(), calendar: .current)
-        case .until, .dates: CivilDate(max(from, to), in: .current)
+            if unit == .rings { return ringDays?.to }
+            return schedule.lastDate(
+                of: .init(count: count, unit: unit), from: first, after: Date(), calendar: .current)
+        case .until, .dates: return CivilDate(max(from, to), in: .current)
         }
     }
 
@@ -225,22 +266,50 @@ struct ExceptionSheet: View {
                 let c = Calendar.current.dateComponents([.hour, .minute], from: untilTime)
                 return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
             }() : nil
+        let start = ringDays?.from.iso ?? first.iso
         if let target {
             return .step(
-                target, id: id, from: first.iso, to: end, offsetMinutes: off ? nil : offset.minutes, untilTime: until,
+                target, id: id, from: start, to: end, offsetMinutes: off ? nil : offset.minutes, untilTime: until,
                 span: span)
         }
+        let weekdays = limited && lasts == .dates ? days.sorted() : ringDays?.days
         return RoutineException(
-            id: id, from: first.iso, to: end, hour: off ? nil : parts.hour, minute: off ? nil : parts.minute, off: off,
-            days: limited && lasts == .dates ? days.sorted() : nil, untilTime: until, span: span)
+            id: id, from: start, to: end, hour: off ? nil : parts.hour, minute: off ? nil : parts.minute, off: off,
+            days: weekdays, untilTime: until, span: span)
+    }
+
+    /// The alarm's changes once Save lays this one over them, and the ones
+    /// that give way.
+    private var saving: (exceptions: [RoutineException], replaced: [RoutineException.Replacement]) {
+        RoutineException.replacing(exception, in: others, schedule: schedule)
     }
 
     private var problems: [String] {
-        let exception = exception
-        var problems = RoutineException.problems(
-            others.filter { $0.id != exception.id } + [exception], for: schedule)
+        var problems = RoutineException.problems(saving.exceptions, for: schedule)
         if lasts == .next, last == nil { problems.append("The alarm does not ring that many times in two years.") }
+        if let problem = RoutineException.ringsProblem(rings, change: exception, schedule: schedule, calendar: .current)
+        {
+            problems.append(problem)
+        }
         return problems
+    }
+
+    /// "Sat 26 Dec is changed to 22:30. Save replaces it with Off." One
+    /// line for each change that gives way, before Save.
+    private var replacements: [String] {
+        let exception = exception
+        return saving.replaced.map { $0.text(for: exception, time: { RoutineText.time(hour: $0, minute: $1) }) }
+    }
+
+    /// "Sat 26 Dec at 22:30", or "Sat 26 Dec at 22:30 to Mon 28 Dec at
+    /// 21:30": the rings an Off takes. A change with a time names the days.
+    private var ringsText: String? {
+        guard let firstRing = rings.first, let lastRing = rings.last, rings.count == count else { return nil }
+        func day(_ ring: Date) -> String { RoutineException.dayText(CivilDate(ring, in: .current)) }
+        func at(_ ring: Date) -> String { "\(day(ring)) at \(ring.formatted(date: .omitted, time: .shortened))" }
+        let showsTime = off && target == nil
+        if rings.count == 1 { return showsTime ? at(firstRing) : day(firstRing) }
+        return showsTime ? "\(at(firstRing)) to \(at(lastRing))" : "\(day(firstRing)) to \(day(lastRing))"
     }
 
     /// What happens, in one sentence: "Rings at 05:30 for the next 3 rings,
@@ -256,7 +325,13 @@ struct ExceptionSheet: View {
         } else {
             what = "Rings at \(RoutineText.time(hour: exception.hour ?? 0, minute: exception.minute ?? 0))"
         }
-        let lasts = exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()
+        let lasts: String
+        if let span = exception.span, span.unit == .rings, let ringsText {
+            lasts = "for \(span.text), \(ringsText)"
+        } else {
+            lasts = exception.lastsText.prefix(1).lowercased() + exception.lastsText.dropFirst()
+        }
+        let others = saving.exceptions
         // Another change may already hold the day after this one ends. In
         // build 408 the summary said the normal time came back on a day
         // another change moved (2026-12-19).
@@ -315,7 +390,7 @@ struct ExceptionSheet: View {
                     }
                 }
                 Section {
-                    DatePicker("Starting", selection: $from, displayedComponents: .date)
+                    DatePicker("Starting", selection: starting, displayedComponents: .date)
                         .accessibilityIdentifier("exception-from")
                     Picker("Lasts", selection: $lasts) {
                         ForEach(Lasts.allCases) { Text($0.title).tag($0) }
@@ -367,6 +442,10 @@ struct ExceptionSheet: View {
                 Section {
                     Text(preview)
                         .accessibilityIdentifier("exception-preview")
+                    ForEach(replacements, id: \.self) { line in
+                        Text(line)
+                            .accessibilityIdentifier("exception-replaces")
+                    }
                     ForEach(problems, id: \.self) { problem in
                         Text(problem).foregroundStyle(.red)
                             .accessibilityIdentifier("exception-problem")
@@ -390,7 +469,7 @@ struct ExceptionSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        save(exception)
+                        save(saving.exceptions)
                         dismiss()
                     }
                     .disabled(!problems.isEmpty)

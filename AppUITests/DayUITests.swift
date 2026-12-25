@@ -569,13 +569,21 @@ final class DayUITests: AlarmsUITestCase {
     func testASwipeOnAnAlarmChangesItForTheNextRingsAndDeletingItBringsTheTimeBack() {
         let app = launch("-demo-exception", tab: "Alarms")
         openChange("Commute", in: app)
-        // Commute rings on weekdays and holds a change for the next Saturday.
-        // For the next 9 rings reaches past it: the sheet says so and Save waits.
+        // Commute rings on weekdays and holds a change that adds the next
+        // Saturday. The next 9 rings take that Saturday: the sheet says Save
+        // replaces its change, or, when they run past the Saturday after it,
+        // that one change cannot hold them and Save waits (Neb, 2026-12-25).
         let count = app.textFields["exception-count"]
         replace(count, with: "9", in: app)
-        let clash = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cover the same day'")).firstMatch
-        XCTAssertTrue(clash.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertFalse(app.buttons["save-exception"].isEnabled)
+        let replaces = any(app, "exception-replaces")
+        let tooLong = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Choose fewer rings'")).firstMatch
+        XCTAssertTrue(poll(5) { replaces.exists || tooLong.exists }, app.debugDescription)
+        if replaces.exists {
+            XCTAssertTrue(replaces.label.contains("Save replaces it with"), replaces.label)
+            XCTAssertTrue(app.buttons["save-exception"].isEnabled)
+        } else {
+            XCTAssertFalse(app.buttons["save-exception"].isEnabled)
+        }
         // For the next days up to a weekday ring, an hour early, then back
         // to normal. On a Saturday the next day holds no ring, and the
         // sheet refuses a change that covers none (simulator, 2026-12-19).
@@ -598,6 +606,44 @@ final class DayUITests: AlarmsUITestCase {
         reach(delete, in: app)
         delete.tap()
         XCTAssertTrue(waitForGone(starting(app, "change-note-Commute-\(day(0))")), app.debugDescription)
+    }
+
+    /// Off for the next ring takes the ring he would hear next, and a change
+    /// on that ring gives way with a line that says so. Neb chose this on
+    /// 2026-12-25 ("1: the next real ring"), after Save stayed off on a
+    /// Friday evening because Saturday held a change.
+    func testOffForTheNextRingTakesTheNextRealRingAndSaysWhatItReplaces() {
+        let app = launch("-demo-exception", tab: "Alarms")
+        openChange("Commute", in: app)
+        keepShot(app, "before off")
+        app.segmentedControls["exception-kind"].buttons["Off"].tap()
+        let preview = any(app, "exception-preview")
+        XCTAssertTrue(waitFor(preview, labelContaining: "Off for the next ring, "), preview.label)
+        XCTAssertTrue(preview.label.contains(" at "), "the ring's day and time: \(preview.label)")
+        XCTAssertTrue(preview.label.contains("then rings at \(clock(7, 0)) again"), preview.label)
+        // From after 07:00 on a Friday to 08:00 on Saturday, the next ring is
+        // the Saturday the demo adds, and its change gives way.
+        let replaces = any(app, "exception-replaces")
+        if preview.label.contains("Sat ") {
+            XCTAssertTrue(replaces.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(
+                replaces.label.contains("is changed to \(clock(8, 0)). Save replaces it with Off."), replaces.label)
+        }
+        XCTAssertFalse(any(app, "exception-problem").exists, app.debugDescription)
+        keepShot(app, "after off")
+        let save = app.buttons["save-exception"]
+        XCTAssertTrue(save.isEnabled, app.debugDescription)
+        save.tap()
+        XCTAssertTrue(waitForGone(save), app.debugDescription)
+    }
+
+    /// A screenshot kept in the result bundle, for the pull request's
+    /// before and after.
+    private func keepShot(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     func testAStepChangeFromTheStepsMenuNamesTheStep() {
