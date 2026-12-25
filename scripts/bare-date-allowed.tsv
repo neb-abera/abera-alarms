@@ -10,6 +10,7 @@ App/Demo.swift	17
 App/ExceptionSheet.swift	4
 App/RestView.swift	3
 App/RoutinesView.swift	9
+App/Site/HealthKitWeights.swift	1
 App/StepsViews.swift	6
 App/Travel.swift	1
 App/Views.swift	9
@@ -21,6 +22,7 @@ AppUITests/DayUITests.swift	10
 AppUITests/DelayRingUITests.swift	4
 AppUITests/EditorWidthUITests.swift	1
 AppUITests/LeaveAtOnceUITests.swift	3
+AppUITests/SiteUITests.swift	3
 AppUITests/StepsUITests.swift	17
 AppUITests/TabLayoutUITests.swift	4
 AppUITests/TestClock.swift	3

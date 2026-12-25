@@ -5,21 +5,30 @@ import UIKit
 import os
 
 /// The app's tabs. The clocks on a tab tick only while it is the one selected.
+/// Requests, Fitness, Wish list, and Me are abera.tech's, moved in from the
+/// aberaTech app on 2026-12-25. With nine tabs iOS shows the first four and
+/// lists the rest under More.
 enum AppTab: Hashable {
-    case day, alarms, timer, calendar, countdowns
+    case day, alarms, timer, calendar, countdowns, requests, fitness, wishList, me
 }
 
 struct RootView: View {
     @Bindable var model: AppModel
     @Bindable var timer: WorkoutModel
+    @Bindable var site: SiteModel
     // The Day tab opens first: rings, steps, and events on one timeline.
-    // Neb asked for it as the default on 2026-12-15.
-    @State private var tab = AppTab.day
+    // Neb asked for it as the default on 2026-12-15. Me > Open to picks
+    // another.
+    @State private var tab = OpenTo.saved.tab
 
     var body: some View {
         Group {
-            if !model.started {
+            if !model.started || !site.started {
                 ProgressView()
+            } else if !model.paired && site.isHousehold {
+                // A household member sees no alarm and is asked for no
+                // alarm or notification permission.
+                HouseholdTabs(site: site)
             } else if model.paired {
                 TabView(selection: $tab) {
                     Tab("Agenda", systemImage: "list.bullet.rectangle", value: AppTab.day) {
@@ -37,6 +46,18 @@ struct RootView: View {
                     Tab("Countdowns", systemImage: "hourglass", value: AppTab.countdowns) {
                         CountdownsView(model: model, onScreen: tab == .countdowns)
                     }
+                    Tab("Requests", systemImage: "tray.full", value: AppTab.requests) {
+                        SiteGate(model: site, title: "Requests") { RequestsView(model: site) }.barBackdrops()
+                    }
+                    Tab("Fitness", systemImage: "figure.run", value: AppTab.fitness) {
+                        SiteGate(model: site, title: "Fitness") { FitnessView(model: site) }.barBackdrops()
+                    }
+                    Tab("Wish list", systemImage: "gift", value: AppTab.wishList) {
+                        SiteGate(model: site, title: "Wish list") { WishListView(model: site) }.barBackdrops()
+                    }
+                    Tab("Me", systemImage: "person.crop.circle", value: AppTab.me) {
+                        MeView(model: site).barBackdrops()
+                    }
                 }
                 // A hard edge under the navigation bar and over the floating
                 // tab bar on every tab, so no line shows faded through
@@ -48,13 +69,16 @@ struct RootView: View {
                     .overlay(alignment: .topLeading) { if DemoSystemAlarms.on { DemoSystemAlarms() } }
                 #endif
             } else {
-                PairView(model: model)
+                PairView(model: model, site: site)
             }
         }
         .fullScreenCover(isPresented: Binding(get: { model.blocked }, set: { _ in })) {
             ReadyView(model: model)
         }
-        .task { await model.start() }
+        .task {
+            await site.start()
+            await model.start()
+        }
     }
 }
 
@@ -90,11 +114,26 @@ extension View {
 
 struct PairView: View {
     @Bindable var model: AppModel
+    @Bindable var site: SiteModel
     @State private var link = ""
 
     var body: some View {
         NavigationStack {
             Form {
+                // First on a new install: a household member signs in here
+                // and never sees the pairing below again.
+                Section {
+                    if let name = site.session?.name {
+                        LabeledContent("Signed in as", value: name)
+                            .accessibilityIdentifier("signed-in-as")
+                    } else {
+                        SiteSignIn(model: site)
+                    }
+                } header: {
+                    Text("abera.tech")
+                } footer: {
+                    Text("Requests, Fitness, and the Wish list. Sign in with the Google account Neb added for you.")
+                }
                 Section {
                     Text(
                         "On abera.tech/alerts, press Pair a phone. Open the link it shows on this phone, or paste it here."
@@ -121,7 +160,7 @@ struct PairView: View {
                     }
                 }
             }
-            .navigationTitle("Pair with abera.tech")
+            .navigationTitle("aberaTech")
             .overlay { if model.busy { ProgressView() } }
         }
     }

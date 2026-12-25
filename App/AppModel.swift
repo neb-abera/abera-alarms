@@ -256,6 +256,7 @@ final class AppModel {
             pairingError = Self.describe(error)
         } else {
             paired = true
+            PushDelegate.askForNotifications()
             await PushRegistration.shared.send()
         }
     }
