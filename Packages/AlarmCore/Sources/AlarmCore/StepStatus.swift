@@ -4,13 +4,23 @@ import Foundation
 /// ring, or checked off. On 2026-11-23 Neb asked for rung and coming steps
 /// to look apart at a glance, by color or a status mark, after the time
 /// text alone left him reading each line.
+///
+/// Skipped is a step set aside for this ring alone (Neb's pick 1A,
+/// 2026-12-22). Like Done it does not ring.
 public enum StepStatus: String, Sendable {
     case rang = "Rang"
     case coming = "Coming"
     case done = "Done"
+    case skipped = "Skipped"
 
-    public static func of(ringAt: Date, done: Bool, now: Date) -> StepStatus {
+    public static func of(ringAt: Date, done: Bool, skipped: Bool = false, now: Date) -> StepStatus {
+        if skipped { return .skipped }
         if done { return .done }
         return ringAt > now ? .coming : .rang
+    }
+
+    /// The status of a step with its check-off, if any.
+    public static func of(ringAt: Date, completion: RoutineCompletion?, now: Date) -> StepStatus {
+        of(ringAt: ringAt, done: completion != nil, skipped: completion?.skipped == true, now: now)
     }
 }

@@ -417,6 +417,14 @@ public struct RoutineCycle: Equatable, Hashable, Sendable, Identifiable {
 
 /// A step checked off for one cycle, as the status lists it.
 public struct RoutineCompletion: Codable, Equatable, Hashable, Sendable {
+    /// Done, or skipped for this ring alone. Either keeps the step from
+    /// ringing in that cycle. Neb picked Skip in the step's ⋯ menu and a
+    /// swipe right, with the circle kept for Done (1A, 2026-12-22).
+    public enum Status: String, Codable, Sendable {
+        case done
+        case skipped
+    }
+
     public var routineId: UUID
     public var stepId: UUID
     /// The cycle's stamp, "yyyy-MM-ddTHH:mm".
@@ -426,11 +434,13 @@ public struct RoutineCompletion: Codable, Equatable, Hashable, Sendable {
     public var id: UUID?
     public var note: String?
     public var hasPhoto: Bool
+    public var status: Status
 
     public init(
         routineId: UUID, stepId: UUID, cycle: String, completedAt: Date, id: UUID? = nil, note: String? = nil,
-        hasPhoto: Bool = false
+        hasPhoto: Bool = false, status: Status = .done
     ) {
+        self.status = status
         self.routineId = routineId
         self.stepId = stepId
         self.cycle = cycle
@@ -449,7 +459,11 @@ public struct RoutineCompletion: Codable, Equatable, Hashable, Sendable {
         id = try container.decodeIfPresent(UUID.self, forKey: .id)
         note = try container.decodeIfPresent(String.self, forKey: .note)
         hasPhoto = try container.decodeIfPresent(Bool.self, forKey: .hasPhoto) ?? false
+        // An older server, and a copy saved before Skip, hold only check-offs.
+        status = try container.decodeIfPresent(Status.self, forKey: .status) ?? .done
     }
+
+    public var skipped: Bool { status == .skipped }
 
     /// The step ring it answers.
     public var stepKey: String { RoutineCycle.stepKey(routineID: routineId, stamp: cycle, stepID: stepId) }
@@ -587,7 +601,9 @@ public enum CompletionChange: Codable, Equatable, Sendable {
                     RoutineCompletion(
                         routineId: draft.routineId, stepId: draft.stepId, cycle: draft.cycle,
                         completedAt: draft.completedAt, id: before?.id, note: draft.sentNote,
-                        hasPhoto: !draft.removePhoto && (draft.photoName != nil || before?.hasPhoto == true)))
+                        hasPhoto: draft.status == .done && !draft.removePhoto
+                            && (draft.photoName != nil || before?.hasPhoto == true),
+                        status: draft.status))
             }
         }
         return out
@@ -631,11 +647,14 @@ public struct CompletionDraft: Codable, Equatable, Sendable {
     /// True takes the stored photo off.
     public var removePhoto: Bool
     public var completedAt: Date
+    /// Skipped carries no photo: abera.tech refuses one.
+    public var status: RoutineCompletion.Status
 
     public init(
         routineId: UUID, stepId: UUID, cycle: String, note: String? = nil, photoName: String? = nil,
-        removePhoto: Bool = false, completedAt: Date
+        removePhoto: Bool = false, completedAt: Date, status: RoutineCompletion.Status = .done
     ) {
+        self.status = status
         self.routineId = routineId
         self.stepId = stepId
         self.cycle = cycle
@@ -643,6 +662,23 @@ public struct CompletionDraft: Codable, Equatable, Sendable {
         self.photoName = photoName
         self.removePhoto = removePhoto
         self.completedAt = completedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case routineId, stepId, cycle, note, photoName, removePhoto, completedAt, status
+    }
+
+    /// A check-off waiting on the phone from before Skip has no status: done.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        routineId = try container.decode(UUID.self, forKey: .routineId)
+        stepId = try container.decode(UUID.self, forKey: .stepId)
+        cycle = try container.decode(String.self, forKey: .cycle)
+        note = try container.decodeIfPresent(String.self, forKey: .note)
+        photoName = try container.decodeIfPresent(String.self, forKey: .photoName)
+        removePhoto = try container.decodeIfPresent(Bool.self, forKey: .removePhoto) ?? false
+        completedAt = try container.decode(Date.self, forKey: .completedAt)
+        status = try container.decodeIfPresent(RoutineCompletion.Status.self, forKey: .status) ?? .done
     }
 
     /// The note trimmed, nil when empty.
@@ -668,14 +704,16 @@ struct CompletionBody: Encodable {
     var note: String?
     var photo: String?
     var completedAt: Date
+    var status: String = "done"
 
-    enum CodingKeys: String, CodingKey { case note, photo, completedAt }
+    enum CodingKeys: String, CodingKey { case note, photo, completedAt, status }
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(note, forKey: .note)
         try container.encode(photo, forKey: .photo)
         try container.encode(completedAt, forKey: .completedAt)
+        try container.encode(status, forKey: .status)
     }
 }
 
@@ -726,7 +764,10 @@ public struct RoutineHistory: Codable, Equatable, Sendable {
             // abera.tech lists a marked ring of an alarm with no steps too.
             if steps.isEmpty { return outcome?.status == .done ? "Done" : "" }
             let counted = steps.filter { $0.completion != nil || $0.at <= now }
-            return "\(counted.filter { $0.completion != nil }.count) of \(counted.count) done"
+            let done = counted.filter { $0.completion?.skipped == false }.count
+            let skipped = counted.filter { $0.completion?.skipped == true }.count
+            let words = "\(done) of \(counted.count) done"
+            return skipped == 0 ? words : words + ", \(skipped) skipped"
         }
     }
 
@@ -765,13 +806,32 @@ public struct RoutineHistory: Codable, Equatable, Sendable {
         public var completedAt: Date
         public var note: String?
         public var hasPhoto: Bool
+        public var status: RoutineCompletion.Status
 
-        public init(id: UUID, completedAt: Date, note: String? = nil, hasPhoto: Bool = false) {
+        public init(
+            id: UUID, completedAt: Date, note: String? = nil, hasPhoto: Bool = false,
+            status: RoutineCompletion.Status = .done
+        ) {
             self.id = id
             self.completedAt = completedAt
             self.note = note
             self.hasPhoto = hasPhoto
+            self.status = status
         }
+
+        enum CodingKeys: String, CodingKey { case id, completedAt, note, hasPhoto, status }
+
+        /// An older server lists only check-offs.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(UUID.self, forKey: .id)
+            completedAt = try container.decode(Date.self, forKey: .completedAt)
+            note = try container.decodeIfPresent(String.self, forKey: .note)
+            hasPhoto = try container.decodeIfPresent(Bool.self, forKey: .hasPhoto) ?? false
+            status = try container.decodeIfPresent(RoutineCompletion.Status.self, forKey: .status) ?? .done
+        }
+
+        public var skipped: Bool { status == .skipped }
     }
 
     /// One step's count over the two weeks.
@@ -779,6 +839,10 @@ public struct RoutineHistory: Codable, Equatable, Sendable {
         public var label: String
         public var done: Int
         public var of: Int
+        /// Skipped on purpose: neither done nor missed.
+        public var skipped: Int = 0
+        /// Rang and neither checked off nor skipped.
+        public var missed: Int { of - done - skipped }
         public var id: String { label }
     }
 
@@ -786,15 +850,21 @@ public struct RoutineHistory: Codable, Equatable, Sendable {
     /// weekend's compliance check. A step still to ring counts only once it
     /// is checked off. Steps in label order.
     public func tally(now: Date) -> [Tally] {
-        var counts: [String: (Int, Int)] = [:]
+        var counts: [String: (done: Int, of: Int, skipped: Int)] = [:]
         // A skipped ring was not due, so it counts neither way.
         for cycle in cycles where !cycle.skipped {
             for step in cycle.steps where step.completion != nil || step.at <= now {
-                let (done, of) = counts[step.label] ?? (0, 0)
-                counts[step.label] = (done + (step.completion == nil ? 0 : 1), of + 1)
+                let count = counts[step.label] ?? (0, 0, 0)
+                let skipped = step.completion?.skipped == true
+                counts[step.label] = (
+                    count.done + (step.completion != nil && !skipped ? 1 : 0), count.of + 1,
+                    count.skipped + (skipped ? 1 : 0)
+                )
             }
         }
-        return counts.keys.sorted().map { Tally(label: $0, done: counts[$0]!.0, of: counts[$0]!.1) }
+        return counts.keys.sorted().map {
+            Tally(label: $0, done: counts[$0]!.done, of: counts[$0]!.of, skipped: counts[$0]!.skipped)
+        }
     }
 }
 

@@ -159,8 +159,9 @@ public struct AlertsClient: Sendable {
     /// keeps the one abera.tech holds, an empty one removes it.
     public func completeStep(_ draft: CompletionDraft, photo: Data?) async throws(APIError) -> AlertsState {
         let body = CompletionBody(
-            note: draft.sentNote, photo: draft.removePhoto ? "" : photo?.base64EncodedString(),
-            completedAt: draft.completedAt)
+            note: draft.sentNote,
+            photo: draft.status == .skipped ? nil : draft.removePhoto ? "" : photo?.base64EncodedString(),
+            completedAt: draft.completedAt, status: draft.status.rawValue)
         return try await call(
             "PUT", Self.completionPath(routineId: draft.routineId, stepId: draft.stepId, cycle: draft.cycle),
             body: body)

@@ -258,11 +258,13 @@ public actor FakeAlertsServer: HTTPTransport {
         public var completedAt: Date
         public var note: String?
         public var photo: Data?
+        public var status: RoutineCompletion.Status
 
         public init(
             id: UUID, routineId: UUID, stepId: UUID, cycle: String, completedAt: Date, note: String? = nil,
-            photo: Data? = nil
+            photo: Data? = nil, status: RoutineCompletion.Status = .done
         ) {
+            self.status = status
             self.id = id
             self.routineId = routineId
             self.stepId = stepId
@@ -284,7 +286,7 @@ public actor FakeAlertsServer: HTTPTransport {
         state.routineCompletions = completions.map {
             RoutineCompletion(
                 routineId: $0.routineId, stepId: $0.stepId, cycle: $0.cycle, completedAt: $0.completedAt, id: $0.id,
-                note: $0.note, hasPhoto: $0.photo != nil)
+                note: $0.note, hasPhoto: $0.photo != nil, status: $0.status)
         }
     }
 
@@ -292,6 +294,7 @@ public actor FakeAlertsServer: HTTPTransport {
         var note: String?
         var photo: String?
         var completedAt: Date?
+        var status: String?
     }
 
     private struct OutcomeRequest: Decodable {
@@ -362,7 +365,14 @@ public actor FakeAlertsServer: HTTPTransport {
             guard let data = request.httpBody,
                 let body = try? ServerDates.decoder().decode(CompletionRequest.self, from: data)
             else { return respond(request, 400, Data()) }
-            var photo: Data? = existing.flatMap { completions[$0].photo }
+            // Absent is done, as from a phone before Skip. abera.tech refuses anything else.
+            guard let status = RoutineCompletion.Status(rawValue: body.status ?? "done") else {
+                return respond(request, 400, Data(#"{"errors":{"status":["done or skipped."]}}"#.utf8))
+            }
+            if status == .skipped, let text = body.photo, !text.isEmpty {
+                return respond(request, 400, Data(#"{"errors":{"photo":["A skipped step has no photo."]}}"#.utf8))
+            }
+            var photo: Data? = status == .skipped ? nil : existing.flatMap { completions[$0].photo }
             if let text = body.photo {
                 if text.isEmpty {
                     photo = nil
@@ -377,7 +387,7 @@ public actor FakeAlertsServer: HTTPTransport {
             }
             let stored = StoredCompletion(
                 id: existing.map { completions[$0].id } ?? UUID(), routineId: routineId, stepId: stepId, cycle: cycle,
-                completedAt: body.completedAt ?? now(), note: body.note, photo: photo)
+                completedAt: body.completedAt ?? now(), note: body.note, photo: photo, status: status)
             if let existing { completions[existing] = stored } else { completions.append(stored) }
         }
         publishCompletions()
@@ -419,8 +429,8 @@ public actor FakeAlertsServer: HTTPTransport {
                                 acknowledgedAt: acknowledged[step.key],
                                 completion: done.map {
                                     RoutineHistory.Completion(
-                                        id: $0.id, completedAt: $0.completedAt, note: $0.note, hasPhoto: $0.photo != nil
-                                    )
+                                        id: $0.id, completedAt: $0.completedAt, note: $0.note,
+                                        hasPhoto: $0.photo != nil, status: $0.status)
                                 })
                         },
                         outcome: state.routineOutcomes.first {

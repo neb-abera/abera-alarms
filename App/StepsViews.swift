@@ -372,20 +372,14 @@ struct ChecklistView: View {
                 let done = model.completion(routine, ring)
                 HStack(alignment: .top) {
                     Button {
-                        Task {
-                            if done == nil {
-                                await model.completeStep(routine, cycle: cycle, step: ring.step)
-                            } else {
-                                await model.undoStep(routine, cycle: cycle, step: ring.step)
-                            }
-                        }
+                        Task { await model.tapCircle(routine, cycle: cycle, step: ring.step) }
                     } label: {
-                        Image(systemName: done == nil ? "circle" : "checkmark.circle.fill")
+                        Image(systemName: StepText.symbol(done))
                             .font(.title2)
-                            .foregroundStyle(done == nil ? Color.secondary : Color.green)
+                            .foregroundStyle(StepText.color(StepText.status(ring, done: done, now: now), idle: .secondary))
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel(done == nil ? "Check off \(ring.step.label)" : "Undo \(ring.step.label)")
+                    .accessibilityLabel(StepText.circleLabel(done, ring.step.label))
                     .accessibilityIdentifier("check-\(ring.step.label)-\(cycle.stamp)")
                     VStack(alignment: .leading, spacing: 2) {
                         Text(ring.step.label)
@@ -428,16 +422,31 @@ struct StatusTag: View {
 
 enum StepText {
     static func status(_ ring: RoutineCycle.StepRing, done: RoutineCompletion?, now: Date) -> StepStatus {
-        StepStatus.of(ringAt: ring.at, done: done != nil, now: now)
+        StepStatus.of(ringAt: ring.at, completion: done, now: now)
     }
 
-    /// Orange for rung and not checked off, green for done, `idle` for coming.
+    /// Orange for rung and not checked off, green for done, `idle` for
+    /// coming, gray for skipped.
     static func color(_ status: StepStatus, idle: Color) -> Color {
         switch status {
         case .rang: .orange
         case .done: .green
         case .coming: idle
+        case .skipped: .gray
         }
+    }
+
+    /// The check circle: open, checked, or the skip mark. One drawing for
+    /// every list of steps, so they cannot drift apart.
+    static func symbol(_ done: RoutineCompletion?) -> String {
+        guard let done else { return "circle" }
+        return done.skipped ? "forward.circle.fill" : "checkmark.circle.fill"
+    }
+
+    /// What a tap on the circle says. A skipped step's circle checks it
+    /// off: the circle stays Done (Neb's pick 1A, 2026-12-22).
+    static func circleLabel(_ done: RoutineCompletion?, _ label: String) -> String {
+        done == nil || done?.skipped == true ? "Check off \(label)" : "Undo \(label)"
     }
 
     /// "Thu 26 Nov, 6:00 AM".
@@ -465,6 +474,9 @@ enum StepText {
     }
 
     static func line(ring: RoutineCycle.StepRing, done: RoutineCompletion?, now: Date) -> String {
+        if let done, done.skipped {
+            return "Skipped this time. Does not ring \(on(ring.at, now: now))."
+        }
         if let done {
             // The ring's day is said once when it is the day it was done.
             let ring =
@@ -709,7 +721,9 @@ struct HistoryView: View {
                     } else {
                         Section("Last \(history.days) days") {
                             ForEach(history.tally(now: Date())) { row in
-                                LabeledContent(row.label, value: "\(row.done) of \(row.of)")
+                                LabeledContent(
+                                    row.label,
+                                    value: "\(row.done) of \(row.of)" + (row.skipped > 0 ? ", \(row.skipped) skipped" : ""))
                                     .accessibilityIdentifier("tally-\(row.label)")
                             }
                         }
@@ -773,12 +787,14 @@ struct HistoryStepRow: View {
 
     /// Done, skipped with its alarm, still to ring, or missed.
     private var icon: String {
+        if step.completion?.skipped == true { return "forward.circle.fill" }
         if step.completion != nil { return "checkmark.circle.fill" }
         if cycle.skipped { return "forward.circle" }
         return step.at > Date() ? "circle" : "xmark.circle"
     }
 
     private var color: Color {
+        if step.completion?.skipped == true { return .gray }
         if step.completion != nil { return .green }
         if cycle.skipped || step.at > Date() { return .secondary }
         return .red
@@ -791,7 +807,7 @@ struct HistoryStepRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.label)
                 if let done = step.completion {
-                    Text("Done \(StepText.on(done.completedAt, now: Date()))")
+                    Text("\(done.skipped ? "Skipped" : "Done") \(StepText.on(done.completedAt, now: Date()))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if let note = done.note {
