@@ -89,10 +89,19 @@ final class StepDragUITests: AlarmsUITestCase {
             let above = app.textFields["step-label-\(place - 1)"]
             let feet = handle(named: "Feet care", in: app)
             reveal(feet, in: app, down: true)
-            for _ in 0..<4 where !(above.exists && above.isHittable) { nudge(app, down: false) }
+            // Feet care's handle and the name at the top of the card above, both
+            // in view: a drop on that name puts Feet care above that step.
+            for _ in 0..<8 {
+                if !feet.isHittable {
+                    nudge(app, down: true)
+                } else if !(above.exists && above.isHittable) {
+                    nudge(app, down: false)
+                } else {
+                    break
+                }
+            }
             let name = above.value as? String ?? ""
-            let target = handle(named: name, in: app)
-            for _ in 0..<3 where target.exists && target.isHittable && !feet.isHittable { nudge(app, down: true) }
+            let target = above
             guard feet.isHittable, target.isHittable else {
                 XCTFail("Feet care and \(name) are not both in view: \(labels(app))")
                 return
