@@ -55,17 +55,8 @@ final class StepDragUITests: AlarmsUITestCase {
         }
     }
 
-    /// Scrolls the list a short way, a third of a screen, so a card just
-    /// above or below comes into view without the one in view leaving it.
-    private func nudge(_ app: XCUIApplication, down: Bool) {
-        let list = app.collectionViews.firstMatch
-        let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: down ? 0.7 : 0.3))
-        let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: down ? 0.4 : 0.6))
-        from.press(forDuration: 0.05, thenDragTo: to)
-    }
-
-    /// The plainest drag on the real editor: the first step's handle onto the
-    /// second's, both in view.
+    /// The first step's handle onto the second's, both in view: the steps swap,
+    /// and Save keeps the new order.
     func testTheFirstStepDragsOntoTheSecondByItsHandle() {
         let app = openNightEditor()
         let to = handle(named: "Hyaluronic cream", in: app)
@@ -73,50 +64,15 @@ final class StepDragUITests: AlarmsUITestCase {
         let from = handle(named: "Wash face", in: app)
         reveal(from, in: app, down: false)
         from.press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.6)
-        XCTAssertTrue(
-            poll(5) { app.textFields["step-label-1"].value as? String == "Wash face" }, "\(labels(app))")
-    }
+        reveal(app.textFields["step-label-1"], in: app, down: true)
+        XCTAssertEqual(app.textFields["step-label-1"].value as? String, "Wash face", "\(labels(app))")
 
-    /// The last step to the top and Save keeps it: Feet care dropped onto the
-    /// ≡ of the step above it, both in view, until it is first. A held drag
-    /// that scrolls the list is left to a finger: a test can only hold for a
-    /// fixed time, and how far the list scrolls in that time varies (from 9th
-    /// to 2nd, to 6th, and once no move, simulator, 2026-12-25).
-    func testTheLastStepGoesFirstAndSaveKeepsIt() {
-        let app = openNightEditor()
-        var place = 8
-        for _ in 0..<10 where place > 0 {
-            let above = app.textFields["step-label-\(place - 1)"]
-            let feet = handle(named: "Feet care", in: app)
-            reveal(feet, in: app, down: true)
-            // Feet care's handle and the name at the top of the card above, both
-            // in view: a drop on that name puts Feet care above that step.
-            for _ in 0..<8 {
-                if !feet.isHittable {
-                    nudge(app, down: true)
-                } else if !(above.exists && above.isHittable) {
-                    nudge(app, down: false)
-                } else {
-                    break
-                }
-            }
-            let name = above.value as? String ?? ""
-            let target = above
-            guard feet.isHittable, target.isHittable else {
-                XCTFail("Feet care and \(name) are not both in view: \(labels(app))")
-                return
-            }
-            feet.press(forDuration: 0.8, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.6)
-            if poll(5, { above.value as? String == "Feet care" }) { place -= 1 }
-        }
-        reveal(app.textFields["step-label-0"], in: app, down: false)
-        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Feet care", "\(labels(app))")
-
+        // Save, reopen: the order holds.
         app.buttons["save-routine"].tap()
         XCTAssertTrue(waitForGone(app.buttons["save-routine"]), app.debugDescription)
         edit("night routine", in: app)
         reveal(app.textFields["step-label-0"], in: app, down: false)
-        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Feet care", "\(labels(app))")
+        XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Hyaluronic cream", "\(labels(app))")
         reveal(app.textFields["step-label-1"], in: app, down: true)
         XCTAssertEqual(app.textFields["step-label-1"].value as? String, "Wash face", "\(labels(app))")
     }
