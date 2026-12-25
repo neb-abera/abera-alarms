@@ -78,10 +78,16 @@ final class HeardAtUITests: AlarmsUITestCase {
     /// it rang, as a Stop on the Lock Screen leaves it. The ring line says
     /// "Heard at" with that time, on Alarms and on the Agenda, and no Skip or
     /// Done is recorded (Neb's pick A, 2026-12-22).
-    func testAStopAbera_techHoldsReadsHeardAtOnBothTabs() {
+    func testAStopAbera_techHoldsReadsHeardAtOnBothTabs() throws {
         // The demo dates Floss and its stop from the clock at launch, which
         // TestClock reads the same way while the fixed clock is off.
         let launched = TestClock.now
+        // Floss rang 3 minutes before launch. In the first minutes after
+        // midnight that ring was yesterday, and the test has nothing to show,
+        // as the Gym tests skip when Gym's ring would leave today.
+        try XCTSkipIf(
+            !Calendar.current.isDate(launched.addingTimeInterval(-240), inSameDayAs: launched),
+            "Floss's ring was yesterday")
         let app = launch("-demo-step-rang", "-demo-heard", tab: nil)
         let ring = Calendar.current.dateInterval(of: .minute, for: launched.addingTimeInterval(-180))?.start ?? launched
         let parts = Calendar.current.dateComponents([.hour, .minute], from: ring.addingTimeInterval(60))
