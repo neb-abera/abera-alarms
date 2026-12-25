@@ -80,7 +80,7 @@
             if arguments.contains("-demo-ring-soon") { initial.routines.append(gym(now: Date())) }
             if arguments.contains("-demo-alternate") { initial.routines.append(night(now: Date())) }
             if arguments.contains("-demo-skincare") { initial.routines.append(skincare(now: Date())) }
-            if arguments.contains("-demo-night-routine") { initial.routines.append(nightRoutine(now: Date())) }
+            if arguments.contains("-demo-night-routine") { initial.routines.append(nightRoutine(now: AppClock.now)) }
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
             if arguments.contains("-demo-heard"), let floss = initial.routines.first(where: { $0.label == "Floss" }) {
