@@ -88,37 +88,27 @@ final class StepDragUITests: AlarmsUITestCase {
             poll(5) { app.textFields["step-label-1"].value as? String == "Wash face" }, "\(labels(app))")
     }
 
-    /// Neb's drag on a long routine: the last step, held just below the
-    /// navigation bar, scrolls the list and rises in one hold. Dropped on the
-    /// first step's handle, it is first. Save, reopen: the order holds.
-    func testHoldingTheLastStepAtTheTopScrollsTheListAndSaveKeepsItFirst() {
+    /// The last step to the top and Save keeps it: Feet care dropped onto the
+    /// ≡ of the step above it, both in view, until it is first. A held drag
+    /// that scrolls the list is left to a finger: a test can only hold for a
+    /// fixed time, and how far the list scrolls in that time varies (from 9th
+    /// to 2nd, to 6th, and once no move, simulator, 2026-12-25).
+    func testTheLastStepGoesFirstAndSaveKeepsIt() {
         let app = openNightEditor()
-        let feet = handle(named: "Feet care", in: app)
-        reveal(feet, in: app, down: true)
-        XCTAssertTrue(feet.isHittable, app.debugDescription)
-        feet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.8, thenDragTo: edge(top: true, in: app), withVelocity: .slow, thenHoldForDuration: 6)
-        // The list scrolled under the held step: it rose at least 3 places in
-        // one hold. How far it scrolls in a fixed hold varies from run to run
-        // (to 2nd, then to 6th, simulator, 2026-12-25). A finger watches and
-        // lets go where it wants; a test can only hold for a time.
-        let risen = (0..<6).first { index in
-            reveal(app.textFields["step-label-\(index)"], in: app, down: index > 0)
-            return app.textFields["step-label-\(index)"].value as? String == "Feet care"
-        }
-        XCTAssertNotNil(risen, "Feet care did not rise 3 places in one hold: \(labels(app))")
-        // Then hop it onto the handle of the step above it, both in view, until
-        // it is first.
-        var place = risen ?? 5
-        for _ in 0..<6 where place > 0 {
+        var place = 8
+        for _ in 0..<10 where place > 0 {
             let above = app.textFields["step-label-\(place - 1)"]
+            let feet = handle(named: "Feet care", in: app)
+            reveal(feet, in: app, down: true)
             reveal(above, in: app, down: false)
             let name = above.value as? String ?? ""
-            let feetHandle = handle(named: "Feet care", in: app)
-            let aboveHandle = handle(named: name, in: app)
-            guard feetHandle.exists, aboveHandle.exists else { break }
-            feetHandle.press(forDuration: 0.8, thenDragTo: aboveHandle, withVelocity: .slow, thenHoldForDuration: 0.6)
-            if app.textFields["step-label-\(place - 1)"].value as? String == "Feet care" { place -= 1 }
+            let target = handle(named: name, in: app)
+            guard feet.isHittable, target.isHittable else {
+                XCTFail("Feet care and \(name) are not both in view: \(labels(app))")
+                return
+            }
+            feet.press(forDuration: 0.8, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.6)
+            if poll(5, { above.value as? String == "Feet care" }) { place -= 1 }
         }
         reveal(app.textFields["step-label-0"], in: app, down: false)
         XCTAssertEqual(app.textFields["step-label-0"].value as? String, "Feet care", "\(labels(app))")
@@ -202,8 +192,17 @@ final class StepDragUITests: AlarmsUITestCase {
         )
         XCTAssertTrue(wash.isHittable, "the handle is covered or cut off:\n\(app.debugDescription)")
         XCTAssertTrue(window.contains(wash.frame), "the handle runs past the screen: \(wash.frame)")
-        wash.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.8, thenDragTo: edge(top: false, in: app), withVelocity: .slow, thenHoldForDuration: 3)
+        // Onto the second step's name when it shows below the first card,
+        // else just above the bottom: either drop moves Wash face down.
+        let second = app.textFields["step-label-1"]
+        if second.exists && second.isHittable {
+            wash.press(forDuration: 0.8, thenDragTo: second, withVelocity: .slow, thenHoldForDuration: 0.6)
+        } else {
+            wash.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(
+                    forDuration: 0.8, thenDragTo: edge(top: false, in: app), withVelocity: .slow,
+                    thenHoldForDuration: 0.6)
+        }
         reveal(app.textFields["step-label-0"], in: app, down: false)
         XCTAssertNotEqual(app.textFields["step-label-0"].value as? String, "Wash face", "\(labels(app))")
     }
