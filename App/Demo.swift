@@ -83,7 +83,7 @@
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
             if arguments.contains("-demo-heard"), let floss = initial.routines.first(where: { $0.label == "Floss" }) {
-                initial.routineStops.append(contentsOf: heardStop(of: floss, now: Date()))
+                initial.routineStops.append(contentsOf: heardStop(of: floss, now: AppClock.now))
             }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
             if arguments.contains("-demo-day") {
