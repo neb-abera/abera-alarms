@@ -325,6 +325,98 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(any(app, "ring-mark-Get ready"), labelContaining: "Done"), app.debugDescription)
     }
 
+    /// Marks Gym on the Agenda, after a delay of `delay` minutes when it is
+    /// not nil, and reads its open step Stretch. Neb's iPhone on 24 Dec 2026
+    /// at 21:24: night routine delayed 2 h and marked Done, and its open
+    /// step still read Coming, "Rings today at 23:34".
+    private func markGymAndReadStretch(_ mark: String, delay: Int?) throws -> String {
+        let app = launch("-demo-ring-soon", tab: "Agenda")
+        let ring = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Gym-' AND NOT identifier CONTAINS '-more'"))
+            .firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 15), app.debugDescription)
+        let line = ring.identifier
+        // Gym rings 2 minutes after launch. A delay must keep it on today.
+        let latest = Date().addingTimeInterval(TimeInterval((delay ?? 0) + 5) * 60)
+        try XCTSkipIf(!Calendar.current.isDateInToday(latest), "Gym's ring would leave today")
+        if let delay {
+            let button = app.buttons["\(line)-delay"]
+            scrollTo(button, in: app)
+            tapRow(button, in: app)
+            let choice = app.buttons["delay-\(delay)"]
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+            choice.tap()
+        }
+        let chevron = app.buttons["\(line)-steps"]
+        XCTAssertTrue(revealRow(chevron, in: app), app.debugDescription)
+        if chevron.value as? String == "Closed" { tapRow(chevron, in: app) }
+        let stretch = starting(app, "day-step-Stretch-")
+        XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
+        XCTAssertTrue(stretch.label.contains("Coming"), stretch.label)
+        keep(app, "before \(mark)\(delay.map { ", delayed \($0) min" } ?? "")")
+        // Done and Skip sit on the row only for the soonest ring of all the
+        // alarms. A delay can hand that to another alarm, so then they come
+        // from the row's menu (simulator, 2026-12-25).
+        let button = app.buttons["\(line)-\(mark)"]
+        if button.exists {
+            XCTAssertTrue(revealRow(button, in: app), app.debugDescription)
+            tapRow(button, in: app)
+        } else {
+            let more = app.buttons["\(line)-more"]
+            XCTAssertTrue(revealRow(more, in: app), app.debugDescription)
+            tapRow(more, in: app)
+            let item = app.buttons["menu-\(mark)"]
+            XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
+            item.tap()
+        }
+        XCTAssertTrue(waitFor(any(app, "\(line)-mark"), labelContaining: mark == "done" ? "Done" : "Skipped"))
+        // A skipped ring folds its steps unless they were opened by hand
+        // (5A, 2026-12-22). Its line opens them again.
+        let fold = app.buttons["\(line)-skipped-steps"]
+        if mark == "skip", fold.waitForExistence(timeout: 5), fold.label != "Hide steps" {
+            XCTAssertTrue(revealRow(fold, in: app), app.debugDescription)
+            tapRow(fold, in: app)
+        }
+        XCTAssertTrue(revealRow(stretch, in: app), app.debugDescription)
+        XCTAssertTrue(poll(5) { stretch.label.contains("Not done") }, stretch.label)
+        keep(app, "after \(mark)\(delay.map { ", delayed \($0) min" } ?? "")")
+        return stretch.label
+    }
+
+    /// A screenshot kept in the result bundle, for the pull request's
+    /// before and after.
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testAnOpenStepOfADelayedRingMarkedDoneDoesNotSayItRings() throws {
+        let label = try markGymAndReadStretch("done", delay: 30)
+        XCTAssertTrue(label.contains("Not checked off. Does not ring"), label)
+        XCTAssertFalse(label.contains("Coming"), label)
+        XCTAssertFalse(label.contains("Rings "), label)
+    }
+
+    func testAnOpenStepOfARingMarkedDoneDoesNotSayItRings() throws {
+        let label = try markGymAndReadStretch("done", delay: nil)
+        XCTAssertTrue(label.contains("Not checked off. Does not ring"), label)
+        XCTAssertFalse(label.contains("Coming"), label)
+    }
+
+    func testAnOpenStepOfADelayedRingSkippedDoesNotSayItRings() throws {
+        let label = try markGymAndReadStretch("skip", delay: 30)
+        XCTAssertTrue(label.contains("Not checked off. Does not ring"), label)
+        XCTAssertFalse(label.contains("Coming"), label)
+    }
+
+    func testAnOpenStepOfARingSkippedDoesNotSayItRings() throws {
+        let label = try markGymAndReadStretch("skip", delay: nil)
+        XCTAssertTrue(label.contains("Not checked off. Does not ring"), label)
+        XCTAssertFalse(label.contains("Coming"), label)
+    }
+
     /// On the Agenda too, a tap on an alarm with steps opens its editor and
     /// its chevron opens and closes the steps (option B, Neb, 2026-12-23).
     func testATapOnAnAlarmWithStepsOnTheAgendaOpensItsEditorAndTheChevronItsSteps() {
@@ -693,6 +785,15 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-exception", "-demo-held", tab: "Alarms")
         openChange("Commute", in: app)
         app.segmentedControls["exception-kind"].buttons["Off"].tap()
+        // Days up to the next weekday ring, as in the swipe test above. Once
+        // today's 07:00 has passed, "the next ring" runs to the next weekday
+        // and covers the demo's change for Saturday, and Save stays off:
+        // "Sat 26 Dec and Fri 25 Dec to Mon 28 Dec cover the same day" (CI,
+        // 16:22 UTC, Friday 2026-12-25).
+        let days = [1: 2, 7: 3][Calendar.current.component(.weekday, from: Date())] ?? 1
+        replace(app.textFields["exception-count"], with: "\(days)", in: app)
+        app.segmentedControls["exception-unit"].buttons["days"].tap()
+        XCTAssertTrue(poll(5) { app.buttons["save-exception"].isEnabled }, app.debugDescription)
         app.buttons["save-exception"].tap()
         // Before 07:00 Commute next rings today and sorts near the top. Off
         // today moves its next ring to tomorrow, and the row sorts down,

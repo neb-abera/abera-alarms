@@ -89,6 +89,28 @@ import Testing
         #expect(alarms.contains { $0.key == stepKey(tomorrow) })
     }
 
+    /// Neb's iPhone, 24 Dec 2026 at 21:24: night routine planned for 21:30,
+    /// delayed 2 h to 23:30, marked Done ahead with one step open. That step
+    /// still read Coming, "Rings today at 23:34". Done settles a delayed ring
+    /// the same as any other: its open steps do not ring, and the list moves on.
+    @Test(arguments: [RoutineOutcome.Status.done, .skipped], [0, 120])
+    func aMarkAheadSettlesTheOpenStepsOfADelayedRingOrNot(status: RoutineOutcome.Status, delay: Int) throws {
+        let delayed = AlertsState(
+            configured: true, routines: [wake], stopAfterMinutes: 30,
+            routineOutcomes: [outcome(status, today)],
+            routineDelays: delay == 0
+                ? [] : [RoutineDelay(routineId: routineID, cycle: today, minutes: delay, at: at(6, 30))])
+        let now = at(6, 40)
+        let alarms = held(delayed, now: now)
+        #expect(!alarms.contains { $0.key == ringKey(today) })
+        #expect(!alarms.contains { $0.key == stepKey(today) }, "the open step of the Done ring still rings")
+        #expect(alarms.contains { $0.key == stepKey(tomorrow) })
+        let routine = try #require(delayed.routines.first)
+        #expect(routine.delays[today] == (delay == 0 ? nil : delay))
+        let shown = RoutineCycle.shown(routine, in: delayed, now: now, window: 1800, calendar: calendar)
+        #expect(shown?.stamp == tomorrow, "the list still shows the Done ring")
+    }
+
     @Test func undoOfDoneBringsBackTheStepsOfThatRing() {
         // Undo clears the outcome: the state is as before the Done.
         let alarms = held(state(), now: at(6, 40))

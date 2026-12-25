@@ -33,7 +33,9 @@ final class StepsUITests: AlarmsUITestCase {
     /// come cost 3 to 4 minutes a test and ran the job past 65 minutes on
     /// 2026-11-21.
     /// Opens an alarm's steps when they are closed: they start closed on an
-    /// alarm whose ring is not today.
+    /// alarm whose ring is not today. -demo-ring-soon sets Gym 2 minutes
+    /// after launch, so a launch in the 2 minutes before midnight puts its
+    /// ring tomorrow with its steps closed (CI, 23:59 UTC 2026-12-24).
     private func openSteps(_ app: XCUIApplication, _ label: String) {
         let toggle = app.descendants(matching: .any)["steps-toggle-\(label)"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
@@ -898,6 +900,7 @@ final class StepsUITests: AlarmsUITestCase {
     /// relaunch. Neb chose the menu on 2026-12-19.
     func testRenameInTheStepsMenuRenamesItOnItsRow() {
         let app = launch("-demo-ring-soon", "-demo-keep-fresh", tab: nil)
+        openSteps(app, "Gym")
         let field = startRename(app, "Stretch")
         erase(field, thenType: "Stretch calves\n")
         let renamed = first(app, "step-Stretch calves-")
@@ -919,6 +922,7 @@ final class StepsUITests: AlarmsUITestCase {
     /// A blank name keeps the old one and sends nothing.
     func testABlankNameKeepsTheStepsName() {
         let app = launch("-demo-ring-soon", tab: nil)
+        openSteps(app, "Gym")
         let field = startRename(app, "Stretch")
         erase(field, thenType: "\n")
         XCTAssertTrue(first(app, "step-Stretch-").waitForExistence(timeout: 5), app.debugDescription)
@@ -929,6 +933,7 @@ final class StepsUITests: AlarmsUITestCase {
     /// Off or on Cancel. Neb asked on 2026-12-19.
     func testTheStepsPageRenamesTheStep() {
         let app = launch("-demo-ring-soon", tab: nil)
+        openSteps(app, "Gym")
         let step = first(app, "step-Stretch-")
         XCTAssertTrue(step.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(step, in: app)
@@ -1063,6 +1068,7 @@ final class StepsUITests: AlarmsUITestCase {
         let app = launch("-demo-ring-soon", tab: nil)
         let delay = app.buttons["ring-delay-Gym"]
         XCTAssertTrue(delay.waitForExistence(timeout: 10), app.debugDescription)
+        openSteps(app, "Gym")
         scrollTo(delay, in: app)
         let stretch = first(app, "step-Stretch-")
         let stamp = stretch.identifier
@@ -1630,11 +1636,16 @@ final class StepsUITests: AlarmsUITestCase {
 
     /// Steps of a ring today start open, steps of a ring on another day
     /// start closed, and his choice holds across a relaunch.
-    func testStepsOpenWhenTheyRingTodayAndKeepHisChoice() {
+    func testStepsOpenWhenTheyRingTodayAndKeepHisChoice() throws {
         let app = launch("-demo-ring-soon", "-demo-weekly", tab: nil)
         let gymToggle = app.descendants(matching: .any)["steps-toggle-Gym"].firstMatch
         let weeklyToggle = app.descendants(matching: .any)["steps-toggle-Weekly review"].firstMatch
         XCTAssertTrue(gymToggle.waitForExistence(timeout: 10), app.debugDescription)
+        // Gym rings 2 minutes after launch. In the 2 minutes before midnight
+        // that ring is tomorrow and its steps rightly start closed, so this
+        // test has nothing to show. AlarmListTests covers the rule at any hour.
+        let clock = ringClock(app, "Gym")
+        try XCTSkipIf(clock.label.contains("tomorrow"), "Gym's ring is tomorrow: \(clock.label)")
         XCTAssertEqual(gymToggle.value as? String, "Open")
         XCTAssertTrue(first(app, "step-Stretch-").exists)
         scrollTo(weeklyToggle, in: app)
