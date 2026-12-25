@@ -70,6 +70,36 @@ extension RoutineException {
         return "These rings run past a week and include a day another change adds. Choose fewer rings, or Dates."
     }
 
+    /// Why a change of the whole alarm changes no ring he will hear, or nil:
+    /// every ring it covers has rung. "For the next day" at 14:38 on a day
+    /// that rang at 06:00 covered only that ring (simulator, Friday
+    /// 2026-12-25), the confusion Neb chose "the next real ring" to end.
+    /// `exceptions` are the alarm's changes with this one saved.
+    public func ringsProblem(
+        after now: Date, schedule: RoutineSchedule, exceptions: [RoutineException], calendar: Calendar
+    ) -> String? {
+        guard isWhole, let start, let end, start <= end, end.dayNumber - start.dayNumber < Self.maxDays else {
+            return nil
+        }
+        let zone = calendar.timeZone
+        var covered = 0
+        for offset in 0...(end.dayNumber - start.dayNumber) {
+            guard let day = start.adding(days: offset), applies(day), addsDays || schedule.ringsOn(day),
+                let planned = schedule.instant(of: day, in: zone)
+            else { continue }
+            covered += 1
+            // A planned ring still to come counts: the change silences or
+            // moves it. So does a ring moved to a time still to come.
+            if planned > now { return nil }
+            if !off, let ring = schedule.ring(planned: planned, exceptions: exceptions, calendar: calendar), ring > now
+            {
+                return nil
+            }
+        }
+        guard covered > 0 else { return nil }
+        return "That covers only rings that have rung. Choose more days, or a later start."
+    }
+
     /// A change that gives way to a new one: removed when the new one covers
     /// all of it, else cut to the dates outside the new one.
     public struct Replacement: Equatable, Sendable {

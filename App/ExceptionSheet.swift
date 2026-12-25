@@ -287,6 +287,12 @@ struct ExceptionSheet: View {
     private var problems: [String] {
         var problems = RoutineException.problems(saving.exceptions, for: schedule)
         if lasts == .next, last == nil { problems.append("The alarm does not ring that many times in two years.") }
+        let saved = saving.exceptions
+        if let problem = exception.ringsProblem(
+            after: Date(), schedule: schedule, exceptions: saved, calendar: .current)
+        {
+            problems.append(problem)
+        }
         if let problem = RoutineException.ringsProblem(rings, change: exception, schedule: schedule, calendar: .current)
         {
             problems.append(problem)

@@ -188,6 +188,27 @@ import Testing
         #expect(RoutineException.ringsProblem(five, change: short, schedule: commute, calendar: calendar) == nil)
     }
 
+    // MARK: A change that reaches no ring to come
+
+    @Test func aDayWhoseRingHasRungChangesNothingAndSaysSo() {
+        // Friday 14:38: today's 07:00 Commute has rung.
+        let now = at(25, 14, 38)
+        let today = RoutineException(from: iso(25), to: iso(25), hour: 6, minute: 0)
+        #expect(today.ringsProblem(after: now, schedule: commute, exceptions: [today], calendar: calendar) != nil)
+        let off = RoutineException.off(from: iso(25), to: iso(25))
+        #expect(off.ringsProblem(after: now, schedule: commute, exceptions: [off], calendar: calendar) != nil)
+        // Before 07:00 the same day reaches its ring.
+        #expect(
+            today.ringsProblem(after: at(25, 6, 30), schedule: commute, exceptions: [today], calendar: calendar) == nil)
+        // A span that reaches Monday's ring is fine.
+        let through = RoutineException(from: iso(25), to: iso(28), hour: 6, minute: 0)
+        #expect(through.ringsProblem(after: now, schedule: commute, exceptions: [through], calendar: calendar) == nil)
+        // A day the alarm skips is the other problem, not this one.
+        let saturday = RoutineException(from: iso(26), to: iso(26), hour: 6, minute: 0)
+        #expect(
+            saturday.ringsProblem(after: now, schedule: commute, exceptions: [saturday], calendar: calendar) == nil)
+    }
+
     // MARK: Replacing in general
 
     @Test func aChangeThatDoesNotMeetTheNewOneStays() throws {
