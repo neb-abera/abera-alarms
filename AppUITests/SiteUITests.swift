@@ -227,8 +227,10 @@ final class SiteUITests: AlarmsUITestCase {
 
     // MARK: Fitness and wish list
 
+    /// Fitness is Neb's: a household member has no Fitness tab since the
+    /// apps merged (2026-12-25).
     func testFitnessShowsEachGoalWithItsForecastAndTheWeight() {
-        let app = site()
+        let app = site("-site-owner")
         open("Fitness", in: app)
         let bench = app.descendants(matching: .any)["goal-Bench Press"].firstMatch
         XCTAssertTrue(bench.waitForExistence(timeout: 10), app.debugDescription)
@@ -384,7 +386,7 @@ final class SiteUITests: AlarmsUITestCase {
     }
 
     func testFitnessThatFailsToLoadSaysSoAndTriesAgain() {
-        let app = site("-site-reads-fail")
+        let app = site("-site-owner", "-site-reads-fail")
         open("Fitness", in: app)
         let error = app.descendants(matching: .any)["fitness-error"].firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
@@ -413,7 +415,7 @@ final class SiteUITests: AlarmsUITestCase {
     /// Every date shows its year, each forecast its own date, and a date
     /// that has passed says so.
     func testEveryDateCarriesItsYearAndAPassedOneSaysSo() {
-        let app = site()
+        let app = site("-site-owner")
         let rake = request(app, "Rake the leaves to the tree box")
         XCTAssertTrue(rake.waitForExistence(timeout: 15))
         XCTAssertTrue(rake.label.contains("Overdue, due Sun 29 Nov 2026"), rake.label)
