@@ -58,10 +58,7 @@ final class StepSkipUITests: AlarmsUITestCase {
         tapRow(more, in: app)
         XCTAssertTrue(app.buttons["menu-undo-skip-step"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["menu-skip-step"].exists)
-        // Closed by a tap on the bar above the list, outside the menu: with
-        // Move to and Copy to the menu reaches up to where a tap at 12% of
-        // the window landed on Rename (CI, iOS 27, 2026-12-25).
-        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        closeMenu(in: app)
         XCTAssertTrue(waitForGone(app.buttons["menu-undo-skip-step"]), app.debugDescription)
 
         tapRow(undo, in: app)

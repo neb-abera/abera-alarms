@@ -49,7 +49,7 @@ final class TabLayoutUITests: AlarmsUITestCase {
             guard node.elementType == .staticText else { continue }
             let frame = node.frame
             let tabLabel =
-                ["Agenda", "Alarms", "Timer", "Calendar", "Countdowns"].contains(node.label)
+                ["Agenda", "Alarms", "Timer", "Calendar", "More"].contains(node.label)
                 && bar.contains(CGPoint(x: frame.midX, y: frame.midY))
             if !frame.isEmpty && frame.minY < window.maxY && frame.maxY > 0 && !tabLabel {
                 texts.append((node.label, frame))

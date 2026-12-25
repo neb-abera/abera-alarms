@@ -1033,7 +1033,7 @@ final class StepsUITests: AlarmsUITestCase {
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5), "\(id)\n\(app.debugDescription)")
         }
         // A tap above the list closes the menu. The status bar takes no tap.
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        closeMenu(in: app)
         XCTAssertTrue(waitForGone(app.buttons["menu-done"]), app.debugDescription)
         // The list moves to tomorrow's ring, whose steps start closed.
         let toggle = app.descendants(matching: .any)["steps-toggle-Gym"].firstMatch

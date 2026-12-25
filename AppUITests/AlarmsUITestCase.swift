@@ -101,6 +101,14 @@ class AlarmsUITestCase: XCTestCase {
         return app
     }
 
+    /// Closes an open ⋯ menu with a tap on the bar above the list, between
+    /// its buttons and outside the menu's frame. A fixed tap at 12% of the
+    /// window landed on Rename once a step's menu grew Move to and Copy to
+    /// (CI, iOS 27, 2026-12-25).
+    func closeMenu(in app: XCUIApplication) {
+        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
     func open(_ tab: String, in app: XCUIApplication) {
         // The date calculator opens from the Countdowns tab since 2026-12-16.
         if tab == "Dates" {
