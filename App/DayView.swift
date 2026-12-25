@@ -148,7 +148,7 @@ struct DayView: View {
                         editing: changing.editing, schedule: routine.schedule, routineDays: routine.days,
                         steps: routine.steps.map { .init(id: $0.id, label: $0.label, offsetMinutes: $0.offsetMinutes) },
                         others: routine.exceptions,
-                        save: { exception in Task { await model.saveException(routine, exception) } },
+                        save: { changes in Task { await model.saveExceptions(routine, changes) } },
                         delete: { id in Task { await model.deleteException(routine, id: id) } })
                 }
             }

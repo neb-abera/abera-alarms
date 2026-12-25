@@ -661,45 +661,85 @@ final class DayUITests: AlarmsUITestCase {
     func testASwipeOnAnAlarmChangesItForTheNextRingsAndDeletingItBringsTheTimeBack() {
         let app = launch("-demo-exception", tab: "Alarms")
         openChange("Commute", in: app)
-        // Commute rings on weekdays and holds a change for the next Saturday.
-        // For the next 9 rings reaches past it: the sheet says so and Save waits.
+        // Commute rings on weekdays and holds a change that adds the next
+        // Saturday. The next 9 rings take that Saturday: the sheet says Save
+        // replaces its change, or, when they run past the Saturday after it,
+        // that one change cannot hold them and Save waits (Neb, 2026-12-25).
         let count = app.textFields["exception-count"]
         replace(count, with: "9", in: app)
-        let clash = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cover the same day'")).firstMatch
-        XCTAssertTrue(clash.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertFalse(app.buttons["save-exception"].isEnabled)
-        // For the next days up to a weekday ring, an hour early, then back
-        // to normal. On a Saturday the next day holds no ring, and the
-        // sheet refuses a change that covers none (simulator, 2026-12-19).
-        let weekday = Calendar.current.component(.weekday, from: TestClock.now)
-        let days = [1: 2, 7: 3][weekday] ?? 1
-        let span = days == 1 ? "next day" : "next \(days) days"
-        replace(count, with: "\(days)", in: app)
-        app.segmentedControls["exception-unit"].buttons["days"].tap()
+        let replaces = any(app, "exception-replaces")
+        let tooLong = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Choose fewer rings'")).firstMatch
+        XCTAssertTrue(poll(5) { replaces.exists || tooLong.exists }, app.debugDescription)
+        // The refusal wins: from a Friday afternoon the 9 rings run past the
+        // next Saturday (simulator, 13:30 ET, Friday 2026-12-25). Save stays
+        // off, and no line promises that Save replaces anything.
+        if tooLong.exists {
+            XCTAssertFalse(app.buttons["save-exception"].isEnabled)
+            XCTAssertFalse(replaces.exists, replaces.label)
+        } else {
+            XCTAssertTrue(replaces.label.contains("Save replaces it with"), replaces.label)
+            XCTAssertTrue(app.buttons["save-exception"].isEnabled)
+        }
+        // For the next ring, an hour early, then back to normal. The next
+        // ring is the one he will hear at any hour: "for the next day" at
+        // 14:38 on a Friday covered only the 07:00 that had rung (simulator,
+        // 2026-12-25).
+        replace(count, with: "1", in: app)
         let preview = any(app, "exception-preview")
-        XCTAssertTrue(waitFor(preview, labelContaining: "for the \(span)"), preview.label)
+        XCTAssertTrue(waitFor(preview, labelContaining: "for the next ring, "), preview.label)
         XCTAssertTrue(preview.label.contains("Rings at \(clock(6, 0))"), preview.label)
-        // What follows the change is the next ring it leaves alone. The demo
-        // adds the next Saturday at 08:00, after today on every weekday
-        // (nextDate skips today on a Saturday). On a Friday the change covers
-        // Friday alone, so that Saturday ring comes next and the sheet names
-        // it: "then rings at 8:00 AM from Sat 26 Dec". On a Saturday the
-        // change covers Saturday to Monday, and on every other day it covers
-        // today, so a weekday 07:00 comes next. GitHub's Macs run on UTC, so
-        // a round can cross into another weekday from Neb's.
-        let after = weekday == 6 ? "then rings at \(clock(8, 0)) from " : "then rings at \(clock(7, 0)) again"
-        XCTAssertTrue(preview.label.contains(after), preview.label)
+        XCTAssertTrue(preview.label.contains("then rings at \(clock(7, 0)) again"), preview.label)
+        XCTAssertTrue(app.buttons["save-exception"].isEnabled, app.debugDescription)
         app.buttons["save-exception"].tap()
-        let note = starting(app, "change-note-Commute-\(day(0))")
+        let note = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'change-note-Commute-' AND label CONTAINS 'For the next ring'")
+        ).firstMatch
         reach(note, in: app)
         XCTAssertTrue(note.exists, app.debugDescription)
-        XCTAssertTrue(note.label.contains("For the \(span)"), note.label)
         // Open it from the note and delete it.
         tapRow(note, in: app)
         let delete = app.buttons["delete-exception"]
         reach(delete, in: app)
         delete.tap()
-        XCTAssertTrue(waitForGone(starting(app, "change-note-Commute-\(day(0))")), app.debugDescription)
+        XCTAssertTrue(waitForGone(note), app.debugDescription)
+    }
+
+    /// Off for the next ring takes the ring he would hear next, and a change
+    /// on that ring gives way with a line that says so. Neb chose this on
+    /// 2026-12-25 ("1: the next real ring"), after Save stayed off on a
+    /// Friday evening because Saturday held a change.
+    func testOffForTheNextRingTakesTheNextRealRingAndSaysWhatItReplaces() {
+        let app = launch("-demo-exception", tab: "Alarms")
+        openChange("Commute", in: app)
+        keepShot(app, "before off")
+        app.segmentedControls["exception-kind"].buttons["Off"].tap()
+        let preview = any(app, "exception-preview")
+        XCTAssertTrue(waitFor(preview, labelContaining: "Off for the next ring, "), preview.label)
+        XCTAssertTrue(preview.label.contains(" at "), "the ring's day and time: \(preview.label)")
+        XCTAssertTrue(preview.label.contains("then rings at \(clock(7, 0)) again"), preview.label)
+        // From after 07:00 on a Friday to 08:00 on Saturday, the next ring is
+        // the Saturday the demo adds, and its change gives way.
+        let replaces = any(app, "exception-replaces")
+        if preview.label.contains("Sat ") {
+            XCTAssertTrue(replaces.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(
+                replaces.label.contains("is changed to \(clock(8, 0)). Save replaces it with Off."), replaces.label)
+        }
+        XCTAssertFalse(any(app, "exception-problem").exists, app.debugDescription)
+        keepShot(app, "after off")
+        let save = app.buttons["save-exception"]
+        XCTAssertTrue(save.isEnabled, app.debugDescription)
+        save.tap()
+        XCTAssertTrue(waitForGone(save), app.debugDescription)
+    }
+
+    /// A screenshot kept in the result bundle, for the pull request's
+    /// before and after.
+    private func keepShot(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     func testAStepChangeFromTheStepsMenuNamesTheStep() {
@@ -794,23 +834,17 @@ final class DayUITests: AlarmsUITestCase {
         // Every change waits 10 minutes for abera.tech.
         let app = launch("-demo-exception", "-demo-held", tab: "Alarms")
         openChange("Commute", in: app)
-        app.segmentedControls["exception-kind"].buttons["Off"].tap()
-        // Days up to the next weekday ring, as in the swipe test above. Once
-        // today's 07:00 has passed, "the next ring" runs to the next weekday
-        // and covers the demo's change for Saturday, and Save stays off:
-        // "Sat 26 Dec and Fri 25 Dec to Mon 28 Dec cover the same day" (CI,
-        // 16:22 UTC, Friday 2026-12-25).
-        let weekday = Calendar.current.component(.weekday, from: TestClock.now)
-        let days = [1: 2, 7: 3][weekday] ?? 1
-        replace(app.textFields["exception-count"], with: "\(days)", in: app)
-        app.segmentedControls["exception-unit"].buttons["days"].tap()
+        // Rings at, for the next ring: it reaches a ring he will hear at any
+        // hour. Off for today after its 07:00 covered only a ring that had
+        // rung, and Off on the Saturday the demo adds saves no change of its
+        // own (Neb's "the next real ring", 2026-12-25).
         XCTAssertTrue(poll(5) { app.buttons["save-exception"].isEnabled }, app.debugDescription)
         app.buttons["save-exception"].tap()
-        // Before 07:00 Commute next rings today and sorts near the top. Off
-        // today moves its next ring to tomorrow, and the row sorts down,
-        // out of the rows the list has built (CI, 05:28 to 06:32 UTC,
-        // 2026-12-23). Scroll to it again.
-        let note = starting(app, "change-note-Commute-\(day(0))")
+        // The row sorts by its next ring and can move out of the rows the
+        // list has built (CI, 05:28 to 06:32 UTC, 2026-12-23). Scroll to it.
+        let note = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'change-note-Commute-' AND label CONTAINS 'For the next ring'")
+        ).firstMatch
         if !note.waitForExistence(timeout: 5) { scrollTo(note, in: app) }
         XCTAssertTrue(note.exists, app.debugDescription)
         XCTAssertTrue(any(app, "routine-sync-Commute").waitForExistence(timeout: 10), app.debugDescription)
@@ -882,11 +916,20 @@ final class DayUITests: AlarmsUITestCase {
         reach(problem, in: app)
         XCTAssertTrue(problem.exists, app.debugDescription)
         XCTAssertTrue(problem.label.contains("is changed. Choose other dates or weekdays."), problem.label)
-        // Its own weekday back on, the change covers one day and saves.
+        // Its own weekday back on, the change covers one day and saves. Once
+        // that day's Run has rung, the day covers only a ring that has rung,
+        // and Save waits for that reason instead (Neb's "the next real ring",
+        // simulator, 16:15 on Friday 2026-12-25).
         reach(only, in: app)
         only.tap()
-        XCTAssertTrue(save.isEnabled)
-        XCTAssertFalse(any(app, "exception-problem").exists)
+        let rung = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'only rings that have rung'"))
+            .firstMatch
+        if rung.waitForExistence(timeout: 3) {
+            XCTAssertFalse(save.isEnabled)
+        } else {
+            XCTAssertTrue(save.isEnabled)
+            XCTAssertFalse(any(app, "exception-problem").exists)
+        }
     }
 
     // MARK: Large text
