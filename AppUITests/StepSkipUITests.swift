@@ -91,6 +91,10 @@ final class StepSkipUITests: AlarmsUITestCase {
         tapRow(skip, in: app)
         let fold = app.descendants(matching: .any)["ring-skipped-steps-Gym"].firstMatch
         XCTAssertTrue(fold.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(fold.label.hasSuffix("will ring") || fold.label.hasSuffix("will not ring"), fold.label)
+        // The skipped ring's own steps: Gym has one, Stretch.
+        XCTAssertEqual(fold.label, "1 step, it will not ring")
+        // On Alarms the row lists the next ring, so the line opens nothing
+        // and is no button. A button there opened nothing (2026-12-25).
+        XCTAssertFalse(app.buttons["ring-skipped-steps-Gym"].exists, app.debugDescription)
     }
 }
