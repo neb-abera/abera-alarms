@@ -370,13 +370,15 @@ struct ChecklistView: View {
         Section {
             ForEach(cycle.steps) { ring in
                 let done = model.completion(routine, ring)
+                let answered = cycle.outcome(in: model.state ?? AlertsState()) != nil
                 HStack(alignment: .top) {
                     Button {
                         Task { await model.tapCircle(routine, cycle: cycle, step: ring.step) }
                     } label: {
+                        let status = StepText.status(ring, done: done, answered: answered, now: now)
                         Image(systemName: StepText.symbol(done))
                             .font(.title2)
-                            .foregroundStyle(StepText.color(StepText.status(ring, done: done, now: now), idle: .secondary))
+                            .foregroundStyle(StepText.color(status, idle: .secondary))
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(StepText.circleLabel(done, ring.step.label))
@@ -384,9 +386,12 @@ struct ChecklistView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(ring.step.label)
                             .strikethrough(done != nil)
-                        Text(StepText.line(ring: ring, done: done, now: now))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(
+                            StepText.line(
+                                ring: ring, done: done, answered: answered, now: now)
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("step-\(ring.step.label)-\(cycle.stamp)")
@@ -421,8 +426,10 @@ struct StatusTag: View {
 }
 
 enum StepText {
-    static func status(_ ring: RoutineCycle.StepRing, done: RoutineCompletion?, now: Date) -> StepStatus {
-        StepStatus.of(ringAt: ring.at, completion: done, now: now)
+    static func status(_ ring: RoutineCycle.StepRing, done: RoutineCompletion?, answered: Bool, now: Date)
+        -> StepStatus
+    {
+        StepStatus.of(ringAt: ring.at, completion: done, answered: answered, now: now)
     }
 
     /// Orange for rung and not checked off, green for done, `idle` for
@@ -432,7 +439,7 @@ enum StepText {
         case .rang: .orange
         case .done: .green
         case .coming: idle
-        case .skipped: .gray
+        case .skipped, .notDone: .gray
         }
     }
 
@@ -473,7 +480,9 @@ enum StepText {
         "\(RingDay.word(date, now: now, calendar: .current)) at \(date.formatted(date: .omitted, time: .shortened))"
     }
 
-    static func line(ring: RoutineCycle.StepRing, done: RoutineCompletion?, now: Date) -> String {
+    /// `answered` is true when the ring is marked Done or Skipped: an open
+    /// step then rings no more, and the line says so.
+    static func line(ring: RoutineCycle.StepRing, done: RoutineCompletion?, answered: Bool, now: Date) -> String {
         if let done, done.skipped {
             return "Skipped this time. Does not ring \(on(ring.at, now: now))."
         }
@@ -484,6 +493,7 @@ enum StepText {
                 ? "at \(ring.at.formatted(date: .omitted, time: .shortened))" : on(ring.at, now: now)
             return "Done \(on(done.completedAt, now: now)). Does not ring \(ring)."
         }
+        if answered { return "Not checked off. Does not ring \(on(ring.at, now: now))." }
         return ring.at > now ? "Rings \(on(ring.at, now: now))" : "Rang \(on(ring.at, now: now)), not checked off"
     }
 }
@@ -723,8 +733,10 @@ struct HistoryView: View {
                             ForEach(history.tally(now: Date())) { row in
                                 LabeledContent(
                                     row.label,
-                                    value: "\(row.done) of \(row.of)" + (row.skipped > 0 ? ", \(row.skipped) skipped" : ""))
-                                    .accessibilityIdentifier("tally-\(row.label)")
+                                    value: "\(row.done) of \(row.of)"
+                                        + (row.skipped > 0 ? ", \(row.skipped) skipped" : "")
+                                )
+                                .accessibilityIdentifier("tally-\(row.label)")
                             }
                         }
                         ForEach(history.cycles) { cycle in

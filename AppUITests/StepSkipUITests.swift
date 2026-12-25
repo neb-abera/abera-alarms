@@ -47,6 +47,10 @@ final class StepSkipUITests: AlarmsUITestCase {
         XCTAssertTrue(line.label.contains("Does not ring"), line.label)
         // The circle stays Done: it checks the step off.
         XCTAssertEqual(check.label, "Check off Take medication")
+        // The alarm's line counts the skip apart from Done.
+        let morning = routine(app, "Morning")
+        XCTAssertTrue(waitFor(morning, labelContaining: "1 skipped"), morning.label)
+        XCTAssertTrue(morning.label.contains("0 of "), morning.label)
         let undo = first(app, "undo-skip-Take medication-")
         XCTAssertTrue(undo.waitForExistence(timeout: 5), app.debugDescription)
 

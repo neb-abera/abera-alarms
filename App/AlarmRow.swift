@@ -594,7 +594,7 @@ struct AlarmRow: View {
         return RoutineText.time(hour: routine.hour, minute: routine.minute)
     }
 
-    /// "Every day, 5 steps, 1 of 5 done". The count is of this ring's
+    /// "Every day, 5 steps, 1 of 5 done, 1 skipped". The count is of this ring's
     /// steps: one that sits it out cannot be done.
     private var summary: String {
         // The Agenda's day heading already says when it rings.
@@ -602,10 +602,14 @@ struct AlarmRow: View {
         guard !routine.steps.isEmpty else { return text.isEmpty ? "Alarm" : text }
         let rings = cycle?.steps ?? []
         let total = cycle == nil ? routine.steps.count : rings.count
-        let done = cycle == nil ? 0 : rings.filter { model.completion(routine, $0) != nil }.count
+        // A skipped step is answered but not done (Neb's pick 1A, 2026-12-22).
+        let answers = cycle == nil ? [] : rings.compactMap { model.completion(routine, $0) }
+        let skipped = answers.filter(\.skipped).count
+        let done = answers.count - skipped
         var parts = text.isEmpty ? [] : [text]
         parts.append("\(total) step\(total == 1 ? "" : "s")")
-        if done > 0 || open { parts.append("\(done) of \(total) done") }
+        if done > 0 || skipped > 0 || open { parts.append("\(done) of \(total) done") }
+        if skipped > 0 { parts.append("\(skipped) skipped") }
         text = parts.joined(separator: ", ")
         return text
     }
@@ -709,6 +713,9 @@ struct AlarmStepRows: View {
         .foregroundStyle(.secondary)
     }
 
+    /// Whether this ring is marked Done or Skipped: its open steps ring no more.
+    private var answered: Bool { cycle.outcome(in: model.state ?? AlertsState()) != nil }
+
     private func row(_ ring: RoutineCycle.StepRing) -> some View {
         let done = model.completion(routine, ring)
         return VStack(alignment: .leading, spacing: 6) {
@@ -717,7 +724,7 @@ struct AlarmStepRows: View {
                     Task { await model.tapCircle(routine, cycle: cycle, step: ring.step) }
                 } label: {
                     TimelineView(Ticking.schedule(ticking)) { context in
-                        let status = StepText.status(ring, done: done, now: context.date)
+                        let status = StepText.status(ring, done: done, answered: answered, now: context.date)
                         Image(systemName: StepText.symbol(done))
                             .font(.title2)
                             .foregroundStyle(StepText.color(status, idle: .secondary))
@@ -735,10 +742,10 @@ struct AlarmStepRows: View {
                             Task { await model.renameStep(ring.step, in: routine, to: name) }
                         }
                         TimelineView(Ticking.schedule(ticking)) { context in
-                            let status = StepText.status(ring, done: done, now: context.date)
+                            let status = StepText.status(ring, done: done, answered: answered, now: context.date)
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 StatusTag(status: status)
-                                Text(StepText.line(ring: ring, done: done, now: context.date))
+                                Text(StepText.line(ring: ring, done: done, answered: answered, now: context.date))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(StepText.color(status, idle: .secondary))
                             }

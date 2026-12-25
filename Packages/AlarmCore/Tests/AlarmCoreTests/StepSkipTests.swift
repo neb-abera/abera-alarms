@@ -36,7 +36,9 @@ import Testing
         calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
     }
 
-    func key(_ step: RoutineStep) -> String { RoutineCycle.stepKey(routineID: routineID, stamp: stamp, stepID: step.id) }
+    func key(_ step: RoutineStep) -> String {
+        RoutineCycle.stepKey(routineID: routineID, stamp: stamp, stepID: step.id)
+    }
 
     func skip(_ step: RoutineStep) -> CompletionDraft {
         CompletionDraft(
@@ -146,7 +148,9 @@ import Testing
         func step(_ label: String, _ status: RoutineCompletion.Status?) -> RoutineHistory.Step {
             RoutineHistory.Step(
                 stepId: UUID(), label: label, at: Self.at(21, 54),
-                completion: status.map { RoutineHistory.Completion(id: UUID(), completedAt: Self.at(22, 0), status: $0) })
+                completion: status.map {
+                    RoutineHistory.Completion(id: UUID(), completedAt: Self.at(22, 0), status: $0)
+                })
         }
         let history = RoutineHistory(cycles: [
             RoutineHistory.Cycle(
