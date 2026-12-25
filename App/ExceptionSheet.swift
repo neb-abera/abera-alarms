@@ -442,7 +442,9 @@ struct ExceptionSheet: View {
                 Section {
                     Text(preview)
                         .accessibilityIdentifier("exception-preview")
-                    ForEach(replacements, id: \.self) { line in
+                    // Only while Save is on: a line that says Save replaces
+                    // a change must not show beside a refusal.
+                    ForEach(problems.isEmpty ? replacements : [], id: \.self) { line in
                         Text(line)
                             .accessibilityIdentifier("exception-replaces")
                     }

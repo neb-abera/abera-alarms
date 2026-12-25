@@ -579,10 +579,11 @@ final class DayUITests: AlarmsUITestCase {
         let tooLong = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Choose fewer rings'")).firstMatch
         XCTAssertTrue(poll(5) { replaces.exists || tooLong.exists }, app.debugDescription)
         // The refusal wins: from a Friday afternoon the 9 rings run past the
-        // next Saturday, and the replace line shows beside it (simulator,
-        // 13:30 ET, Friday 2026-12-25).
+        // next Saturday (simulator, 13:30 ET, Friday 2026-12-25). Save stays
+        // off, and no line promises that Save replaces anything.
         if tooLong.exists {
             XCTAssertFalse(app.buttons["save-exception"].isEnabled)
+            XCTAssertFalse(replaces.exists, replaces.label)
         } else {
             XCTAssertTrue(replaces.label.contains("Save replaces it with"), replaces.label)
             XCTAssertTrue(app.buttons["save-exception"].isEnabled)
