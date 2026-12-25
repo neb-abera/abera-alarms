@@ -60,6 +60,15 @@ struct RoutinesView: View {
         }
     }
 
+    /// A step being moved or copied to another alarm or place.
+    struct Placing: Identifiable {
+        var step: RoutineStep
+        var source: Routine
+        var kind: StepMoves.Kind
+        var id: String { step.id.uuidString + kind.rawValue }
+    }
+    @State private var placing: Placing?
+
     /// A step about to become an alarm of its own.
     struct Separating: Identifiable {
         var step: RoutineStep
@@ -264,6 +273,9 @@ struct RoutinesView: View {
             .sheet(item: $moving) { move in
                 MakeStepSheet(model: model, child: move.child, parent: move.parent)
             }
+            .sheet(item: $placing) { placing in
+                StepPlaceSheet(model: model, step: placing.step, source: placing.source, kind: placing.kind)
+            }
             .sheet(item: $separating) { separating in
                 RoutineEditor(model: model, routine: nil, separating: separating)
             }
@@ -304,6 +316,7 @@ struct RoutinesView: View {
             change: { step in changing = .new(routine, step: step) },
             openStep: { cycle, ring in openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring) },
             separate: { step in separating = Separating(step: step, parent: routine) },
+            place: { step, kind in placing = Placing(step: step, source: routine, kind: kind) },
             checklist: { checklist = routine },
             delete: { Task { await model.delete(.routines([routine])) } },
             openChange: { exception in changing = Changing(routine: routine, editing: .existing(exception)) })

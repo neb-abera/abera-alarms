@@ -19,6 +19,8 @@ struct AlarmRowActions {
     var openStep: (RoutineCycle, RoutineCycle.StepRing) -> Void
     /// Makes a step an alarm of its own.
     var separate: (RoutineStep) -> Void = { _ in }
+    /// Move to… or Copy to… another alarm, or another place in this one.
+    var place: (RoutineStep, StepMoves.Kind) -> Void = { _, _ in }
     /// Steps, This Time and Next.
     var checklist: (() -> Void)?
     /// Alarms only: Delete, by a swipe and in the menu.
@@ -696,6 +698,7 @@ struct AlarmStepRows: View {
                 Button("Rename", systemImage: "pencil") { renaming = step.id }
                     .accessibilityIdentifier("menu-rename-step")
                 moveButtons(step)
+                placeButtons(step)
                 Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(step) }
                 Button("Delete Step", systemImage: "trash", role: .destructive) {
                     Task { await model.delete(.step(step, of: routine)) }
@@ -791,6 +794,7 @@ struct AlarmStepRows: View {
                         .accessibilityIdentifier("menu-change-step")
                     }
                     moveButtons(ring.step)
+                    placeButtons(ring.step)
                     Button("Make a Separate Alarm", systemImage: "arrow.uturn.left") { actions.separate(ring.step) }
                         .accessibilityIdentifier("menu-separate-step")
                     Button("Delete Step", systemImage: "trash", role: .destructive) {
@@ -858,6 +862,15 @@ struct AlarmStepRows: View {
 
     private func renamingBinding(_ step: RoutineStep) -> Binding<Bool> {
         Binding(get: { renaming == step.id }, set: { renaming = $0 ? step.id : nil })
+    }
+
+    /// Move to… and Copy to…, one sheet for both (Neb's pick 2A, 2026-12-22).
+    @ViewBuilder
+    private func placeButtons(_ step: RoutineStep) -> some View {
+        Button("Move to\u{2026}", systemImage: "arrow.right.doc.on.clipboard") { actions.place(step, .move) }
+            .accessibilityIdentifier("menu-move-step-to")
+        Button("Copy to\u{2026}", systemImage: "doc.on.doc") { actions.place(step, .copy) }
+            .accessibilityIdentifier("menu-copy-step-to")
     }
 
     /// Move Up and Move Down, offered only where the step can go. Neb

@@ -139,7 +139,8 @@ import Testing
                                 let plan = try StepMoves.place(
                                     step.id, kind, from: source, to: target, after: anchor, gap: gap
                                 ).get()
-                                try check(plan, step: step, kind: kind, source: source, target: target,
+                                try check(
+                                    plan, step: step, kind: kind, source: source, target: target,
                                     anchor: anchor, gap: gap)
                                 checked += 1
                             }
@@ -163,7 +164,8 @@ import Testing
         if let anchor { #expect(plan.target[at - 1].id == anchor) } else { #expect(at == 0) }
         // Every other step keeps its own gap after the item above it.
         let others = plan.target.filter { $0.id != plan.placed.id }
-        let before = source.id == target.id && kind == .move
+        let before =
+            source.id == target.id && kind == .move
             ? StepMoves.leaving(step.id, from: source.steps) : target.steps
         #expect(others.map(\.offsetMinutes) == before.map(\.offsetMinutes))
         #expect(others.map(\.id) == before.map(\.id))

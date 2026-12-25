@@ -491,9 +491,10 @@ final class AppModel {
         case .routines(let gone):
             await changeRoutines(gone.map { .delete(id: $0.id) }, stopOnRefusal: gone.count == 1)
         case .step(let step, let parent):
-            // The step after it keeps its time.
+            // The steps after it close its gap, as on a move (Neb's pick 4A,
+            // 2026-12-22): each keeps its own minutes after the step above.
             var draft = parent.draft
-            draft.steps = RoutineChaining.remove(step.id, from: parent.steps)
+            draft.steps = StepMoves.leaving(step.id, from: parent.steps)
             await saveRoutine(id: parent.id, draft)
         case .countdown(let countdown):
             await deleteCountdown(countdown)
@@ -703,6 +704,33 @@ final class AppModel {
         var remaining = parent.draft
         remaining.steps = RoutineChaining.remove(step.id, from: parent.steps)
         await changeRoutines([.create(local: UUID(), draft: alarm), .update(id: parent.id, draft: remaining)])
+    }
+
+    /// Moves or copies a step to another alarm, or to another place in its
+    /// own, `gap` minutes after the item `anchor` names (nil: right after the
+    /// alarm's ring). The steps after it keep their own gaps, and a step that
+    /// leaves closes its gap (Neb's picks 2A, 3B, 4A, 2026-12-22). Nil when
+    /// it is saved, else why it was refused.
+    func placeStep(
+        _ stepID: UUID, _ kind: StepMoves.Kind, from sourceID: UUID, to targetID: UUID, after anchor: UUID?, gap: Int
+    ) async -> String? {
+        guard let source = routines.first(where: { $0.id == sourceID }),
+            let target = routines.first(where: { $0.id == targetID })
+        else { return RoutineChaining.Refusal.noSuchStep.message }
+        switch StepMoves.place(stepID, kind, from: source, to: target, after: anchor, gap: gap) {
+        case .failure(let refusal):
+            return refusal.message
+        case .success(let plan):
+            var targetDraft = target.draft
+            targetDraft.steps = plan.target
+            var changes: [RoutineChange] = [.update(id: target.id, draft: targetDraft)]
+            if source.id != target.id, kind == .move {
+                var sourceDraft = source.draft
+                sourceDraft.steps = plan.source
+                changes.append(.update(id: source.id, draft: sourceDraft))
+            }
+            return await changeRoutines(changes) ? nil : routineError
+        }
     }
 
     /// Moves one step a place up or down. Each step keeps its own time
