@@ -1,6 +1,13 @@
 # abera-alarms
 
-An iPhone app that rings the alarms [abera.tech/alerts](https://abera.tech/alerts) plans from a Google Calendar. The alarms are AlarmKit alarms. They ring through the silent switch and Focus, and they ring with no connection.
+An iPhone app, aberaTech on the Home Screen, that rings the alarms [abera.tech/alerts](https://abera.tech/alerts) plans from a Google Calendar. The alarms are AlarmKit alarms. They ring through the silent switch and Focus, and they ring with no connection. It also holds abera.tech's Requests, Fitness, Wish list, and Apple Health weigh-ins, which were the aberaTech app (`neb-abera/aberatech-app`, `tech.abera.app`) until 2026-12-25.
+
+## abera.tech: Requests, Fitness, Wish list, and Me
+
+- Sign in with Google on the first screen, or in Me. A household member's account sees Requests, the Wish list, and Me, and no alarm. The app asks a household member for no alarm, notification, or Health permission.
+- Owner tabs: Agenda, Alarms, Timer, and Calendar in the tab bar. More holds Countdowns, Requests, Fitness, Wish list, and Me. Me > Open to picks the tab the app starts on, Agenda until changed.
+- Apple Health: the owner's weigh-ins from the last 30 days go to abera.tech/fitness when the app opens, when Health adds one, and about twice a day in the background (`App/Site/HealthKitWeights.swift`).
+- `Packages/AberaCore` holds the sign-in, the abera.tech API, and the weigh-in sync, with no Apple-only framework. Each Swift file imports AlarmCore or AberaCore, never both: the two define `APIError`, `CredentialStore`, and other names alike.
 
 ## Features
 
@@ -98,23 +105,28 @@ With a free Apple account the app stops opening after 7 days and needs Run again
 
 ### Try it without a server
 
-Run the AberaAlarms scheme in a simulator with the launch argument `-demo`. abera.tech and AlarmKit are replaced by memory, with events, routines and two countdowns. `-demo-unpaired` starts on the pairing screen and `-demo-offline` starts with no connection. `-demo-real-timer` gives the timer to AlarmKit, so it rings through iOS. `-demo-interval-soon` adds an alarm that rings every minute. Debug builds only. The iOS 27.0 simulator denies alarms without a prompt, so `testATimerRingsThroughIOSAndStopsThere` skips there and runs on iOS 26.5.
+Run the AberaAlarms scheme in a simulator with the launch argument `-demo`. abera.tech and AlarmKit are replaced by memory, with events, routines and two countdowns. `-demo-unpaired` starts on the pairing screen and `-demo-offline` starts with no connection. `-demo-real-timer` gives the timer to AlarmKit, so it rings through iOS. `-demo-interval-soon` adds an alarm that rings every minute. `-site-demo` signs in to an abera.tech in memory as a household member, and `-site-owner` as Neb (`App/Site/SiteDemo.swift`). Debug builds only. The iOS 27.0 simulator denies alarms without a prompt, so `testATimerRingsThroughIOSAndStopsThere` skips there and runs on iOS 26.5.
 
 ## Project layout
 
 ```text
 App/                    SwiftUI app, AlarmKit, Keychain, the Stop button intent
+App/Site/               abera.tech's screens: sign-in, Requests, Fitness,
+                        Wish list, Me, and Apple Health
 AppUITests/             UI tests for every screen and button, in -demo mode,
                         one class a file, with shared helpers in
                         AlarmsUITestCase
 Packages/AlarmCore/     Sync logic with no Apple-only framework: API client,
                         pairing link, reconciler, offline acknowledgements,
                         countdowns and the date calculator
+Packages/AberaCore/     abera.tech's API, Google sign-in (PKCE), and the
+                        Apple Health weigh-in sync, with no Apple-only
+                        framework
 project.yml             XcodeGen spec for AberaAlarms.xcodeproj
 scripts/                Gates: coverage, version, concurrency, required checks,
                         UI test shards, prose, attribution, XcodeGen, Xcode
                         selection
-Dockerfile              Swift 6.4 on Ubuntu 26.04 for AlarmCore, Vale, actionlint
+Dockerfile              Swift 6.4 on Ubuntu 26.04 for both packages, Vale, actionlint
 ```
 
 ## Development workflow

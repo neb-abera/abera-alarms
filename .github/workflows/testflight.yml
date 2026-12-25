@@ -67,6 +67,17 @@ jobs:
           node scripts/asc-certificates.mjs clean --older-than-hours 2
           node scripts/asc-certificates.mjs snapshot "$RUNNER_TEMP/certificates.json"
 
+      # HealthKit for the Apple Health weigh-ins, since the aberaTech app
+      # moved in on 2026-12-25. Automatic signing builds the profile from
+      # the App ID's capabilities, so the App ID gets HealthKit first.
+      - name: put the entitlements' capabilities on the App ID
+        if: github.event_name != 'pull_request' && env.SKIP != 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node scripts/asc-capabilities.mjs ensure tech.abera.alarms "Abera Alarms" HEALTHKIT
+
       - name: archive the Release build (signed on main)
         if: env.SKIP != 'true'
         env:

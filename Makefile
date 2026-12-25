@@ -1,31 +1,36 @@
-# The Linux gates for AlarmCore, in the pinned Swift image. The app's build,
+# The Linux gates for AlarmCore and AberaCore, in the pinned Swift image. The app's build,
 # unit and UI tests need Xcode: see README.md, "Build the app".
 IMAGE := abera-alarms-$(notdir $(CURDIR)):toolchain
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 RUN := docker run --rm --user $(HOST_UID):$(HOST_GID) -e HOME=/tmp -v $(CURDIR):/src -w /src/Packages/AlarmCore $(IMAGE)
+# abera.tech's package, moved in from the aberaTech app on 2026-12-25.
+RUN_SITE := docker run --rm --user $(HOST_UID):$(HOST_GID) -e HOME=/tmp -v $(CURDIR):/src -w /src/Packages/AberaCore $(IMAGE)
 
 .PHONY: image test coverage format lint gates check prose clean
 
-# The lowest line coverage AlarmCore may report. Raise it when the number clears it.
+# The lowest line coverage each package may report. Raise it when the number clears it.
 COVERAGE_FLOOR := 96
+SITE_COVERAGE_FLOOR := 96
 
 image:
 	docker build --target toolchain -t $(IMAGE) .
 
 test: image
 	$(RUN) swift test --enable-code-coverage
+	$(RUN_SITE) swift test --enable-code-coverage
 
 coverage: test
 	$(RUN) ../../scripts/coverage.sh $(COVERAGE_FLOOR)
+	$(RUN_SITE) ../../scripts/coverage.sh $(SITE_COVERAGE_FLOOR)
 
 format: image
-	$(RUN) swift format --in-place --recursive Sources Tests ../../App ../../AppUITests ../../AlarmsWidget
+	$(RUN) swift format --in-place --recursive Sources Tests ../AberaCore/Sources ../AberaCore/Tests ../../App ../../AppUITests ../../AlarmsWidget
 
 LINT_IMAGE = $(shell sed -n 's|^FROM \(rhysd/actionlint:[^ ]*\) AS actionlint$$|\1|p' Dockerfile)
 
 lint: image
-	$(RUN) swift format lint --strict --recursive Sources Tests ../../App ../../AppUITests ../../AlarmsWidget
+	$(RUN) swift format lint --strict --recursive Sources Tests ../AberaCore/Sources ../AberaCore/Tests ../../App ../../AppUITests ../../AlarmsWidget
 	@test -n "$(LINT_IMAGE)" || { echo "error: no 'FROM rhysd/actionlint:... AS actionlint' stage in the Dockerfile" >&2; exit 1; }
 	docker run --rm --user $(HOST_UID):$(HOST_GID) -v $(CURDIR):/repo:ro -w /repo --entrypoint actionlint $(LINT_IMAGE) -color
 	docker run --rm --user $(HOST_UID):$(HOST_GID) -v $(CURDIR):/repo:ro -w /repo --entrypoint shellcheck $(LINT_IMAGE) scripts/*.sh
@@ -35,6 +40,7 @@ prose:
 
 gates:
 	node scripts/asc-certificates.mjs --self-test
+	node scripts/asc-capabilities.mjs --self-test
 	scripts/check-version.sh --self-test
 	scripts/check-version.sh
 	scripts/check-concurrency.sh --self-test

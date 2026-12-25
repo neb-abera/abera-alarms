@@ -12,17 +12,28 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         application.registerForRemoteNotifications()
-        // Without notification permission iOS puts "Allow Live Activities"
-        // on every Lock Screen card and its buttons do nothing. On
-        // 2026-11-03 the workout card stayed grey that way on Neb's iPhone,
-        // and Settings > Apps > Alarms had no Notifications row. iOS asks
-        // once. The UI tests in -demo mode skip the alert.
-        if !ProcessInfo.processInfo.arguments.contains("-demo") {
-            Task {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-            }
-        }
+        Task { if await Dependencies.shared.sync.pairing() != nil { Self.askForNotifications() } }
+        // Apple Health weigh-ins for abera.tech/fitness. Here and not in a
+        // view: iOS launches the app in the background for a new weigh-in,
+        // and HealthKit delivers it only to a query set up before launch
+        // finishes. Both do nothing until Neb signs in as the owner.
+        SiteModel.observeWeights()
+        WeightRefresh.register()
         return true
+    }
+
+    /// Without notification permission iOS puts "Allow Live Activities" on
+    /// every Lock Screen card and its buttons do nothing. On 2026-11-03 the
+    /// workout card stayed grey that way on Neb's iPhone, and Settings >
+    /// Apps > Alarms had no Notifications row. iOS asks once. Asked on
+    /// launch once paired and right after pairing, never before: a household
+    /// member who signs in with Google is asked nothing (2026-12-25). The UI
+    /// tests in -demo mode skip the alert.
+    static func askForNotifications() {
+        guard !ProcessInfo.processInfo.arguments.contains("-demo") else { return }
+        Task {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        }
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
