@@ -578,11 +578,14 @@ final class DayUITests: AlarmsUITestCase {
         let replaces = any(app, "exception-replaces")
         let tooLong = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Choose fewer rings'")).firstMatch
         XCTAssertTrue(poll(5) { replaces.exists || tooLong.exists }, app.debugDescription)
-        if replaces.exists {
+        // The refusal wins: from a Friday afternoon the 9 rings run past the
+        // next Saturday, and the replace line shows beside it (simulator,
+        // 13:30 ET, Friday 2026-12-25).
+        if tooLong.exists {
+            XCTAssertFalse(app.buttons["save-exception"].isEnabled)
+        } else {
             XCTAssertTrue(replaces.label.contains("Save replaces it with"), replaces.label)
             XCTAssertTrue(app.buttons["save-exception"].isEnabled)
-        } else {
-            XCTAssertFalse(app.buttons["save-exception"].isEnabled)
         }
         // For the next days up to a weekday ring, an hour early, then back
         // to normal. On a Saturday the next day holds no ring, and the
