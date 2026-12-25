@@ -58,7 +58,10 @@ final class StepSkipUITests: AlarmsUITestCase {
         tapRow(more, in: app)
         XCTAssertTrue(app.buttons["menu-undo-skip-step"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["menu-skip-step"].exists)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        // Closed by a tap on the bar above the list, outside the menu: with
+        // Move to and Copy to the menu reaches up to where a tap at 12% of
+        // the window landed on Rename (CI, iOS 27, 2026-12-25).
+        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitForGone(app.buttons["menu-undo-skip-step"]), app.debugDescription)
 
         tapRow(undo, in: app)
@@ -74,16 +77,12 @@ final class StepSkipUITests: AlarmsUITestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(line, in: app)
         line.swipeRight()
-        // The swipe's own Skip, beside the row: the alarm's Done, Skip, and
-        // Delay line also has a Skip when its ring is the next (CI, 23:16 UTC,
+        // The swipe's own Skip, by its id: the alarm's Done, Skip, and Delay
+        // line also has a Skip when its ring is the next (CI, 23:16 UTC,
         // 2026-12-25).
-        let skips = app.buttons.matching(identifier: "Skip")
-        XCTAssertTrue(skips.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
-        let skip = skips.allElementsBoundByIndex.min {
-            abs($0.frame.midY - line.frame.midY) < abs($1.frame.midY - line.frame.midY)
-        }
-        XCTAssertNotNil(skip, app.debugDescription)
-        skip?.tap()
+        let skip = app.buttons["swipe-skip-step"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
+        skip.tap()
         XCTAssertTrue(waitFor(line, labelContaining: "Skipped this time"), line.label)
 
         // A tap on the circle of a skipped step checks it off.

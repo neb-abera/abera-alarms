@@ -854,11 +854,13 @@ struct AlarmStepRows: View {
                     Task { await model.undoStep(routine, cycle: cycle, step: ring.step) }
                 }
                 .tint(.blue)
+                .accessibilityIdentifier("swipe-undo-skip-step")
             } else if done == nil {
                 Button("Skip", systemImage: "forward") {
                     Task { await model.skipStep(routine, cycle: cycle, step: ring.step) }
                 }
                 .tint(.orange)
+                .accessibilityIdentifier("swipe-skip-step")
             }
         }
         // No long-press menu: holding a step lifts it to drag. The button
