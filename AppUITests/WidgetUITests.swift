@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Home Screen widgets, added and read through Springboard as on the
-/// phone: long-press the Home Screen, Edit, Add Widget, search for Alarms,
+/// phone: long-press the Home Screen, Edit, Add Widget, search for aberaTech,
 /// pick the widget. Each test reads the widget with the app open, taps it
 /// to open the app, then reads it again with the app closed.
 ///
@@ -133,7 +133,7 @@ final class WidgetUITests: XCTestCase {
     /// reads it again: the widget draws from the snapshot with no app running.
     private func check(_ app: XCUIApplication, shows texts: [String]) {
         // The empty state, when the widget cannot read the app group.
-        XCTAssertFalse(onHomeScreen("Open Alarms to load").waitForExistence(timeout: 5), "the widget read no snapshot")
+        XCTAssertFalse(onHomeScreen("Open aberaTech to load").waitForExistence(timeout: 5), "the widget read no snapshot")
         // 20 s was too short on the Xcode 27 runner (CI, 2026-12-14).
         for text in texts {
             XCTAssertTrue(

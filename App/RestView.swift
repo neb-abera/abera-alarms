@@ -147,7 +147,7 @@ final class RestModel {
         } else if show {
             guard ActivityAuthorizationInfo().areActivitiesEnabled else {
                 problem =
-                    "Live Activities are off for Alarms, so the rest is not on the Lock Screen. Settings > Apps > Alarms > Live Activities."
+                    "Live Activities are off for aberaTech, so the rest is not on the Lock Screen. Settings > Apps > aberaTech > Live Activities."
                 return
             }
             do {

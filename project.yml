@@ -108,7 +108,7 @@ targets:
     info:
       path: AlarmsWidget/Info.plist
       properties:
-        CFBundleDisplayName: Alarms
+        CFBundleDisplayName: aberaTech
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

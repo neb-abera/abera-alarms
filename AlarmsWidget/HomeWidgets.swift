@@ -77,7 +77,7 @@ enum WidgetText {
     }
 
     static let empty = "No alarm set"
-    static let unread = "Open Alarms to load your alarms"
+    static let unread = "Open aberaTech to load your alarms"
 }
 
 /// Counts down to the ring once a second within a day, and in words past it.
@@ -295,7 +295,7 @@ struct CountdownWidgetView: View {
     let entry: CountdownEntry
     @Environment(\.widgetFamily) private var family
 
-    private var emptyText: String { entry.loaded ? "No countdowns" : "Open Alarms to load your countdowns" }
+    private var emptyText: String { entry.loaded ? "No countdowns" : "Open aberaTech to load your countdowns" }
 
     var body: some View {
         if let countdown = entry.countdown {
