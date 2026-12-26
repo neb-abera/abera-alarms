@@ -27,6 +27,27 @@ extension RoutineSchedule {
         return rings
     }
 
+    /// What Until and Dates start from: the next real ring, as "For the next
+    /// ring" does (Neb, 2026-12-25, "1: the next real ring"). Until runs from
+    /// that ring's day to the planned time of the ring after it, so it takes
+    /// that one ring. Dates take that ring's day. At 23:00 a new Until
+    /// started today and ended at the alarm's own time, covering only a ring
+    /// that had rung, and Save stayed off (CI, 2026-12-25). Nil when nothing
+    /// rings in two years.
+    public func changeDefaults(after now: Date, exceptions: [RoutineException], calendar: Calendar) -> (
+        from: CivilDate, to: CivilDate, untilHour: Int, untilMinute: Int, dates: CivilDate
+    )? {
+        let zone = calendar.timeZone
+        let today = CivilDate(now, in: zone)
+        let rings = nextRings(2, from: today, after: now, exceptions: exceptions, calendar: calendar)
+        guard let first = rings.first else { return nil }
+        let day = CivilDate(first, in: zone)
+        guard rings.count == 2 else { return (day, day.adding(days: 1) ?? day, hour, minute, day) }
+        // The ring after it ends the change: "until" covers rings planned
+        // before that time on that day.
+        return (day, CivilDate(rings[1], in: zone), hour, minute, day)
+    }
+
     private func instant(midnightOf day: CivilDate, calendar: Calendar) -> Date? {
         calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day))
     }
@@ -59,7 +80,8 @@ extension RoutineException {
     public static func ringsProblem(
         _ rings: [Date], change: RoutineException, schedule: RoutineSchedule, calendar: Calendar
     ) -> String? {
-        guard !change.off, change.isWhole, let start = change.start, let end = change.end, start <= end else {
+        guard !rings.isEmpty, !change.off, change.isWhole, let start = change.start, let end = change.end, start <= end
+        else {
             return nil
         }
         let zone = calendar.timeZone
