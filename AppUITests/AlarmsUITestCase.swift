@@ -101,30 +101,28 @@ class AlarmsUITestCase: XCTestCase {
         return app
     }
 
-    /// Closes an open ⋯ menu with a tap outside the menu's own frame. A
-    /// fixed tap at 12% of the window landed on Rename once a step's menu
-    /// grew Move to and Copy to (CI, iOS 27, 2026-12-25). A tap on the
-    /// navigation bar landed on Undo Skip when the row sat near the top and
-    /// the menu covered the bar (simulator, 23:28, 2026-12-25).
+    /// Closes an open ⋯ menu with a tap on the navigation bar, at a point
+    /// clear of the menu and of the bar's own buttons. A tap in the list
+    /// went through to the rows behind the menu, and a fixed tap at 12% of
+    /// the window landed on Rename once a step's menu grew Move to and Copy
+    /// to (CI, iOS 27, 2026-12-25). A tap at the bar's middle landed on Undo
+    /// Skip when the row sat near the top and the menu covered the bar
+    /// (simulator, 23:28, 2026-12-25).
     func closeMenu(in app: XCUIApplication) {
-        let window = app.windows.firstMatch.frame
+        let bar = app.navigationBars.firstMatch
         let items = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'menu-'"))
             .allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
         let menu = items.map(\.frame).reduce(CGRect.null) { $0.union($1) }
-        let bar = app.tabBars.firstMatch
-        let floor = bar.exists && !bar.frame.isEmpty ? bar.frame.minY : window.maxY
-        // Above the menu where there is room below the status bar, else
-        // below it and above the tab bar.
-        let y: CGFloat
-        if menu.isNull {
-            y = window.minY + 120
-        } else if menu.minY - 40 > window.minY + 70 {
-            y = menu.minY - 40
-        } else {
-            y = min(menu.maxY + 40, floor - 20)
+        let controls = bar.buttons.allElementsBoundByIndex.filter(\.exists).map(\.frame)
+        let frame = bar.frame
+        let y = frame.minY + min(frame.height, 54) / 2
+        let clear = [0.5, 0.3, 0.7, 0.15, 0.85].map { frame.minX + frame.width * $0 }.first { x in
+            let point = CGPoint(x: x, y: y)
+            return !menu.insetBy(dx: -12, dy: -12).contains(point)
+                && !controls.contains { $0.insetBy(dx: -8, dy: -8).contains(point) }
         }
         let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-        origin.withOffset(CGVector(dx: window.midX, dy: y)).tap()
+        origin.withOffset(CGVector(dx: clear ?? frame.minX + 24, dy: y)).tap()
     }
 
     func open(_ tab: String, in app: XCUIApplication) {
