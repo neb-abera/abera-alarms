@@ -905,11 +905,14 @@ final class DayUITests: AlarmsUITestCase {
         let limited = app.switches["exception-limited"]
         reach(limited, in: app)
         limited.switches.firstMatch.tap()
-        // ISO weekday of today: Monday 1 to Sunday 7.
-        let weekday = (Calendar.current.component(.weekday, from: Date()) + 5) % 7 + 1
-        let only = app.buttons["exception-day-\(weekday)"]
-        reach(only, in: app)
-        XCTAssertEqual(only.value as? String, "On", app.debugDescription)
+        // One day, the day of Run's next real ring, which a new change starts
+        // from since 2026-12-25. Today's chip is not there once Run has rung.
+        let on = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'exception-day-' AND value == 'On'")
+        ).firstMatch
+        reach(on, in: app)
+        XCTAssertTrue(on.exists, app.debugDescription)
+        let only = app.buttons[on.identifier]
         only.tap()
         let save = app.buttons["save-exception"]
         XCTAssertFalse(save.isEnabled, "Save stays on for a change that covers no day")

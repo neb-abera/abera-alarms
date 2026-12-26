@@ -124,9 +124,10 @@ final class StepDragUITests: AlarmsUITestCase {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label != 'Delete Step'")).count,
             0, app.debugDescription)
         // The fields and buttons still take taps.
+        // Typed through the shared helper, which types again when the
+        // simulator drops keys under load ("Wash face n", 2026-12-25).
         let name = app.textFields["step-label-0"]
-        name.tap()
-        name.typeText(" now")
+        replace(name, with: "Wash face now", in: app)
         XCTAssertEqual(name.value as? String, "Wash face now")
         XCTAssertTrue(app.buttons["Move Down"].firstMatch.isEnabled)
     }

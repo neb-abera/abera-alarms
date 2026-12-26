@@ -10,31 +10,31 @@ final class StepPlaceUITests: AlarmsUITestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
     }
 
-    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
-        let bar = app.tabBars.firstMatch
-        for _ in 0..<8 {
-            guard !element.isHittable || (bar.exists && element.frame.maxY > bar.frame.minY - 8) else { break }
-            app.collectionViews.firstMatch.swipeUp()
-        }
+    /// A row whose id starts with `prefix` and is not `other`.
+    private func step(_ app: XCUIApplication, _ prefix: String, not other: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier != %@", prefix, other)).firstMatch
     }
 
+    // The list loads only the rows near the screen, so a row is reached
+    // before it is counted. A full-screen swipe also carried the toggle off
+    // the top at 12:29 (simulator, 2026-12-25), so rows are reached with
+    // the shared quarter-screen nudges.
     private func openSteps(_ app: XCUIApplication, _ label: String) {
         let toggle = app.descendants(matching: .any)["steps-toggle-\(label)"].firstMatch
         // The alarm may sit above or below the rows in view: Skincare sorts
         // above Morning before its 21:45 ring and below it after.
-        let list = app.collectionViews.firstMatch
-        for _ in 0..<4 where !toggle.exists { list.swipeDown() }
-        for _ in 0..<10 where !toggle.exists { list.swipeUp() }
+        reach(toggle, in: app)
+        if !toggle.exists { reach(toggle, in: app, above: true) }
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
-        scrollTo(toggle, in: app)
         if toggle.value as? String == "Closed" { tapRow(toggle, in: app) }
         XCTAssertTrue(poll(5) { toggle.value as? String == "Open" }, "\(label) steps did not open")
     }
 
     private func openPlace(_ app: XCUIApplication, step: String, _ item: String) {
         let more = first(app, "more-step-\(step)-")
+        reach(more, in: app)
         XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
-        scrollTo(more, in: app)
         tapRow(more, in: app)
         let menu = app.buttons[item]
         XCTAssertTrue(menu.waitForExistence(timeout: 5), app.debugDescription)
@@ -45,30 +45,35 @@ final class StepPlaceUITests: AlarmsUITestCase {
     func testCopyToPutsTheStepUnderAnotherAlarmAndKeepsTheOriginal() {
         let app = launch("-demo-steps", "-demo-skincare", tab: nil)
         openSteps(app, "Morning")
+        let original = first(app, "step-Take medication-")
+        XCTAssertTrue(original.waitForExistence(timeout: 10), app.debugDescription)
+        let underMorning = original.identifier
         openPlace(app, step: "Take medication", "menu-copy-step-to")
         let to = app.buttons["place-to-Skincare"]
-        scrollTo(to, in: app)
+        reach(to, in: app)
         to.tap()
         let after = app.buttons["place-after-Night cream"]
-        scrollTo(after, in: app)
+        reach(after, in: app)
         after.tap()
         // The new times are listed before Copy: 5 min after Night cream.
         let time = app.descendants(matching: .any)["place-time-Take medication"].firstMatch
-        scrollTo(time, in: app)
+        reach(time, in: app)
         XCTAssertTrue(time.waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["place-save"].tap()
         XCTAssertTrue(waitForGone(app.buttons["place-save"]), app.debugDescription)
 
         // Skincare's next ring is tonight before 21:45 and tomorrow after it,
         // when its steps start folded (CI, 23:09 UTC, 2026-12-25). Open them
-        // wherever the ring falls. The copy shows under it, and the original
-        // stays under Morning's.
+        // wherever the ring falls. The copy shows under it with its own id,
+        // and the original stays under Morning's.
         openSteps(app, "Skincare")
-        let copies = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'step-Take medication-'"))
-        XCTAssertTrue(poll(10) { copies.count == 2 }, "the original stays under Morning: \(copies.count)")
-        let stamps = Set((0..<copies.count).map { copies.element(boundBy: $0).identifier })
-        XCTAssertEqual(stamps.count, 2, "one under each alarm's ring: \(stamps)")
+        let copy = step(app, "step-Take medication-", not: underMorning)
+        reach(copy, in: app)
+        XCTAssertTrue(copy.waitForExistence(timeout: 10), "no copy under Skincare\n\(app.debugDescription)")
+        openSteps(app, "Morning")
+        let kept = app.descendants(matching: .any)[underMorning].firstMatch
+        reach(kept, in: app)
+        XCTAssertTrue(kept.waitForExistence(timeout: 10), "the original left Morning\n\(app.debugDescription)")
     }
 
     func testMoveToTakesTheStepOutOfItsAlarm() {
@@ -79,16 +84,20 @@ final class StepPlaceUITests: AlarmsUITestCase {
         let underMorning = before.identifier
         openPlace(app, step: "Beauty care", "menu-move-step-to")
         let to = app.buttons["place-to-Skincare"]
-        scrollTo(to, in: app)
+        reach(to, in: app)
         to.tap()
         app.buttons["place-save"].tap()
         XCTAssertTrue(waitForGone(app.buttons["place-save"]), app.debugDescription)
-        // One Beauty care, now under Skincare's next ring, not Morning's.
+        // Beauty care is now under Skincare's next ring, with its own id.
         openSteps(app, "Skincare")
-        let beauty = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'step-Beauty care-'"))
-        XCTAssertTrue(
-            poll(10) { beauty.count == 1 && beauty.element(boundBy: 0).identifier != underMorning },
-            "Beauty care left Morning: \(beauty.count)")
+        let moved = step(app, "step-Beauty care-", not: underMorning)
+        reach(moved, in: app)
+        XCTAssertTrue(moved.waitForExistence(timeout: 10), "Beauty care is not under Skincare\n\(app.debugDescription)")
+        // And gone from Morning, whose other step sits where it was.
+        openSteps(app, "Morning")
+        let medication = first(app, "step-Take medication-")
+        reach(medication, in: app)
+        XCTAssertTrue(medication.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)[underMorning].exists, "Beauty care stayed under Morning")
     }
 }
