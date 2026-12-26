@@ -591,6 +591,11 @@ struct RoutineEditor: View {
                     Text(error).foregroundStyle(.red)
                 }
             }
+            // Edit mode always on puts a ≡ handle on every step, with no
+            // Reorder button and no extra tap (Neb's option A, 2026-12-25).
+            // Only the steps can move, and no row can be deleted from a red
+            // circle. Set on the Form: a list reads edit mode at its own level.
+            .environment(\.editMode, .constant(.active))
             .navigationTitle(separating != nil ? "Separate Alarm" : routine == nil ? "Add Alarm" : "Edit Alarm")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

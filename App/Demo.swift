@@ -80,6 +80,7 @@
             if arguments.contains("-demo-ring-soon") { initial.routines.append(gym(now: Date())) }
             if arguments.contains("-demo-alternate") { initial.routines.append(night(now: Date())) }
             if arguments.contains("-demo-skincare") { initial.routines.append(skincare(now: Date())) }
+            if arguments.contains("-demo-night-routine") { initial.routines.append(nightRoutine(now: AppClock.now)) }
             if arguments.contains("-demo-weekly") { initial.routines.append(weekly(now: Date())) }
             if arguments.contains("-demo-step-rang") { initial.routines.append(floss(now: Date())) }
             if arguments.contains("-demo-heard"), let floss = initial.routines.first(where: { $0.label == "Floss" }) {
@@ -376,6 +377,25 @@
                 steps: steps.enumerated().map { index, step in
                     RoutineStep(
                         id: UUID(uuidString: String(format: "00000000-0000-4000-8000-0000000000a%d", index + 1))!,
+                        label: step.0, offsetMinutes: step.1, everyDays: step.2,
+                        startsOn: step.2 > 1 ? StepDays.text(now) : nil)
+                })
+        }
+
+        /// Neb's night routine as abera.tech held it at 21:45 on 2026-12-21,
+        /// 9 steps, for the editor's long drags (option A, 2026-12-25).
+        static func nightRoutine(now: Date) -> Routine {
+            let steps: [(String, Int, Int)] = [
+                ("Wash face", 1, 1), ("Hyaluronic cream", 3, 1), ("Tretinoin cream, on dry skin", 24, 2),
+                ("Under eye cream", 5, 1), ("Murad moisturizer (purple jar)", 3, 1), ("Lip night cream", 1, 1),
+                ("rogaine & conditioner", 5, 1), ("body lotion", 5, 1), ("Feet care", 5, 1),
+            ]
+            return Routine(
+                id: UUID(uuidString: "00000000-0000-4000-8000-0000000000b0")!, label: "night routine",
+                hour: 21, minute: 30, days: [1, 2, 3, 4, 5, 6, 7],
+                steps: steps.enumerated().map { index, step in
+                    RoutineStep(
+                        id: UUID(uuidString: String(format: "00000000-0000-4000-8000-0000000000b%d", index + 1))!,
                         label: step.0, offsetMinutes: step.1, everyDays: step.2,
                         startsOn: step.2 > 1 ? StepDays.text(now) : nil)
                 })

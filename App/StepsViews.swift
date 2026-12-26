@@ -2,6 +2,7 @@ import AlarmCore
 import PhotosUI
 import SwiftUI
 import UIKit
+import os
 
 /// The steps of a routine in its editor: each with a label and its time
 /// after the item before it, typed as a number with its unit.
@@ -48,9 +49,16 @@ struct StepsEditorSection: View {
                     }
                     .buttonStyle(.borderless)
                 }
+                // A step's own Delete button deletes it. In the always-on
+                // edit mode below, a red delete circle would be a second way.
+                .deleteDisabled(true)
             }
-            .onDelete { steps.remove(atOffsets: $0) }
-            .onMove { steps.move(fromOffsets: $0, toOffset: $1) }
+            .onMove { source, destination in
+                // Logged, so a test run shows whether a drag reached the list.
+                Logger(subsystem: "tech.abera.alarms", category: "editor")
+                    .notice("step move \(Array(source), privacy: .public) to \(destination, privacy: .public)")
+                steps.move(fromOffsets: source, toOffset: destination)
+            }
             Button {
                 steps.append(EditableStep(label: "", after: TimeSpan(5, .minutes)))
             } label: {
@@ -88,7 +96,7 @@ struct StepsEditorSection: View {
             Text(
                 steps.isEmpty
                     ? "A step rings after the alarm, such as Take medication 5 minutes later. Check one off and it does not ring that day. The next day every step is set again."
-                    : "Each step rings its time after the one above it. A step every 2 days rings every other day from its first day, and on a day it does not ring it takes no time. Check one off and it does not ring until the next time the alarm rings. Move Up and Move Down change the order, and each step keeps its own time after the one above it."
+                    : "Each step rings its time after the one above it. A step every 2 days rings every other day from its first day, and on a day it does not ring it takes no time. Check one off and it does not ring until the next time the alarm rings. Drag a step by its ≡ handle, or use Move Up and Move Down, to change the order. Each step keeps its own time after the one above it."
             )
         }
     }
