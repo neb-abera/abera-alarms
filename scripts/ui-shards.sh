@@ -71,11 +71,13 @@ WARM_UP=WarmUpUITests
 # On 2026-12-25 the aberaTech app's 31 UI tests moved in as SiteUITests,
 # about 12 minutes by their times on the aberaTech app's CI. A third went
 # to each of three shards with room.
-SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/2 EditorWidthUITests LargeTextUITests SiteUITests:1/3
-mixed only AlarmsUITests:2/2 DecimalHoursUITests:1/2 SiteUITests:2/3 StepPlaceUITests
+# On 2026-12-25 StepDragUITests put steps at 59.1 minutes. No shard had 5
+# minutes free, so its 5 tests went in thirds to mixed, screens, and steps.
+SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/2 EditorWidthUITests LargeTextUITests SiteUITests:1/3 StepDragUITests:2/3
+mixed only AlarmsUITests:2/2 DecimalHoursUITests:1/2 SiteUITests:2/3 StepPlaceUITests StepDragUITests:1/3
 system only DayUITests:1/2 LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 DecimalHoursUITests:2/2 HeardAtUITests
 alarms only DayUITests:2/2 StepsUITests:1/3 WidgetUITests SiteUITests:3/3
-steps skip AlarmsUITests EditorWidthUITests LargeTextUITests DecimalHoursUITests DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 StepsUITests:1/3 WidgetUITests SiteUITests StepPlaceUITests HeardAtUITests}"
+steps skip AlarmsUITests EditorWidthUITests LargeTextUITests DecimalHoursUITests DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 StepsUITests:1/3 WidgetUITests SiteUITests StepPlaceUITests HeardAtUITests StepDragUITests:1/3 StepDragUITests:2/3}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3

@@ -25,9 +25,16 @@ final class StepDragUITests: AlarmsUITestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
     }
 
-    /// The ≡ handle of the step named `name`: "Reorder <name>".
+    /// The ≡ handle in the card of the step named `name`. iOS 26 names the
+    /// handle "Reorder <name>". iOS 27 names it from another text in the
+    /// card, "Reorder After night routine" (CI run 51887047230). So the
+    /// handle is found in the card whose name field holds `name`.
     private func handle(named name: String, in app: XCUIApplication) -> XCUIElement {
-        app.buttons["Reorder \(name)"].firstMatch
+        let isName = NSPredicate(
+            format: "elementType == %d AND value == %@",
+            XCUIElement.ElementType.textField.rawValue, name)
+        let card = app.cells.containing(isName).firstMatch
+        return card.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'")).firstMatch
     }
 
     private func openNightEditor(_ arguments: String...) -> XCUIApplication {
@@ -134,7 +141,7 @@ final class StepDragUITests: AlarmsUITestCase {
 
     /// At the largest text each card is taller than the screen. The handle
     /// scrolls into view and is not covered or cut off. A first run found
-    /// "Reorder Wash face" not hittable before any scroll: it was out of view.
+    /// Wash face's handle not hittable before any scroll: it was out of view.
     func testAtTheLargestTextTheHandleScrollsIntoViewUncovered() {
         let app = openNightEditor("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL")
         let wash = handle(named: "Wash face", in: app)
