@@ -37,12 +37,16 @@ final class StepSkipUITests: AlarmsUITestCase {
         XCTAssertTrue(check.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(check, in: app)
         let more = first(app, "more-step-Take medication-")
+        // Undo puts back the line as it was. Before 6:05 it says the step
+        // rings, after 6:05 that it rang (CI at 06:40 UTC, 2026-12-26).
+        let line = first(app, "step-Take medication-")
+        XCTAssertTrue(line.waitForExistence(timeout: 5), app.debugDescription)
+        let before = line.label
         tapRow(more, in: app)
         let skip = app.buttons["menu-skip-step"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
         skip.tap()
 
-        let line = first(app, "step-Take medication-")
         XCTAssertTrue(waitFor(line, labelContaining: "Skipped this time"), line.label)
         XCTAssertTrue(line.label.contains("Does not ring"), line.label)
         // The circle stays Done: it checks the step off.
@@ -63,8 +67,7 @@ final class StepSkipUITests: AlarmsUITestCase {
         XCTAssertTrue(undoInMenu.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["menu-skip-step"].exists)
         undoInMenu.tap()
-        XCTAssertTrue(waitFor(line, labelContaining: "Ring"), line.label)
-        XCTAssertFalse(line.label.contains("Skipped"), line.label)
+        XCTAssertTrue(poll(5) { line.label == before }, "\(line.label), was \(before)")
         XCTAssertTrue(waitForGone(undo), app.debugDescription)
 
         // Skipped again, the row's own Undo takes it back too.
@@ -73,8 +76,7 @@ final class StepSkipUITests: AlarmsUITestCase {
         skip.tap()
         XCTAssertTrue(waitFor(line, labelContaining: "Skipped this time"), line.label)
         tapRow(undo, in: app)
-        XCTAssertTrue(waitFor(line, labelContaining: "Ring"), line.label)
-        XCTAssertFalse(line.label.contains("Skipped"), line.label)
+        XCTAssertTrue(poll(5) { line.label == before }, "\(line.label), was \(before)")
         XCTAssertTrue(waitForGone(undo), app.debugDescription)
     }
 
