@@ -20,15 +20,26 @@ final class TabLayoutUITests: AlarmsUITestCase {
     }
 
     /// Swipes the tab's content up from just above the tab bar until it
-    /// stops moving.
+    /// stops moving: the lowest text ends at the same place after one more
+    /// round of swipes. Ten swipes left the Agenda at "Sat 2 Jan",
+    /// mid list, and a read 1 s after the last swipe caught its last line
+    /// still settling (CI, Xcode 27, 2026-12-26).
     private func scrollToEnd(_ app: XCUIApplication) {
         let window = app.windows.firstMatch
         let bar = tabBar(app)
         let from = window.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: window.frame.midX, dy: bar.minY - 40))
         let to = from.withOffset(CGVector(dx: 0, dy: -200))
-        for _ in 0..<10 { from.press(forDuration: 0.05, thenDragTo: to) }
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        var last: CGFloat?
+        for round in 0..<6 {
+            for _ in 0..<(round == 0 ? 10 : 3) { from.press(forDuration: 0.05, thenDragTo: to) }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            // The place only: a countdown's text changes while it stands still.
+            let now = lowestText(app)?.frame.maxY
+            print("TabLayout scroll round \(round): lowest text ends at \(now ?? -1)")
+            if let now, let last, abs(now - last) < 1 { return }
+            last = now
+        }
     }
 
     /// The text that reaches lowest on screen, out of the tab bar's own,
@@ -49,7 +60,7 @@ final class TabLayoutUITests: AlarmsUITestCase {
             guard node.elementType == .staticText else { continue }
             let frame = node.frame
             let tabLabel =
-                ["Agenda", "Alarms", "Timer", "Calendar", "Countdowns"].contains(node.label)
+                ["Agenda", "Alarms", "Timer", "Calendar", "More"].contains(node.label)
                 && bar.contains(CGPoint(x: frame.midX, y: frame.midY))
             if !frame.isEmpty && frame.minY < window.maxY && frame.maxY > 0 && !tabLabel {
                 texts.append((node.label, frame))

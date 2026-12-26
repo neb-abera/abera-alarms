@@ -344,7 +344,7 @@ final class WorkoutModel {
             }
             guard ActivityAuthorizationInfo().areActivitiesEnabled else {
                 problem =
-                    "Live Activities are off for Alarms, so the timer is not on the Lock Screen. Settings > Apps > Alarms > Live Activities."
+                    "Live Activities are off for aberaTech, so the timer is not on the Lock Screen. Settings > Apps > aberaTech > Live Activities."
                 return
             }
             do {

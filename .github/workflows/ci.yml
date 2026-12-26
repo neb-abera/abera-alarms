@@ -198,7 +198,7 @@ jobs:
     needs: [plan, paths]
     if: "!cancelled()"
     runs-on: ${{ (github.event_name == 'pull_request' && (matrix.legacy || needs.paths.outputs.app == 'false') || matrix.legacy && needs.plan.outputs.skip-26 == 'true' || !matrix.legacy && needs.plan.outputs.skip-27 == 'true') && 'ubuntu-26.04' || matrix.runner }}
-    timeout-minutes: 80
+    timeout-minutes: 95
     env:
       SKIP: ${{ github.event_name == 'pull_request' && (matrix.legacy || needs.paths.outputs.app == 'false') || matrix.legacy && needs.plan.outputs.skip-26 == 'true' || !matrix.legacy && needs.plan.outputs.skip-27 == 'true' }}
     strategy:
@@ -281,6 +281,10 @@ jobs:
         if: env.SKIP != 'true' && matrix.core
         run: swift test --package-path Packages/AlarmCore
 
+      - name: AberaCore tests on macOS (the CryptoKit path)
+        if: env.SKIP != 'true' && matrix.core
+        run: swift test --package-path Packages/AberaCore
+
       - name: build, then run one shard of the UI tests in the simulator
         if: env.SKIP != 'true'
         # The whole suite in one job, 2026-11-30: boot 2 to 5 minutes, build
@@ -299,7 +303,11 @@ jobs:
         # in its rerun, so the tests went to four shards, and
         # scripts/ui-shards.sh fails when a shard's recorded time passes 80%
         # of this limit.
-        timeout-minutes: 70
+        # On 2026-12-25 every shard sat within 1 minute of its 56, and the
+        # step drag tests had no room. A sixth shard would wait for one of
+        # the 5 macOS runners GitHub Free allows, about 50 minutes on every
+        # pull request. The limit went to 80 minutes, so 64 by the 80% rule.
+        timeout-minutes: 80
         env:
           SHARD: ${{ matrix.shard }}
         run: scripts/test-app.sh "$SHARD"

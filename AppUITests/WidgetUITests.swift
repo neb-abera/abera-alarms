@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Home Screen widgets, added and read through Springboard as on the
-/// phone: long-press the Home Screen, Edit, Add Widget, search for Alarms,
+/// phone: long-press the Home Screen, Edit, Add Widget, search for aberaTech,
 /// pick the widget. Each test reads the widget with the app open, taps it
 /// to open the app, then reads it again with the app closed.
 ///
@@ -68,12 +68,14 @@ final class WidgetUITests: XCTestCase {
         let search = springboard.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "no widget search:\n\(springboard.debugDescription)")
         search.tap()
-        search.typeText("Alarms")
+        // The gallery lists the app by its Home Screen name, aberaTech since
+        // the two apps became one (2026-12-25). "Alarms" found nothing then.
+        search.typeText("aberaTech")
         // The app's own row in the results, not the Clock app's alarm widget.
-        let row = springboard.cells.matching(NSPredicate(format: "label == 'Alarms'")).firstMatch
-        let fallback = springboard.buttons.matching(NSPredicate(format: "label == 'Alarms'")).firstMatch
+        let row = springboard.cells.matching(NSPredicate(format: "label ==[c] 'aberaTech'")).firstMatch
+        let fallback = springboard.buttons.matching(NSPredicate(format: "label ==[c] 'aberaTech'")).firstMatch
         XCTAssertTrue(
-            poll(10) { row.exists || fallback.exists }, "no Alarms in the search:\n\(springboard.debugDescription)")
+            poll(10) { row.exists || fallback.exists }, "no aberaTech in the search:\n\(springboard.debugDescription)")
         (row.exists ? row : fallback).tap()
 
         // One widget size per page: Next alarm first, then Countdown. A
@@ -131,7 +133,8 @@ final class WidgetUITests: XCTestCase {
     /// reads it again: the widget draws from the snapshot with no app running.
     private func check(_ app: XCUIApplication, shows texts: [String]) {
         // The empty state, when the widget cannot read the app group.
-        XCTAssertFalse(onHomeScreen("Open Alarms to load").waitForExistence(timeout: 5), "the widget read no snapshot")
+        XCTAssertFalse(
+            onHomeScreen("Open aberaTech to load").waitForExistence(timeout: 5), "the widget read no snapshot")
         // 20 s was too short on the Xcode 27 runner (CI, 2026-12-14).
         for text in texts {
             XCTAssertTrue(

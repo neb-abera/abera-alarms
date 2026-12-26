@@ -20,8 +20,10 @@ public enum RingClock {
         if let cycle = AlarmList.underWay(routine, in: state, now: now, calendar: calendar) {
             let checked = Set(state.routineCompletions.map(\.stepKey))
             let left = cycle.steps.filter { !checked.contains($0.key) }.count
-            return "Rang " + rang(cycle, routine, state, now: now, calendar: calendar) + ", "
-                + (left == 1 ? "1 step to go" : "\(left) steps to go")
+            let togo = left == 1 ? "1 step to go" : "\(left) steps to go"
+            // Heard, or rang unheard, as a fact (Neb's pick A, 2026-12-22).
+            if let heard = cycle.heardText(in: state, now: now, calendar: calendar) { return heard + ", " + togo }
+            return "Rang " + rang(cycle, routine, state, now: now, calendar: calendar) + ", " + togo
         }
         guard let next = Reconciler.nextRing(of: routine, in: state, now: now, calendar: calendar) else { return nil }
         let countdown =

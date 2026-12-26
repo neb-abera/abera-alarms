@@ -60,6 +60,15 @@ struct RoutinesView: View {
         }
     }
 
+    /// A step being moved or copied to another alarm or place.
+    struct Placing: Identifiable {
+        var step: RoutineStep
+        var source: Routine
+        var kind: StepMoves.Kind
+        var id: String { step.id.uuidString + kind.rawValue }
+    }
+    @State private var placing: Placing?
+
     /// A step about to become an alarm of its own.
     struct Separating: Identifiable {
         var step: RoutineStep
@@ -264,6 +273,9 @@ struct RoutinesView: View {
             .sheet(item: $moving) { move in
                 MakeStepSheet(model: model, child: move.child, parent: move.parent)
             }
+            .sheet(item: $placing) { placing in
+                StepPlaceSheet(model: model, step: placing.step, source: placing.source, kind: placing.kind)
+            }
             .sheet(item: $separating) { separating in
                 RoutineEditor(model: model, routine: nil, separating: separating)
             }
@@ -273,7 +285,7 @@ struct RoutinesView: View {
                     editing: changing.editing, schedule: routine.schedule, routineDays: routine.days,
                     steps: routine.steps.map { .init(id: $0.id, label: $0.label, offsetMinutes: $0.offsetMinutes) },
                     others: routine.exceptions,
-                    save: { exception in Task { await model.saveException(routine, exception) } },
+                    save: { changes in Task { await model.saveExceptions(routine, changes) } },
                     delete: { id in Task { await model.deleteException(routine, id: id) } })
             }
             .sheet(
@@ -304,6 +316,7 @@ struct RoutinesView: View {
             change: { step in changing = .new(routine, step: step) },
             openStep: { cycle, ring in openedStep = StepOpened(routine: routine, cycle: cycle, ring: ring) },
             separate: { step in separating = Separating(step: step, parent: routine) },
+            place: { step, kind in placing = Placing(step: step, source: routine, kind: kind) },
             checklist: { checklist = routine },
             delete: { Task { await model.delete(.routines([routine])) } },
             openChange: { exception in changing = Changing(routine: routine, editing: .existing(exception)) })
@@ -578,6 +591,11 @@ struct RoutineEditor: View {
                     Text(error).foregroundStyle(.red)
                 }
             }
+            // Edit mode always on puts a ≡ handle on every step, with no
+            // Reorder button and no extra tap (Neb's option A, 2026-12-25).
+            // Only the steps can move, and no row can be deleted from a red
+            // circle. Set on the Form: a list reads edit mode at its own level.
+            .environment(\.editMode, .constant(.active))
             .navigationTitle(separating != nil ? "Separate Alarm" : routine == nil ? "Add Alarm" : "Edit Alarm")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -606,7 +624,7 @@ struct RoutineEditor: View {
                 ExceptionSheet(
                     editing: editing, schedule: draft.schedule, routineDays: days.sorted(), steps: changeTargets,
                     others: exceptions,
-                    save: { exception in exceptions = RoutineException.saving(exception, in: exceptions) },
+                    save: { changes in exceptions = changes },
                     delete: { id in exceptions.removeAll { $0.id == id } })
             }
             .onAppear { model.clearRoutineError() }

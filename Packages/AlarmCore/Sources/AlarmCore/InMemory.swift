@@ -258,11 +258,13 @@ public actor FakeAlertsServer: HTTPTransport {
         public var completedAt: Date
         public var note: String?
         public var photo: Data?
+        public var status: RoutineCompletion.Status
 
         public init(
             id: UUID, routineId: UUID, stepId: UUID, cycle: String, completedAt: Date, note: String? = nil,
-            photo: Data? = nil
+            photo: Data? = nil, status: RoutineCompletion.Status = .done
         ) {
+            self.status = status
             self.id = id
             self.routineId = routineId
             self.stepId = stepId
@@ -284,7 +286,7 @@ public actor FakeAlertsServer: HTTPTransport {
         state.routineCompletions = completions.map {
             RoutineCompletion(
                 routineId: $0.routineId, stepId: $0.stepId, cycle: $0.cycle, completedAt: $0.completedAt, id: $0.id,
-                note: $0.note, hasPhoto: $0.photo != nil)
+                note: $0.note, hasPhoto: $0.photo != nil, status: $0.status)
         }
     }
 
@@ -292,6 +294,7 @@ public actor FakeAlertsServer: HTTPTransport {
         var note: String?
         var photo: String?
         var completedAt: Date?
+        var status: String?
     }
 
     private struct OutcomeRequest: Decodable {
@@ -362,7 +365,14 @@ public actor FakeAlertsServer: HTTPTransport {
             guard let data = request.httpBody,
                 let body = try? ServerDates.decoder().decode(CompletionRequest.self, from: data)
             else { return respond(request, 400, Data()) }
-            var photo: Data? = existing.flatMap { completions[$0].photo }
+            // Absent is done, as from a phone before Skip. abera.tech refuses anything else.
+            guard let status = RoutineCompletion.Status(rawValue: body.status ?? "done") else {
+                return respond(request, 400, Data(#"{"errors":{"status":["done or skipped."]}}"#.utf8))
+            }
+            if status == .skipped, let text = body.photo, !text.isEmpty {
+                return respond(request, 400, Data(#"{"errors":{"photo":["A skipped step has no photo."]}}"#.utf8))
+            }
+            var photo: Data? = status == .skipped ? nil : existing.flatMap { completions[$0].photo }
             if let text = body.photo {
                 if text.isEmpty {
                     photo = nil
@@ -377,7 +387,7 @@ public actor FakeAlertsServer: HTTPTransport {
             }
             let stored = StoredCompletion(
                 id: existing.map { completions[$0].id } ?? UUID(), routineId: routineId, stepId: stepId, cycle: cycle,
-                completedAt: body.completedAt ?? now(), note: body.note, photo: photo)
+                completedAt: body.completedAt ?? now(), note: body.note, photo: photo, status: status)
             if let existing { completions[existing] = stored } else { completions.append(stored) }
         }
         publishCompletions()
@@ -419,8 +429,8 @@ public actor FakeAlertsServer: HTTPTransport {
                                 acknowledgedAt: acknowledged[step.key],
                                 completion: done.map {
                                     RoutineHistory.Completion(
-                                        id: $0.id, completedAt: $0.completedAt, note: $0.note, hasPhoto: $0.photo != nil
-                                    )
+                                        id: $0.id, completedAt: $0.completedAt, note: $0.note,
+                                        hasPhoto: $0.photo != nil, status: $0.status)
                                 })
                         },
                         outcome: state.routineOutcomes.first {
@@ -503,12 +513,30 @@ public actor FakeAlertsServer: HTTPTransport {
         case ("GET", "/api/alerts/status"):
             break
         case ("POST", "/api/alerts/ack") where key.hasPrefix(DesiredAlarm.routinePrefix):
-            guard let index = state.routineRings.firstIndex(where: { $0.key == key }) else {
+            // abera.tech lists each ring of a routine for its stop window.
+            // This server lists only the rings a test set, so a ring of one
+            // of its routines counts as listed too. Without that a stop in
+            // the demo answered 404 and the phone dropped it: "Heard at"
+            // never showed (HeardAtUITests, simulator, 2026-12-25).
+            let index = state.routineRings.firstIndex(where: { $0.key == key })
+            let routineID =
+                RoutineCycle.parseParentKey(key)?.routineID ?? RoutineCycle.parseStepKey(key)?.routineID
+            guard index != nil || state.routines.contains(where: { $0.id == routineID }) else {
                 return respond(request, 404, Data())
             }
-            state.routineRings[index].acknowledged = true
-            state.routineRings[index].acknowledgedAt = Date()
-            state.routineRings[index].acknowledgedVia = body["via"]
+            // The phone's stop time counts between the ring and now, as on
+            // abera.tech. The first stop of a ring stands.
+            let ring = index.map { state.routineRings[$0] }
+            let sent = body["at"].flatMap(ServerDates.parse)
+            let at = sent.flatMap { $0 >= (ring?.alertAt ?? .distantPast) && $0 <= now() ? $0 : nil } ?? now()
+            if let index, let ring {
+                state.routineRings[index].acknowledged = true
+                state.routineRings[index].acknowledgedAt = ring.acknowledgedAt ?? at
+                state.routineRings[index].acknowledgedVia = ring.acknowledgedVia ?? body["via"]
+            }
+            if state.stop(of: key) == nil {
+                state.routineStops.append(RoutineStop(key: key, at: at, via: body["via"] ?? "phone"))
+            }
             acknowledgements.append(key)
         case ("POST", "/api/alerts/ack") where noted != nil:
             state.alerts[noted!.0].notifications[noted!.1].acknowledged = true

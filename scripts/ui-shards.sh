@@ -62,16 +62,22 @@ WARM_UP=WarmUpUITests
 # tests were cut into four shards of about 50 minutes each, by time.
 # The two delayed-ring tests wait out 4 to 7 minutes each (2026-12-19), so
 # they run with the system shard's rings.
+# HeardAtUITests waits out a real ring too (2026-12-25).
 # On 2026-12-22 main's tests plus LeaveAtOnceUITests put steps at 56.4
 # minutes, over its 56. One of LeaveAtOnce's three rings runs in system.
 # The same day all four Xcode 27 shards sat within 1.5 minutes of their
 # 56, so a fifth shard, alarms, took a share of each, by time: 46.6 to 48.0
 # minutes each by the recorded times (abera-alarms #116).
-SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/2 EditorWidthUITests LargeTextUITests
-mixed only AlarmsUITests:2/2 DecimalHoursUITests:1/2
-system only DayUITests:1/2 LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 DecimalHoursUITests:2/2
-alarms only DayUITests:2/2 StepsUITests:1/3 WidgetUITests
-steps skip AlarmsUITests EditorWidthUITests LargeTextUITests DecimalHoursUITests DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 StepsUITests:1/3 WidgetUITests}"
+# On 2026-12-25 the aberaTech app's 31 UI tests moved in as SiteUITests,
+# about 12 minutes by their times on the aberaTech app's CI. A third went
+# to each of three shards with room.
+# On 2026-12-25 StepDragUITests put steps at 59.1 minutes. No shard had 5
+# minutes free, so its 5 tests went in thirds to mixed, screens, and steps.
+SHARDS="${UI_SHARDS:-screens only AlarmsUITests:1/2 EditorWidthUITests LargeTextUITests SiteUITests:1/3 StepDragUITests:2/3
+mixed only AlarmsUITests:2/2 DecimalHoursUITests:1/2 SiteUITests:2/3 StepPlaceUITests StepDragUITests:1/3
+system only DayUITests:1/2 LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 DecimalHoursUITests:2/2 HeardAtUITests
+alarms only DayUITests:2/2 StepsUITests:1/3 WidgetUITests SiteUITests:3/3
+steps skip AlarmsUITests EditorWidthUITests LargeTextUITests DecimalHoursUITests DayUITests LockScreenUITests DelayRingUITests TabLayoutUITests LeaveAtOnceUITests:1/3 StepsUITests:1/3 WidgetUITests SiteUITests StepPlaceUITests HeardAtUITests StepDragUITests:1/3 StepDragUITests:2/3}"
 # 60 tests took 30 minutes on the slowest run of 2026-11-30.
 MAX_TESTS="${UI_SHARDS_MAX_TESTS:-80}"
 MAX_RERUN=3

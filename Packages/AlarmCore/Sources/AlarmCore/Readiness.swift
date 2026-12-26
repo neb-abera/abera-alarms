@@ -71,7 +71,7 @@ public enum Readiness {
             checks.append(
                 .init(
                     kind: .alarms, severity: .blocking, title: "Alarms are off for this app",
-                    detail: "Nothing rings on this phone. Settings > Apps > Alarms > Alarms, on.",
+                    detail: "Nothing rings on this phone. Settings > Apps > aberaTech > Alarms, on.",
                     fix: .allowAlarms))
         }
         if !inputs.backgroundRefresh {
@@ -79,7 +79,7 @@ public enum Readiness {
                 .init(
                     kind: .backgroundRefresh, severity: .blocking, title: "Background App Refresh is off",
                     detail:
-                        "The phone gets new and moved alarms only while the app is open. Settings > Apps > Alarms > Background App Refresh, on.",
+                        "The phone gets new and moved alarms only while the app is open. Settings > Apps > aberaTech > Background App Refresh, on.",
                     fix: .openSettings))
         }
         if inputs.testHeardAt == nil {

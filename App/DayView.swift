@@ -24,6 +24,7 @@ struct DayView: View {
         case travel
         case event(EditRequest)
         case change(RoutinesView.Changing)
+        case place(RoutinesView.Placing)
 
         var id: String {
             switch self {
@@ -33,6 +34,7 @@ struct DayView: View {
             case .travel: "travel"
             case .event(let request): "event-" + request.id
             case .change(let changing): "change-" + changing.id
+            case .place(let placing): "place-" + placing.id
             }
         }
     }
@@ -138,13 +140,15 @@ struct DayView: View {
                     TravelSettingsView(model: model)
                 case .event(let request):
                     EventEditor(model: model, alert: request.alert, asksLead: request.asksLead)
+                case .place(let placing):
+                    StepPlaceSheet(model: model, step: placing.step, source: placing.source, kind: placing.kind)
                 case .change(let changing):
                     let routine = model.routines.first { $0.id == changing.routine.id } ?? changing.routine
                     ExceptionSheet(
                         editing: changing.editing, schedule: routine.schedule, routineDays: routine.days,
                         steps: routine.steps.map { .init(id: $0.id, label: $0.label, offsetMinutes: $0.offsetMinutes) },
                         others: routine.exceptions,
-                        save: { exception in Task { await model.saveException(routine, exception) } },
+                        save: { changes in Task { await model.saveExceptions(routine, changes) } },
                         delete: { id in Task { await model.deleteException(routine, id: id) } })
                 }
             }
@@ -166,7 +170,9 @@ struct DayView: View {
                     openStep: { cycle, ring in
                         sheet = .step(RoutinesView.StepOpened(routine: routine, cycle: cycle, ring: ring))
                     },
-                    separate: { _ in sheet = .edit(routine) }),
+                    separate: { _ in sheet = .edit(routine) },
+                    place: { step, kind in sheet = .place(RoutinesView.Placing(step: step, source: routine, kind: kind))
+                    }),
                 normal: normal, conflicts: item.conflicts, stepConflicts: steps[cycle.key] ?? [:],
                 conflictID: item.id, sounds: item.sounds, ticking: onScreen)
         case .step, .resting:

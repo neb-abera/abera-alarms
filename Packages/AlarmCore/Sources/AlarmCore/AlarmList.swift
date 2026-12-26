@@ -64,12 +64,15 @@ public enum AlarmList {
     /// ring starts from the default again. A ring whose steps are `flagged`,
     /// one ringing during a meeting, opens by default whatever its day, so
     /// the flag and its fixes show: tomorrow's clash sat under closed steps
-    /// on the Agenda in the evening (CI, 2026-12-22).
+    /// on the Agenda in the evening (CI, 2026-12-22). A `skipped` ring's
+    /// steps fold under its Skipped line, since none of them rings (Neb's
+    /// pick 5A, 2026-12-22).
     public static func isOpen(
         _ routine: Routine, cycle: RoutineCycle?, now: Date, calendar: Calendar, choices: [String: Bool],
-        flagged: Bool = false
+        flagged: Bool = false, skipped: Bool = false
     ) -> Bool {
         if let cycle, let chosen = choices[cycle.key] { return chosen }
+        if skipped { return false }
         return (flagged && routine.enabled && cycle != nil)
             || openByDefault(routine, cycle: cycle, now: now, calendar: calendar)
     }

@@ -256,6 +256,7 @@ final class AppModel {
             pairingError = Self.describe(error)
         } else {
             paired = true
+            PushDelegate.askForNotifications()
             await PushRegistration.shared.send()
         }
     }
@@ -491,9 +492,10 @@ final class AppModel {
         case .routines(let gone):
             await changeRoutines(gone.map { .delete(id: $0.id) }, stopOnRefusal: gone.count == 1)
         case .step(let step, let parent):
-            // The step after it keeps its time.
+            // The steps after it close its gap, as on a move (Neb's pick 4A,
+            // 2026-12-22): each keeps its own minutes after the step above.
             var draft = parent.draft
-            draft.steps = RoutineChaining.remove(step.id, from: parent.steps)
+            draft.steps = StepMoves.leaving(step.id, from: parent.steps)
             await saveRoutine(id: parent.id, draft)
         case .countdown(let countdown):
             await deleteCountdown(countdown)
@@ -625,14 +627,35 @@ final class AppModel {
         _ routine: Routine, cycle: RoutineCycle, step: RoutineStep, note: String? = nil, photo: Data? = nil,
         removePhoto: Bool = false
     ) async {
+        // A skipped step checked off is done now, not when it was skipped.
+        let earlier = completion(routine, cycle, step).flatMap { $0.skipped ? nil : $0.completedAt }
         let draft = CompletionDraft(
             routineId: routine.id, stepId: step.id, cycle: cycle.stamp, note: note, removePhoto: removePhoto,
-            completedAt: completion(routine, cycle, step)?.completedAt ?? Date())
+            completedAt: earlier ?? AppClock.now)
         // The photo is saved on the phone by the sync. Until then the row
         // shows that it has one.
         var shown = draft
         if photo != nil { shown.photoName = "saving" }
         await tapStep(.complete(shown)) { await self.dependencies.sync.completeStep(draft, photo: photo) }
+    }
+
+    /// Skips a step for this ring alone. It does not ring, and Undo or a
+    /// tap on its circle takes the skip back. Neb picked Skip in the
+    /// step's ⋯ menu and a swipe right (1A, 2026-12-22).
+    func skipStep(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
+        let draft = CompletionDraft(
+            routineId: routine.id, stepId: step.id, cycle: cycle.stamp, completedAt: AppClock.now, status: .skipped)
+        await tapStep(.complete(draft)) { await self.dependencies.sync.completeStep(draft, photo: nil) }
+    }
+
+    /// The circle on a step: open checks it off, checked takes it back,
+    /// and skipped checks it off. The circle is always Done.
+    func tapCircle(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
+        if let done = completion(routine, cycle, step), !done.skipped {
+            await undoStep(routine, cycle: cycle, step: step)
+        } else {
+            await completeStep(routine, cycle: cycle, step: step)
+        }
     }
 
     func undoStep(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
@@ -682,6 +705,44 @@ final class AppModel {
         var remaining = parent.draft
         remaining.steps = RoutineChaining.remove(step.id, from: parent.steps)
         await changeRoutines([.create(local: UUID(), draft: alarm), .update(id: parent.id, draft: remaining)])
+    }
+
+    /// Moves or copies a step to another alarm, or to another place in its
+    /// own, `gap` minutes after the item `anchor` names (nil: right after the
+    /// alarm's ring). The steps after it keep their own gaps, and a step that
+    /// leaves closes its gap (Neb's picks 2A, 3B, 4A, 2026-12-22). Nil when
+    /// it is saved, else why it was refused.
+    func placeStep(
+        _ stepID: UUID, _ kind: StepMoves.Kind, from sourceID: UUID, to targetID: UUID, after anchor: UUID?, gap: Int
+    ) async -> String? {
+        guard let source = routines.first(where: { $0.id == sourceID }),
+            let target = routines.first(where: { $0.id == targetID })
+        else { return RoutineChaining.Refusal.noSuchStep.message }
+        switch StepMoves.place(stepID, kind, from: source, to: target, after: anchor, gap: gap) {
+        case .failure(let refusal):
+            return refusal.message
+        case .success(let plan):
+            var targetDraft = target.draft
+            targetDraft.steps = plan.target
+            // The alarm it lands in first, so a refusal there leaves the step
+            // where it was, and it is never in neither alarm. A save that
+            // cannot go out waits on the phone and goes out later, even after
+            // a restart (StepMoveSyncTests).
+            guard await changeRoutines([.update(id: target.id, draft: targetDraft)]) else {
+                let reason = routineError ?? ""
+                routineError = "\(plan.placed.label) stays in \(source.label). \(reason)"
+                return routineError
+            }
+            guard source.id != target.id, kind == .move else { return nil }
+            var sourceDraft = source.draft
+            sourceDraft.steps = plan.source
+            guard await changeRoutines([.update(id: source.id, draft: sourceDraft)]) else {
+                let reason = routineError ?? ""
+                routineError = "\(plan.placed.label) is now in \(target.label) and still in \(source.label). \(reason)"
+                return routineError
+            }
+            return nil
+        }
     }
 
     /// Moves one step a place up or down. Each step keeps its own time
@@ -781,6 +842,15 @@ final class AppModel {
         return await saveRoutine(id: routine.id, draft)
     }
 
+    /// Saves an alarm's changes as a whole, as the change sheet leaves them:
+    /// a new change, and what is left of any it replaced (Neb, 2026-12-25).
+    @discardableResult
+    func saveExceptions(_ routine: Routine, _ exceptions: [RoutineException]) async -> Bool {
+        var draft = routine.draft
+        draft.exceptions = exceptions
+        return await saveRoutine(id: routine.id, draft)
+    }
+
     /// Takes one exception off an alarm: the normal time comes back.
     func deleteException(_ routine: Routine, id: UUID) async {
         var draft = routine.draft
@@ -870,7 +940,8 @@ final class AppModel {
     /// A ring with a flagged step opens by default (`AlarmList.isOpen`).
     func stepsOpen(_ routine: Routine, cycle: RoutineCycle, at now: Date, flagged: Bool = false) -> Bool {
         AlarmList.isOpen(
-            routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices, flagged: flagged)
+            routine, cycle: cycle, now: now, calendar: .current, choices: stepsOpenChoices, flagged: flagged,
+            skipped: state.flatMap { cycle.outcome(in: $0) }?.status == .skipped)
     }
 
     /// Opens or closes one ring's steps. A choice holds until its day has passed.

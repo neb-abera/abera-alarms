@@ -25,6 +25,9 @@ public struct SyncReport: Equatable, Sendable {
 public actor AlarmSync {
     static let ledgerName = "ledger.json"
     static let pendingName = "pending-acknowledgements.json"
+    /// When each waiting acknowledgement was made: a stop sent late counts
+    /// at its own time (Neb's pick A, 2026-12-22).
+    static let stopTimesName = "pending-stop-times.json"
     static let stateName = "last-state.json"
 
     let credentials: any CredentialStore
@@ -165,6 +168,7 @@ public actor AlarmSync {
         }
         try? await credentials.remove()
         try? await documents.remove(Self.pendingName)
+        try? await documents.remove(Self.stopTimesName)
         try? await documents.remove(Self.pendingOffName)
         try? await documents.remove(Self.routineChangesName)
         await removeUnusedPhotos(await completionChanges(), [])
@@ -188,9 +192,10 @@ public actor AlarmSync {
         let client = makeClient(pairing)
 
         var latest: AlertsState?
+        let stopTimes = await stopTimes()
         for key in await pending() {
             do {
-                latest = try await client.acknowledge(key: key)
+                latest = try await client.acknowledge(key: key, at: stopTimes[key])
                 await removePending(key)
             } catch .notFound {
                 // The server no longer lists it: it started, or the event
@@ -258,9 +263,11 @@ public actor AlarmSync {
 
     private func acknowledgeNow(key: String) async -> SyncReport {
         await addPending(key)
+        await addStopTime(key, at: now())
         if let uploads, await pending().contains(key), let pairing = await pairing() {
             // A refusal leaves the foreground request and the next sync.
-            try? await uploads.upload(makeClient(pairing).acknowledgeRequest(key: key), label: key)
+            let at = await stopTimes()[key]
+            try? await uploads.upload(makeClient(pairing).acknowledgeRequest(key: key, at: at), label: key)
         }
         return await syncNow()
     }
@@ -329,14 +336,18 @@ public actor AlarmSync {
         let completions = await completionChanges()
         guard let raw = await lastServerState() ?? (changes.isEmpty && completions.isEmpty ? nil : AlertsState())
         else { return nil }
-        return Self.shown(raw, changes, completions)
+        return Self.shown(raw, changes, completions, stops: await unsentStops())
     }
 
     /// The server's state with the phone's waiting changes laid over it.
-    static func shown(_ server: AlertsState, _ routines: [RoutineChange], _ completions: [CompletionChange])
-        -> AlertsState
-    {
-        CompletionChange.applied(completions, to: RoutineChange.overlay(server, routines))
+    static func shown(
+        _ server: AlertsState, _ routines: [RoutineChange], _ completions: [CompletionChange],
+        stops: [String: Date] = [:]
+    ) -> AlertsState {
+        var state = CompletionChange.applied(completions, to: RoutineChange.overlay(server, routines))
+        // A stop the phone knows of and has not sent counts as heard.
+        if !stops.isEmpty { state.routineStops = RoutineStop.laid(stops, over: state.routineStops) }
+        return state
     }
 
     /// A ring-once routine with steps stays until its last step has rung
@@ -629,7 +640,8 @@ public actor AlarmSync {
     private func apply(_ server: AlertsState, keep: Bool = true) async -> SyncReport {
         let at = now()
         let server = await stampMadeAt(server, at: at)
-        let state = Self.shown(server, await routineChanges(), await completionChanges())
+        let state = Self.shown(
+            server, await routineChanges(), await completionChanges(), stops: await unsentStops())
         let ledger = await loadLedger()
         let system: Set<UUID>
         do {
@@ -807,6 +819,36 @@ public actor AlarmSync {
         let keys = await pending().filter { $0 != key }
         if let data = try? JSONEncoder().encode(keys) {
             try? await documents.save(data, as: Self.pendingName)
+        }
+        var times = await stopTimes()
+        guard times.removeValue(forKey: key) != nil else { return }
+        if let data = try? ServerDates.encoder().encode(times) {
+            try? await documents.save(data, as: Self.stopTimesName)
+        }
+    }
+
+    /// When each waiting acknowledgement was made, by key.
+    func stopTimes() async -> [String: Date] {
+        guard let data = try? await documents.load(Self.stopTimesName),
+            let times = try? ServerDates.decoder().decode([String: Date].self, from: data)
+        else { return [:] }
+        return times
+    }
+
+    /// The routine stops waiting to be sent, with their times.
+    func unsentStops() async -> [String: Date] {
+        let keys = Set(await pending())
+        return await stopTimes().filter { keys.contains($0.key) }
+    }
+
+    private func addStopTime(_ key: String, at: Date) async {
+        var times = await stopTimes()
+        guard times[key] == nil, key.hasPrefix(DesiredAlarm.routinePrefix) else { return }
+        times[key] = at
+        let kept = Set(await pending())
+        times = times.filter { kept.contains($0.key) }
+        if let data = try? ServerDates.encoder().encode(times) {
+            try? await documents.save(data, as: Self.stopTimesName)
         }
     }
 }

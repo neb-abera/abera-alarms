@@ -23,6 +23,10 @@ settings:
 packages:
   AlarmCore:
     path: Packages/AlarmCore
+  # abera.tech's Requests, Fitness, Wish list, and Apple Health, moved in
+  # from the aberaTech app on 2026-12-25.
+  AberaCore:
+    path: Packages/AberaCore
 targets:
   AberaAlarms:
     type: application
@@ -31,6 +35,7 @@ targets:
       - App
     dependencies:
       - package: AlarmCore
+      - package: AberaCore
       - target: AlarmsWidget
     entitlements:
       path: App/AberaAlarms.entitlements
@@ -40,10 +45,15 @@ targets:
         # The widgets read the app's snapshot from this group.
         com.apple.security.application-groups:
           - group.tech.abera.alarms
+        # Weigh-ins from Apple Health for abera.tech/fitness, with the app
+        # woken for each new one. Neb put HealthKit in this bundle on
+        # 2026-12-15 (Option C), reversing his 21 Nov call.
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Alarms
+        CFBundleDisplayName: aberaTech
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
@@ -62,6 +72,10 @@ targets:
           - remote-notification
         BGTaskSchedulerPermittedIdentifiers:
           - tech.abera.alarms.refresh
+          # A twice-daily weigh-in sync with the app closed (WeightRefresh).
+          - tech.abera.alarms.weights
+        NSHealthShareUsageDescription: Sends your weigh-ins to abera.tech/fitness, where your goals are forecast.
+        NSHealthUpdateUsageDescription: Only the demo build writes a weigh-in, to test sending them.
         CFBundleURLTypes:
           - CFBundleURLName: tech.abera.alarms.pair
             CFBundleURLSchemes:
@@ -94,7 +108,7 @@ targets:
     info:
       path: AlarmsWidget/Info.plist
       properties:
-        CFBundleDisplayName: Alarms
+        CFBundleDisplayName: aberaTech
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
