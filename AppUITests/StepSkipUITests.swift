@@ -54,13 +54,24 @@ final class StepSkipUITests: AlarmsUITestCase {
         let undo = first(app, "undo-skip-Take medication-")
         XCTAssertTrue(undo.waitForExistence(timeout: 5), app.debugDescription)
 
-        // The menu offers Undo Skip and no second Skip.
+        // The menu offers Undo Skip and no second Skip, and its Undo Skip
+        // takes the skip back. The test leaves the menu by an item: at 23:30
+        // the menu covered the whole bar, and a tap to close it landed on
+        // Select (simulator, 2026-12-25).
         tapRow(more, in: app)
-        XCTAssertTrue(app.buttons["menu-undo-skip-step"].waitForExistence(timeout: 5), app.debugDescription)
+        let undoInMenu = app.buttons["menu-undo-skip-step"]
+        XCTAssertTrue(undoInMenu.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["menu-skip-step"].exists)
-        closeMenu(in: app)
-        XCTAssertTrue(waitForGone(app.buttons["menu-undo-skip-step"]), app.debugDescription)
+        undoInMenu.tap()
+        XCTAssertTrue(waitFor(line, labelContaining: "Ring"), line.label)
+        XCTAssertFalse(line.label.contains("Skipped"), line.label)
+        XCTAssertTrue(waitForGone(undo), app.debugDescription)
 
+        // Skipped again, the row's own Undo takes it back too.
+        tapRow(more, in: app)
+        XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
+        skip.tap()
+        XCTAssertTrue(waitFor(line, labelContaining: "Skipped this time"), line.label)
         tapRow(undo, in: app)
         XCTAssertTrue(waitFor(line, labelContaining: "Ring"), line.label)
         XCTAssertFalse(line.label.contains("Skipped"), line.label)
