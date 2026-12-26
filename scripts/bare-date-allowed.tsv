@@ -18,7 +18,7 @@ App/WidgetFeed.swift	1
 App/WorkoutView.swift	8
 AppUITests/AlarmsUITestCase.swift	5
 AppUITests/AlarmsUITests.swift	2
-AppUITests/DayUITests.swift	10
+AppUITests/DayUITests.swift	9
 AppUITests/DelayRingUITests.swift	4
 AppUITests/EditorWidthUITests.swift	1
 AppUITests/LeaveAtOnceUITests.swift	3
