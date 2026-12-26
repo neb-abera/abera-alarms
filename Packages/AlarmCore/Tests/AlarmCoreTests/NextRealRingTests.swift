@@ -268,6 +268,13 @@ import Testing
         #expect(!savable(old, night, now: at(25, 23, 0)))
     }
 
+    /// With no rings counted, as in Until or Dates, nothing is refused for
+    /// rings: the sheet refused every Rings at change there (2026-12-25).
+    @Test func noRingsCountedRefusesNothing() {
+        let change = RoutineException(from: iso(26), to: iso(27), hour: 4, minute: 30)
+        #expect(RoutineException.ringsProblem([], change: change, schedule: night, calendar: calendar) == nil)
+    }
+
     // MARK: Replacing in general
 
     @Test func aChangeThatDoesNotMeetTheNewOneStays() throws {

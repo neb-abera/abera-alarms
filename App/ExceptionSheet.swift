@@ -296,7 +296,12 @@ struct ExceptionSheet: View {
         {
             problems.append(problem)
         }
-        if let problem = RoutineException.ringsProblem(rings, change: exception, schedule: schedule, calendar: .current)
+        // Only "for the next N rings" counts rings. Run against no rings in
+        // Until or Dates, this refused every Rings at change there (simulator,
+        // 2026-12-25).
+        if lasts == .next, unit == .rings,
+            let problem = RoutineException.ringsProblem(
+                rings, change: exception, schedule: schedule, calendar: .current)
         {
             problems.append(problem)
         }

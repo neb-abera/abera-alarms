@@ -80,7 +80,8 @@ extension RoutineException {
     public static func ringsProblem(
         _ rings: [Date], change: RoutineException, schedule: RoutineSchedule, calendar: Calendar
     ) -> String? {
-        guard !change.off, change.isWhole, let start = change.start, let end = change.end, start <= end else {
+        guard !rings.isEmpty, !change.off, change.isWhole, let start = change.start, let end = change.end, start <= end
+        else {
             return nil
         }
         let zone = calendar.timeZone
