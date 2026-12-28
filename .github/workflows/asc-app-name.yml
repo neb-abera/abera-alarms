@@ -1,0 +1,47 @@
+name: App Store Connect app name
+
+# Reads or sets the name TestFlight lists an app by, with the App Store
+# Connect API key, which lives only in this repository's secrets. Run it
+# by hand:
+#   gh workflow run asc-app-name.yml -f command=show -f pairs='tech.abera.alarms;tech.abera.app'
+#   gh workflow run asc-app-name.yml -f command=set -f pairs='tech.abera.app=aberaTech Old;tech.abera.alarms=aberaTech'
+# scripts/asc-app-name.mjs says what it changes.
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: show or set
+        required: true
+        type: choice
+        options: [show, set]
+      pairs:
+        description: bundle ids (show) or bundle=name pairs (set), split by ;
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  name:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ${{ inputs.command }} the app name
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          COMMAND: ${{ inputs.command }}
+          PAIRS: ${{ inputs.pairs }}
+        run: |
+          IFS=';' read -ra args <<< "$PAIRS"
+          node scripts/asc-app-name.mjs "$COMMAND" "${args[@]}"
