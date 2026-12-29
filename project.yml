@@ -54,6 +54,10 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: aberaTech
+        # iOS names the app by CFBundleName in its sign-in prompt. With
+        # $(PRODUCT_NAME) it read "AberaAlarms" on build 590 (2026-12-28).
+        # PRODUCT_NAME stays, since the module and intent names come from it.
+        CFBundleName: aberaTech
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
