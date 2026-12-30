@@ -183,6 +183,7 @@ final class AppModel {
     func start() async {
         paired = await dependencies.sync.pairing() != nil
         if let last = await dependencies.sync.lastState() { show(last) } else { state = nil }
+        travel.restore(await dependencies.sync.currentTrips())
         permission = await dependencies.permissions.current()
         started = true
         if paired { await sync() } else { await checkReadiness() }

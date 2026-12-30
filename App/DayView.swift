@@ -102,11 +102,11 @@ struct DayView: View {
                 // falls. Looking at today alone, an evening with nothing
                 // left opened at the top of today's past rows, and six
                 // Agenda tests failed on main after 21:10 UTC
-                // (CI, 2026-12-22). Once, when the alarms are in: on every
-                // return to the tab it took the list from where Neb had
-                // scrolled it (iPhone, 2026-12-29).
-                .onChange(of: model.state != nil, initial: true) { _, loaded in
-                    guard loaded, !placed else { return }
+                // (CI, 2026-12-22). Once: on every return to the tab it took
+                // the list from where Neb had scrolled it (iPhone,
+                // 2026-12-29).
+                .onAppear {
+                    guard model.state != nil, !placed else { return }
                     placed = true
                     // The minute it opens. `now` can still hold the minute
                     // the app started, on another tab.
@@ -117,6 +117,11 @@ struct DayView: View {
                     let next = days.lazy.flatMap { $0.items.filter(\.drawnOnItsOwn) }.first { $0.at >= opened }
                     if let next { reader.scrollTo(next.id, anchor: .top) }
                 }
+                // A new list once the alarms are in. A scroll in the update
+                // that added the days to the empty list named a section
+                // UIKit did not hold yet, and the app crashed at launch
+                // (nightly run, 2026-12-30).
+                .id(model.state != nil)
             }
             .task {
                 while !Task.isCancelled {

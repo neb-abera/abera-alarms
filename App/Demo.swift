@@ -60,6 +60,8 @@
     /// `-demo-alarm-refused` has iOS refuse the Standup alarm.
     /// `-demo-location-denied` makes Maps refuse the phone's location, so the
     /// Day tab asks for a home address. `-demo-home` sets one too.
+    /// `-demo-maps-waiting` opens before Maps answers, with Office visit's
+    /// trip kept from an earlier launch.
     enum Demo {
         static let token = "aat_" + String(repeating: "D", count: 43)
         static let link = "aberaalarms://pair#token=\(token)"
@@ -179,16 +181,17 @@
             let memory = MemoryAlarms(refusing: arguments.contains("-demo-alarm-refused") ? ["standup"] : [])
             let alarms: any AlarmScheduling =
                 arguments.contains("-demo-real-alarms") ? AuthorizingScheduler() : memory
+            let waiting = arguments.contains("-demo-maps-waiting")
             return Dependencies(
                 sync: AlarmSync(
                     credentials: MemoryCredentials(arguments.contains("-demo-unpaired") ? nil : pairing),
                     transport: server,
                     alarms: alarms,
-                    documents: MemoryDocuments()),
+                    documents: MemoryDocuments(waiting ? ["trips.json": Data(#"{"dentist":2400}"#.utf8)] : [:])),
                 permissions: DemoPermissions(asked: !arguments.contains("-demo-unasked")),
                 allowedServers: [Pairing.production],
                 device: DemoDevice(arguments),
-                travel: DemoTravel(locationDenied: arguments.contains("-demo-location-denied")))
+                travel: DemoTravel(locationDenied: arguments.contains("-demo-location-denied"), waiting: waiting))
         }
 
         static let getReadyID = UUID(uuidString: "00000000-0000-4000-8000-000000000071")!
@@ -618,8 +621,12 @@
     /// Maps in the demo: 40 minutes from here, or from home when location is off.
     struct DemoTravel: TravelEstimating {
         let locationDenied: Bool
+        let waiting: Bool
+
+        var origin: TravelEstimate.Origin { locationDenied ? .home : .here }
 
         func estimate(to address: String, departing: Date, mode: String, home: String?) async -> TravelResult {
+            if waiting { try? await Task.sleep(for: .seconds(600)) }
             if !locationDenied { return .estimate(TravelEstimate(seconds: 40 * 60, origin: .here)) }
             guard let home, !home.isEmpty else { return .problem(.noOrigin) }
             return .estimate(TravelEstimate(seconds: 40 * 60, origin: .home))

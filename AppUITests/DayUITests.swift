@@ -538,6 +538,25 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(waitFor(leave, labelContaining: "from home", timeout: 10), app.debugDescription)
     }
 
+    /// The time to leave shows before Maps answers, from the trip the alarm
+    /// is set by. The row came in after the Agenda and moved every row under
+    /// it down (iPhone, 2026-12-30).
+    func testTheTimeToLeaveShowsBeforeMapsAnswers() {
+        let app = launch("-demo-day", "-demo-maps-waiting", tab: "Agenda")
+        let leave = any(app, "leave-by")
+        XCTAssertTrue(revealRow(leave, in: app), app.debugDescription)
+        XCTAssertTrue(leave.label.contains("40 min drive from here"), leave.label)
+    }
+
+    /// The app opens with a warning over the days. It crashed there: the
+    /// Agenda scrolled to a day in the update that added it (nightly run,
+    /// 2026-12-30).
+    func testTheAppOpensWithAWarningOverTheAgenda() {
+        let app = launch("-demo-day", "-demo-calendar-refused", tab: "Agenda")
+        XCTAssertTrue(revealRow(starting(app, "day-ring-Get ready-"), in: app), app.debugDescription)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     /// A tap on an event's title opens its editor.
     func testTappingAnEventOnTheAgendaOpensItsEditor() {
         let app = launch(tab: "Agenda")

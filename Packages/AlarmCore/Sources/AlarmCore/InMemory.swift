@@ -9,9 +9,9 @@ import Foundation
 // neither abera.tech nor a real alarm.
 
 public actor MemoryDocuments: DocumentStore {
-    var files: [String: Data] = [:]
+    var files: [String: Data]
 
-    public init() {}
+    public init(_ files: [String: Data] = [:]) { self.files = files }
 
     public func load(_ name: String) -> Data? { files[name] }
     public func save(_ data: Data, as name: String) { files[name] = data }
