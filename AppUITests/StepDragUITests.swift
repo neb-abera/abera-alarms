@@ -16,6 +16,14 @@ import XCTest
 /// on the list's own reorder and pass on the app's.
 @MainActor
 final class StepDragUITests: AlarmsUITestCase {
+    /// A swipe takes 6 to 9 s on the Xcode 27 runner, and these tests read
+    /// all 9 names by scrolling. The edge tests took 130 s and 218 s there,
+    /// and a scroll test ran past the default 2 minutes on 2026-12-30.
+    override func setUp() {
+        super.setUp()
+        executionTimeAllowance = 300
+    }
+
     /// The step names in view, for a failure's message. A list builds only
     /// the rows near the screen, so a row out of view is left out.
     private func labels(_ app: XCUIApplication) -> [String] {
@@ -237,25 +245,33 @@ final class StepDragUITests: AlarmsUITestCase {
         XCTAssertEqual(order(app), Array(Self.night.dropFirst()) + ["Wash face"])
     }
 
-    /// A scroll that starts on a card and not on its handle moves no step:
-    /// a quick drag, and a drag after a hold. A mouse drag through iPhone
-    /// Mirroring moved a step on Neb's phone (2026-12-28).
-    func testAScrollFromACardMovesNoStep() {
+    /// A quick scroll that starts on a card and not on its handle moves no
+    /// step. A mouse drag through iPhone Mirroring moved a step on Neb's
+    /// phone (2026-12-28).
+    func testAQuickScrollFromACardMovesNoStep() {
+        scrollFromACard(holding: 0.05)
+    }
+
+    /// A drag from a card after a 0.8 s hold moves no step either.
+    func testASlowScrollFromACardMovesNoStep() {
+        scrollFromACard(holding: 0.8)
+    }
+
+    /// One drag that starts on a card's body, away from the handle, after a
+    /// hold of the given seconds. Each hold is its own test, so each reads
+    /// the 9 names once.
+    private func scrollFromACard(holding hold: TimeInterval) {
         let app = openNightEditor()
         let list = app.collectionViews.firstMatch
-        for hold in [0.05, 0.8] {
-            let name = app.textFields["step-label-1"]
-            // The first pass scrolls the list past this card, so the second
-            // looks back up for it.
-            reveal(name, in: app, down: hold < 0.5)
-            // The left edge of the card, under the name field: no control there.
-            let body = name.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-                .withOffset(CGVector(dx: -6, dy: 60))
-            let target = list.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15))
-            body.press(forDuration: hold, thenDragTo: target)
-            sleep(1)
-            XCTAssertEqual(order(app), Self.night, "a drag after \(hold) s on a card")
-        }
+        let name = app.textFields["step-label-1"]
+        reveal(name, in: app, down: true)
+        // The left edge of the card, under the name field: no control there.
+        let body = name.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: -6, dy: 60))
+        let target = list.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15))
+        body.press(forDuration: hold, thenDragTo: target)
+        sleep(1)
+        XCTAssertEqual(order(app), Self.night, "a drag after \(hold) s on a card")
     }
 
     /// At the largest text each card is taller than the screen. The handle
