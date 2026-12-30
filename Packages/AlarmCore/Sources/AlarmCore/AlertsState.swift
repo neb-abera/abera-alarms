@@ -441,6 +441,23 @@ public struct PhoneSettings: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+extension AlertsState {
+    /// The state without what no screen shows, so a sync that brings
+    /// nothing new to see redraws nothing. The two sync times move on every
+    /// sync. The Agenda shows the horizon to the minute. abera.tech's id for
+    /// a check-off reads its photo, and one with no photo needs none.
+    public var onScreen: AlertsState {
+        var shown = self
+        shown.lastFetchAt = nil
+        shown.lastSuccessAt = nil
+        shown.horizon = horizon.map(AppClock.minute(of:))
+        for index in shown.routineCompletions.indices where !shown.routineCompletions[index].hasPhoto {
+            shown.routineCompletions[index].id = nil
+        }
+        return shown
+    }
+}
+
 /// A string or an integer in a JSON body.
 enum AnyCodableValue: Encodable, Sendable {
     case string(String)
@@ -484,7 +501,10 @@ public enum ServerDates {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
-            try container.encode(date.formatted(withFraction))
+            // The format cuts to the millisecond, and a Date sits a hair to
+            // either side of one. Half a millisecond more makes the cut land
+            // on the nearest, so a date read back equals the date saved.
+            try container.encode(date.addingTimeInterval(0.0005).formatted(withFraction))
         }
         encoder.outputFormatting = [.sortedKeys]
         return encoder

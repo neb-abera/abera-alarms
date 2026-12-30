@@ -25,6 +25,20 @@ public enum AppClock {
         #endif
     }
 
+    /// The start of the minute the app is in.
+    public static var minute: Date { minute(of: now) }
+
+    public static func minute(of time: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: (time.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
+    }
+
+    /// The time of a tap, to the whole second. abera.tech keeps
+    /// milliseconds and the device's clock is finer, so its answer to a tap
+    /// differed from the tap and the Agenda drew again.
+    public static func second(of time: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: time.timeIntervalSinceReferenceDate.rounded(.down))
+    }
+
     /// A time from the device's clock, such as a TimelineView's, as the
     /// app shows it.
     public static func shown(_ real: Date) -> Date {

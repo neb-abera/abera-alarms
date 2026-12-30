@@ -5,10 +5,10 @@ import Testing
 
 /// The Agenda plans today and the 7 days after it: with an alarm that rings
 /// every minute, 10,678 rings. On 2026-12-21 the Agenda held the app at full
-/// CPU for about 30 s at launch and again each minute, and the planner, from
-/// 2 days back and stopping at 2,000 rings, listed none of that alarm's rings
-/// on the day itself. The app keeps each plan until its alarms change, so a
-/// full plan runs at launch and after a change, never on the minute.
+/// CPU for about 30 s at launch and again each minute, and the planner, which
+/// stopped at 2,000 rings, listed none of that alarm's rings on the day
+/// itself. The app keeps the 8 days until its alarms change, so a full plan
+/// runs at launch and after a change, never on the minute.
 @Suite struct AgendaPlanTimeTests {
     @Test func eightDaysOfARingEveryMinuteListEveryRingInUnderTwoSeconds() {
         var calendar = Calendar(identifier: .gregorian)
@@ -21,10 +21,8 @@ import Testing
         let today = CivilDate(now, in: calendar.timeZone)
         var rings: [Int] = []
         let took = ContinuousClock().measure {
-            for offset in 0..<8 {
-                let day = today.adding(days: offset)!
-                rings.append(DayTimeline.plan(state: state, day: day, now: now, calendar: calendar).items.count)
-            }
+            rings = DayTimeline.days(state: state, from: today, count: 8, now: now, calendar: calendar)
+                .map(\.items.count)
         }
         // 14:02 to 23:59 today, then every minute of 7 days.
         #expect(rings == [598] + Array(repeating: 1440, count: 7), "\(rings)")

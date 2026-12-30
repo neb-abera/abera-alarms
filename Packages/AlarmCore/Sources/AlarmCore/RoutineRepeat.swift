@@ -59,12 +59,14 @@ extension RoutineSchedule {
     /// keeps the day it was scheduled for too.
     public func stamp(of ring: Date, calendar: Calendar) -> String {
         guard isElapsed else {
-            return day(of: ring, in: calendar.timeZone).iso + String(format: "T%02d:%02d", hour, minute)
+            return Self.stamp(day(of: ring, in: calendar.timeZone), hour, minute)
         }
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: ring)
-        return String(
-            format: "%04d-%02d-%02dT%02d:%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
-            parts.hour ?? 0, parts.minute ?? 0)
+        let parts = calendar.dateComponents([.hour, .minute], from: ring)
+        return Self.stamp(CivilDate(ring, in: calendar.timeZone), parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    private static func stamp(_ day: CivilDate, _ hour: Int, _ minute: Int) -> String {
+        "\(day.iso)T\(hour.padded(to: 2)):\(minute.padded(to: 2))"
     }
 
     /// The next ring strictly after `now` of a series the alarm system

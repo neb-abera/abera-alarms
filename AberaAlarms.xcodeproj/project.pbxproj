@@ -45,6 +45,7 @@
 		89EA624F8A5C80A53050F8EC /* DateCalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC3807C95C862E7DE6B55EE /* DateCalculatorView.swift */; };
 		8C469085F0616CF8A40FF78D /* AlarmRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFB3155F5F5293EEC80C8016 /* AlarmRow.swift */; };
 		8C55307E3D807DD8D1DE8F60 /* Travel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07F853DE7398DE23AC8D350B /* Travel.swift */; };
+		8D913A9392DC05BE482FFAE4 /* MessageBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E63675C685EA9D5C6C95B4E9 /* MessageBar.swift */; };
 		8F6FBBB181BE9505437F0E34 /* SiteDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E6BFB6510104A7F2C12152F /* SiteDemo.swift */; };
 		909E842F3570E144227CAC43 /* StepsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2DF61F07935743E8020FBCF /* StepsUITests.swift */; };
 		960520946296F5CDD6566973 /* AlarmCore in Frameworks */ = {isa = PBXBuildFile; productRef = 52B8C26D5E43ADF190CCBDD2 /* AlarmCore */; };
@@ -178,6 +179,7 @@
 		DF0D35255B0EDDDAC1122221 /* chime.caf */ = {isa = PBXFileReference; path = chime.caf; sourceTree = "<group>"; };
 		DFB3155F5F5293EEC80C8016 /* AlarmRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmRow.swift; sourceTree = "<group>"; };
 		E5B84E39B0483EA163D27A45 /* LargeTextUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LargeTextUITests.swift; sourceTree = "<group>"; };
+		E63675C685EA9D5C6C95B4E9 /* MessageBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBar.swift; sourceTree = "<group>"; };
 		E6D1EAB7B27CD3EB5A7CF344 /* WidgetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetStore.swift; sourceTree = "<group>"; };
 		EB5AB52E6B03EE0B3B1CCA2B /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		EC3F3C5F9EBFA00D53C25A53 /* FitnessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FitnessView.swift; sourceTree = "<group>"; };
@@ -265,6 +267,7 @@
 				87A83F32AF14C10AA49161F6 /* Dependencies.swift */,
 				2CA6D700A9139CAC1B300812 /* ExceptionSheet.swift */,
 				3C8B5FA7AC8F1C9E2F54CAB4 /* Info.plist */,
+				E63675C685EA9D5C6C95B4E9 /* MessageBar.swift */,
 				CA375A6D175B012E7A00735A /* PushDelegate.swift */,
 				875322B8C145E438EE7839FA /* RestView.swift */,
 				59C6767EC6925B9E6E6B5B18 /* Ringer.swift */,
@@ -516,6 +519,7 @@
 				71BC5ED3F88100CB91517681 /* FitnessView.swift in Sources */,
 				97B40E8CF875096958E875B5 /* HealthKitWeights.swift in Sources */,
 				33498A48572E2D313631E876 /* MeView.swift in Sources */,
+				8D913A9392DC05BE482FFAE4 /* MessageBar.swift in Sources */,
 				EA41E2865CC490119C719469 /* PushDelegate.swift in Sources */,
 				C54DC79D8596B319F3AD3E9F /* RequestsView.swift in Sources */,
 				6D52A8647A8176E4DD28B934 /* RestActivity.swift in Sources */,

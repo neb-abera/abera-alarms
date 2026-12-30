@@ -33,6 +33,16 @@ import Testing
         #expect(back["at"] == Self.reference)
     }
 
+    /// The saved copy equals the answer it was saved from, to the last
+    /// digit. The Agenda draws again when the two differ.
+    @Test func everyMillisecondRoundTrips() throws {
+        let read = (0..<1000).map { Self.reference.addingTimeInterval(Double($0) / 1000) }
+        let once = try ServerDates.decoder().decode([Date].self, from: ServerDates.encoder().encode(read))
+        let twice = try ServerDates.decoder().decode([Date].self, from: ServerDates.encoder().encode(once))
+        #expect(zip(read, once).allSatisfy { abs($0.timeIntervalSince($1)) < 0.0001 })
+        #expect(once == twice)
+    }
+
     /// The shape /api/alerts/status answers today, with fields the phone
     /// does not read and without the ones the server has not shipped yet.
     @Test func decodesTheServersState() throws {

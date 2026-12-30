@@ -43,43 +43,84 @@ final class AppModel {
         travel = TravelModel(estimator: dependencies.travel)
     }
 
-    /// One day of the Day tab: rings, steps, and events, with the changes
-    /// tapped on this phone already in place, and when to leave.
+    /// The Agenda's days from `first`: rings, steps, and events, with the
+    /// changes tapped on this phone already in place, and when to leave.
     ///
-    /// Each day's plan is kept until what it was made from changes. The
-    /// plan does not read the time, so the Agenda's tick each minute plans
+    /// The days are kept until what they were made from changes. The plan
+    /// does not read the time, so the Agenda's tick each minute plans
     /// nothing. Planning 8 days of a ring every minute on each tick held
     /// the app at full CPU for about 30 s (simulator, 2026-12-21).
-    func dayPlan(_ day: CivilDate, now: Date) -> DayPlan {
-        let inputs = PlanInputs(
-            state: sending.shown(state) ?? AlertsState(), travel: travel.estimates,
+    func agenda(from first: CivilDate, days count: Int, now: Date) -> [DayPlan] {
+        let inputs = AgendaInputs(
+            first: first, count: count, state: sending.shown(state) ?? AlertsState(), travel: travel.estimates,
             bufferMinutes: phone.leaveBufferMinutes, zone: Calendar.current.timeZone)
-        if let kept = plans[day], kept.inputs == inputs { return kept.plan }
-        let plan = DayTimeline.plan(
-            state: inputs.state, day: day, now: now, calendar: .current,
+        if let agendaKept, agendaKept.inputs == inputs { return agendaKept.plans }
+        let plans = DayTimeline.days(
+            state: inputs.state, from: first, count: count, now: now, calendar: .current,
             travel: inputs.travel, bufferMinutes: inputs.bufferMinutes)
-        plans[day] = (inputs, plan)
-        if plans.count > 32 { plans = plans.filter { $0.key >= CivilDate(now, in: .current) } }
-        return plan
+        agendaKept = (inputs, plans)
+        return plans
     }
 
-    /// What a day's plan is made from.
-    private struct PlanInputs: Equatable {
+    /// What the Agenda's days are made from.
+    private struct AgendaInputs: Equatable {
+        var first: CivilDate
+        var count: Int
         var state: AlertsState
         var travel: [String: TravelEstimate]
         var bufferMinutes: Int
         var zone: TimeZone
     }
 
-    /// The plans made, by day, with what each was made from.
-    @ObservationIgnored private var plans: [CivilDate: (inputs: PlanInputs, plan: DayPlan)] = [:]
+    /// The last days planned, with what they were made from.
+    @ObservationIgnored private var agendaKept: (inputs: AgendaInputs, plans: [DayPlan])?
 
     /// All events, or only the ones that ring on this phone.
     var showAll = true
-    /// The one line that says an edit failed and was taken back off the
-    /// screen. The next edit clears it.
-    private(set) var editError: String?
-    private(set) var routineError: String?
+    /// The changes not saved, and the sync error dismissed. The next change
+    /// of a kind clears that kind's error.
+    private var errors = ChangeErrors()
+
+    struct ErrorMessage: Equatable {
+        var id: String
+        var text: String
+        var offline = false
+    }
+
+    /// The error above the tab bar.
+    var errorMessage: ErrorMessage? {
+        switch errors.shown(sync: report?.error) {
+        case nil:
+            nil
+        case .change(let failure)?:
+            ErrorMessage(id: Self.errorID(failure.kind), text: failure.text)
+        case .sync(.offline)?:
+            ErrorMessage(
+                id: "sync-error", text: "Offline. The alarms marked Set on this phone ring without a connection.",
+                offline: true)
+        case .sync(.unpaired)?:
+            ErrorMessage(
+                id: "sync-error",
+                text:
+                    "abera.tech refused this phone's token. The alarms already set still ring. Pair again to get new ones."
+            )
+        case .sync(let error)?:
+            ErrorMessage(id: "sync-error", text: Self.describe(error))
+        }
+    }
+
+    private static func errorID(_ kind: ChangeErrors.Kind) -> String {
+        switch kind {
+        case .event: "edit-error"
+        case .alarm: "routine-error"
+        case .countdown: "countdown-error"
+        }
+    }
+
+    func dismissError() { errors.dismiss(sync: report?.error) }
+
+    /// Why the last change to an alarm was not saved, for the editor.
+    var routineError: String? { errors[.alarm]?.text }
 
     /// The Clock-style alarms, as abera.tech holds them, with the changes
     /// tapped on this phone already in place.
@@ -87,6 +128,14 @@ final class AppModel {
 
     /// Changes on their way to abera.tech, and the mark under each row.
     private(set) var sending = RoutineSending()
+
+    /// A change made in place redraws every row that reads `sending`, even
+    /// when it changes nothing. A new value redraws them only when it differs.
+    private func updateSending(_ change: (inout RoutineSending) -> Void) {
+        var next = sending
+        change(&next)
+        sending = next
+    }
 
     func syncStatus(_ routine: Routine) -> RoutineSyncStatus? { sending.status[routine.id] }
 
@@ -219,6 +268,7 @@ final class AppModel {
 
     func sync() async {
         await run { await self.dependencies.sync.sync() }
+        errors.showSyncErrorsAgain()
         heldOrder = nil
         await refreshTrips()
     }
@@ -385,7 +435,7 @@ final class AppModel {
         }
     }
 
-    func clearRoutineError() { routineError = nil }
+    func clearRoutineError() { errors.clear(.alarm, sync: report?.error) }
 
     /// The sound and snooze abera.tech holds for this phone.
     var phone: PhoneSettings { state?.phone ?? PhoneSettings() }
@@ -583,13 +633,13 @@ final class AppModel {
     /// first one's round trip before it showed.
     @discardableResult
     private func changeRoutines(_ changes: [RoutineChange], stopOnRefusal: Bool = true) async -> Bool {
-        routineError = nil
-        for change in changes { sending.begin(change) }
+        clearRoutineError()
+        updateSending { for change in changes { $0.begin(change) } }
         var saved = true
         for (index, change) in changes.enumerated() {
             let result = await runReturning { await self.dependencies.sync.changeRoutine(change) }
             let waiting = Set(await dependencies.sync.routineChanges().map(\.id))
-            sending.finish(change, error: result.error, waiting: waiting)
+            updateSending { $0.finish(change, error: result.error, waiting: waiting) }
             clearSavedSoon(change.id)
             let refusal: String? =
                 switch result.error {
@@ -598,11 +648,11 @@ final class AppModel {
                 default: nil
                 }
             guard let refusal else { continue }
-            routineError = refusal
+            errors.fail(.alarm, refusal, cause: result.error)
             saved = false
             guard stopOnRefusal else { continue }
             for dropped in changes.dropFirst(index + 1) {
-                sending.finish(dropped, error: .refused(refusal), waiting: [])
+                updateSending { $0.finish(dropped, error: .refused(refusal), waiting: []) }
             }
             return false
         }
@@ -631,7 +681,7 @@ final class AppModel {
         let earlier = completion(routine, cycle, step).flatMap { $0.skipped ? nil : $0.completedAt }
         let draft = CompletionDraft(
             routineId: routine.id, stepId: step.id, cycle: cycle.stamp, note: note, removePhoto: removePhoto,
-            completedAt: earlier ?? AppClock.now)
+            completedAt: earlier ?? AppClock.second(of: AppClock.now))
         // The photo is saved on the phone by the sync. Until then the row
         // shows that it has one.
         var shown = draft
@@ -644,7 +694,8 @@ final class AppModel {
     /// step's ⋯ menu and a swipe right (1A, 2026-12-22).
     func skipStep(_ routine: Routine, cycle: RoutineCycle, step: RoutineStep) async {
         let draft = CompletionDraft(
-            routineId: routine.id, stepId: step.id, cycle: cycle.stamp, completedAt: AppClock.now, status: .skipped)
+            routineId: routine.id, stepId: step.id, cycle: cycle.stamp,
+            completedAt: AppClock.second(of: AppClock.now), status: .skipped)
         await tapStep(.complete(draft)) { await self.dependencies.sync.completeStep(draft, photo: nil) }
     }
 
@@ -691,7 +742,7 @@ final class AppModel {
         let parent = routines.first { $0.id == parent.id } ?? parent
         switch RoutineChaining.subordinate(child, under: parent, placement) {
         case .failure(let refusal):
-            routineError = refusal.message
+            errors.fail(.alarm, refusal.message, cause: nil)
         case .success(let draft):
             await changeRoutines([.update(id: parent.id, draft: draft), .delete(id: child.id)])
         }
@@ -729,20 +780,24 @@ final class AppModel {
             // cannot go out waits on the phone and goes out later, even after
             // a restart (StepMoveSyncTests).
             guard await changeRoutines([.update(id: target.id, draft: targetDraft)]) else {
-                let reason = routineError ?? ""
-                routineError = "\(plan.placed.label) stays in \(source.label). \(reason)"
-                return routineError
+                return explainRefusal("\(plan.placed.label) stays in \(source.label).")
             }
             guard source.id != target.id, kind == .move else { return nil }
             var sourceDraft = source.draft
             sourceDraft.steps = plan.source
             guard await changeRoutines([.update(id: source.id, draft: sourceDraft)]) else {
-                let reason = routineError ?? ""
-                routineError = "\(plan.placed.label) is now in \(target.label) and still in \(source.label). \(reason)"
-                return routineError
+                return explainRefusal("\(plan.placed.label) is now in \(target.label) and still in \(source.label).")
             }
             return nil
         }
+    }
+
+    /// Puts what a refusal left undone before its reason.
+    private func explainRefusal(_ outcome: String) -> String {
+        let refusal = errors[.alarm]
+        let text = "\(outcome) \(refusal?.text ?? "")"
+        errors.fail(.alarm, text, cause: refusal?.cause)
+        return text
     }
 
     /// Moves one step a place up or down. Each step keeps its own time
@@ -861,7 +916,8 @@ final class AppModel {
     /// Marks one ring of an alarm Done or Skipped. Its alarm goes at once, offline too.
     func mark(_ routine: Routine, cycle: RoutineCycle, _ status: RoutineOutcome.Status) async {
         holdOrder()
-        let draft = OutcomeDraft(routineId: routine.id, cycle: cycle.stamp, status: status, at: Date())
+        let draft = OutcomeDraft(
+            routineId: routine.id, cycle: cycle.stamp, status: status, at: AppClock.second(of: Date()))
         await tapStep(.outcome(draft)) { await self.dependencies.sync.setOutcome(draft) }
     }
 
@@ -955,9 +1011,25 @@ final class AppModel {
 
     /// The rings that show Done, Skip, and Delay as buttons: the ring under
     /// way and the next ring. Every other ring offers them in its menu.
+    ///
+    /// Every row asks, so the answer is kept for the minute. Worked out in
+    /// each row, it took as long as planning the 8 days (MacBook,
+    /// 2026-12-29).
     func currentRings(at now: Date) -> Set<String> {
-        AlarmList.current(routines, in: state ?? AlertsState(), now: now, calendar: .current)
+        let inputs = RingInputs(routines: routines, state: state ?? AlertsState(), minute: AppClock.minute(of: now))
+        if let ringsKept, ringsKept.inputs == inputs { return ringsKept.keys }
+        let keys = AlarmList.current(inputs.routines, in: inputs.state, now: now, calendar: .current)
+        ringsKept = (inputs, keys)
+        return keys
     }
+
+    private struct RingInputs: Equatable {
+        var routines: [Routine]
+        var state: AlertsState
+        var minute: Date
+    }
+
+    @ObservationIgnored private var ringsKept: (inputs: RingInputs, keys: Set<String>)?
 
     /// The last two weeks from abera.tech, or why they could not be read.
     func history() async -> Result<RoutineHistory, APIError> {
@@ -972,9 +1044,6 @@ final class AppModel {
 
     /// The dates counted down to, as abera.tech holds them.
     var countdowns: [Countdown] { state?.countdowns ?? [] }
-    private(set) var countdownError: String?
-
-    func clearCountdownError() { countdownError = nil }
 
     /// Adds a countdown, or replaces the one with this id. The list changes
     /// on the tap. Countdowns need a connection: nothing is kept on the
@@ -990,7 +1059,7 @@ final class AppModel {
                 try await client.createCountdown(draft)
             }
         }
-        if let reason = countdownError {
+        if let reason = errors[.countdown]?.text {
             refusedCountdown = RefusedCountdown(countdownId: id, draft: draft, reason: reason)
         }
     }
@@ -1021,19 +1090,21 @@ final class AppModel {
         _ what: String, _ shown: @escaping (AlertsState) -> AlertsState,
         _ action: @escaping @Sendable (AlertsClient) async throws(APIError) -> AlertsState
     ) async {
-        countdownError = nil
+        errors.clear(.countdown, sync: report?.error)
         let result = await tap(shown) { await self.dependencies.sync.perform(action) }
         switch result.error {
         case nil:
             break
         case .offline?:
-            countdownError =
-                "\(what) was not saved. No connection to abera.tech. Countdown changes need one. Try again when online."
+            errors.fail(
+                .countdown,
+                "\(what) was not saved. No connection to abera.tech. Countdown changes need one. Try again when online.",
+                cause: .offline)
         case .notFound?:
-            countdownError = "abera.tech no longer has that countdown. Pull to refresh."
+            errors.fail(.countdown, "abera.tech no longer has that countdown. Pull to refresh.", cause: .notFound)
             await sync()
         case let error?:
-            countdownError = "\(what) was not saved. \(Self.describe(error))"
+            errors.fail(.countdown, "\(what) was not saved. \(Self.describe(error))", cause: error)
         }
     }
 
@@ -1091,6 +1162,7 @@ final class AppModel {
     private var synced: AlertsState?
 
     private func show(_ incoming: AlertsState) {
+        let incoming = incoming.onScreen
         synced = incoming
         state = taps.reduce(incoming) { state, tap in tap.shown(state) }
     }
@@ -1120,9 +1192,11 @@ final class AppModel {
         _ what: String, _ shown: @escaping (AlertsState) -> AlertsState,
         _ action: @escaping @Sendable (AlertsClient) async throws(APIError) -> AlertsState
     ) async {
-        editError = nil
+        errors.clear(.event, sync: report?.error)
         let result = await tap(shown) { await self.dependencies.sync.perform(action) }
-        if let error = result.error { editError = "\(what) was not saved. \(Self.describe(error))" }
+        if let error = result.error {
+            errors.fail(.event, "\(what) was not saved. \(Self.describe(error))", cause: error)
+        }
     }
 
     private func run(_ work: @escaping () async -> SyncReport) async {
@@ -1140,13 +1214,14 @@ final class AppModel {
         busy = true
         let result = await work()
         report = result
+        if result.error == nil { errors.showSyncErrorsAgain() }
         if let state = result.state { show(state) }
         if result.error == .unpaired, await dependencies.sync.pairing() == nil { paired = false }
         let waiting = await dependencies.sync.routineChanges().map(\.id)
         waitingRoutineChanges = waiting.count
         waitingCompletions = await dependencies.sync.completionChanges().count
         let before = sending.status
-        sending.settle(waiting: Set(waiting))
+        updateSending { $0.settle(waiting: Set(waiting)) }
         for (id, status) in sending.status where status == .saved && before[id] != .saved { clearSavedSoon(id) }
         await checkReadiness()
         await WidgetFeed.publish(dependencies)
@@ -1159,7 +1234,7 @@ final class AppModel {
         guard sending.status[id] == .saved else { return }
         Task {
             try? await Task.sleep(for: .seconds(2))
-            sending.clearSaved(id)
+            updateSending { $0.clearSaved(id) }
         }
     }
 

@@ -21,14 +21,6 @@ struct CountdownsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let error = model.countdownError {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("countdown-error")
-                    }
-                }
                 if model.countdowns.isEmpty {
                     Text("No countdowns. Tap + to add one.")
                         .foregroundStyle(.secondary)
@@ -49,7 +41,7 @@ struct CountdownsView: View {
             .navigationTitle("Countdowns")
             .onAppear { shown = true }
             .onDisappear { shown = false }
-            .undoDeleteBar(model)
+            .messageBar(model)
             .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {

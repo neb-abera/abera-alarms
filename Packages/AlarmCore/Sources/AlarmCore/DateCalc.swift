@@ -19,12 +19,26 @@ public struct CivilDate: Comparable, Hashable, Sendable {
 
     /// "YYYY-MM-DD", ASCII digits only. Surrounding spaces are ignored.
     public init?(iso text: String) {
-        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts.map(\.utf8.count) == [4, 2, 2],
-            parts.allSatisfy({ $0.utf8.allSatisfy { (0x30...0x39).contains($0) } }),
-            let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2])
+        // Every ring's stamp is read back here, so a date already trimmed
+        // skips the search for spaces.
+        let trimmed = text.utf8.count == 10 ? text : text.trimmingCharacters(in: .whitespaces)
+        let bytes = Array(trimmed.utf8)
+        let dash = UInt8(ascii: "-")
+        guard bytes.count == 10, bytes[4] == dash, bytes[7] == dash,
+            let year = Self.number(bytes[0..<4]), let month = Self.number(bytes[5..<7]),
+            let day = Self.number(bytes[8..<10])
         else { return nil }
         self.init(year: year, month: month, day: day)
+    }
+
+    /// The number ASCII digits write, or nil when one is another character.
+    private static func number(_ bytes: ArraySlice<UInt8>) -> Int? {
+        var value = 0
+        for byte in bytes {
+            guard (0x30...0x39).contains(byte) else { return nil }
+            value = value * 10 + Int(byte - 0x30)
+        }
+        return value
     }
 
     /// The date an instant falls on in a zone: the phone's today.
@@ -78,9 +92,7 @@ public struct CivilDate: Comparable, Hashable, Sendable {
         }
     }
 
-    public var iso: String {
-        String(format: "%04d-%02d-%02d", year, month, day)
-    }
+    public var iso: String { "\(year.padded(to: 4))-\(month.padded(to: 2))-\(day.padded(to: 2))" }
 
     /// ISO weekday: Monday 1 to Sunday 7. 1970-01-01 was a Thursday.
     public var weekday: Int {
@@ -109,6 +121,15 @@ public struct CivilDate: Comparable, Hashable, Sendable {
     }
 
     public static func < (a: CivilDate, b: CivilDate) -> Bool { (a.year, a.month, a.day) < (b.year, b.month, b.day) }
+}
+
+extension Int {
+    /// Zeros in front, up to `width` digits: 7 to 2 digits is "07".
+    /// `String(format:)` took 27% of the time to plan the Agenda (2026-12-29).
+    func padded(to width: Int) -> String {
+        let digits = String(self)
+        return String(repeating: "0", count: Swift.max(0, width - digits.count)) + digits
+    }
 }
 
 /// The span between two dates, as abera.tech's date calculator shows it.

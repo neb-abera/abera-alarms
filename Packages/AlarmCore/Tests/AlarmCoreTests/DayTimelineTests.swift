@@ -211,6 +211,61 @@ import Testing
         #expect(TravelEstimate(seconds: 40 * 60, origin: .here).text == "40 min")
     }
 
+    @Test func aRingDelayedPastTwoDaysShowsOnItsNewDay() {
+        // Monday's 07:00 ring, 3 days later. A delay can be 7 days.
+        var routine = wake()
+        routine.days = [1]
+        let delay = RoutineDelay(routineId: wakeID, cycle: "2026-12-14T07:00", minutes: 3 * 1440, at: at(14, 7, 0))
+        let plan = DayTimeline.plan(
+            state: AlertsState(configured: true, routines: [routine], routineDelays: [delay]), day: thu,
+            now: at(16, 0, 0), calendar: calendar)
+        #expect(titles(plan).prefix(3) == ["ring Get ready", "resting Vitamin C", "step Shower"])
+        #expect(plan.items.first?.at == at(17, 7, 0))
+    }
+
+    @Test func everyStepOfAnHourlyAlarmShowsAfterMidnight() {
+        // 6 steps an hour apart: the last one rings 6 hours after its alarm.
+        let steps = (1...6).map { RoutineStep(label: "Step \($0)", offsetMinutes: 60) }
+        let hourly = Routine(
+            id: wakeID, label: "Hourly", hour: 0, minute: 0, days: [], steps: steps, repeatMode: .interval, every: 1,
+            unit: .hours, startsOn: "2026-12-14")
+        let plan = DayTimeline.plan(
+            state: AlertsState(configured: true, routines: [hourly]), day: wed, now: at(16, 0, 0), calendar: calendar)
+        // Every hour of the day has the ring and each of the 6 steps.
+        #expect(plan.items.count == 24 * 7)
+    }
+
+    @Test func anAlarmThatRingsOnceShowsOnOneDay() {
+        // No save time, as an older server sends it.
+        let once = Routine(id: wakeID, label: "Once", hour: 7, minute: 0, days: [])
+        let plans = DayTimeline.days(
+            state: AlertsState(configured: true, routines: [once]), from: wed, count: 8, now: at(16, 0, 0),
+            calendar: calendar)
+        #expect(plans.map(\.items.count) == [1, 0, 0, 0, 0, 0, 0, 0])
+    }
+
+    @Test func eachDayOfASpanMatchesThatDayPlannedAlone() {
+        let night = Routine(
+            id: UUID(), label: "Night", hour: 23, minute: 50, days: [1, 2, 3, 4, 5, 6, 7],
+            steps: [RoutineStep(label: "Floss", offsetMinutes: 20)])
+        let state = AlertsState(
+            configured: true,
+            alerts: [
+                event("Sync", at(17, 7, 5), at(17, 7, 30)),
+                event("Range", at(18, 9, 0), at(18, 10, 0), location: "Range"),
+            ],
+            routines: [wake([.off(from: "2026-12-19", to: "2026-12-19")]), night])
+        let travel = ["Range": TravelEstimate(seconds: 7200, origin: .here)]
+        let span = DayTimeline.days(
+            state: state, from: wed, count: 8, now: at(16, 0, 0), calendar: calendar, travel: travel)
+        for (offset, plan) in span.enumerated() {
+            let alone = DayTimeline.plan(
+                state: state, day: wed.adding(days: offset)!, now: at(16, 0, 0), calendar: calendar, travel: travel)
+            #expect(plan == alone)
+        }
+        #expect(span.contains { day in day.items.contains { !$0.conflicts.isEmpty } })
+    }
+
     @Test func theDelayForAStepClearsTheWholeRingAndNeverPushesTheRingIntoTheMeeting() {
         // Ring 07:20, Shower 07:30, Dress 07:45, meeting 07:30 to 07:40.
         let meeting = event("Sync", at(16, 7, 30), at(16, 7, 40))

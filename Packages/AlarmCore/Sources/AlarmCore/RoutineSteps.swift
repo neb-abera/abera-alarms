@@ -884,6 +884,6 @@ public enum StepDays {
     /// "2026-11-27" for the local day `date` falls on.
     public static func text(_ date: Date, calendar: Calendar = .current) -> String {
         let day = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+        return "\((day.year ?? 0).padded(to: 4))-\((day.month ?? 0).padded(to: 2))-\((day.day ?? 0).padded(to: 2))"
     }
 }

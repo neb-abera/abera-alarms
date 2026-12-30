@@ -184,7 +184,6 @@ struct AlarmsView: View {
         NavigationStack {
             List {
                 ReadinessSection(model: model)
-                EditErrorSection(model: model)
                 StatusSection(model: model)
                 Section {
                     Picker("Show", selection: $model.showAll) {
@@ -217,8 +216,8 @@ struct AlarmsView: View {
             // A hard edge under the bar, so a row scrolled up does not show
             // through the buttons (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
-            .undoDeleteBar(model)
-            // Outside the Undo bar's inset, so the backdrop fills only the tab bar's.
+            .messageBar(model)
+            // Outside the message bar's inset, so the backdrop fills only the tab bar's.
             .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
@@ -1038,23 +1037,6 @@ struct NewEventView: View {
     }
 }
 
-/// The one line that says an edit did not reach abera.tech and was taken
-/// back off the screen.
-struct EditErrorSection: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        if let error = model.editError {
-            Section {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("edit-error")
-            }
-        }
-    }
-}
-
 struct StatusSection: View {
     @Bindable var model: AppModel
 
@@ -1073,15 +1055,6 @@ struct StatusSection: View {
                     Button("Unmute") { Task { await model.unmute() } }
                         .accessibilityIdentifier("unmute")
                 }
-            }
-        }
-        // An edit that failed says so in its own line.
-        if model.editError == nil, let error = model.report?.error {
-            Section {
-                Label(message(for: error), systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(error == .offline ? Color.primary : Color.red)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("sync-error")
             }
         }
         if let refused = model.report?.refused, !refused.isEmpty {
@@ -1111,17 +1084,6 @@ struct StatusSection: View {
                 )
                 .foregroundStyle(.red)
             }
-        }
-    }
-
-    private func message(for error: APIError) -> String {
-        switch error {
-        case .offline:
-            "Offline. The alarms marked Set on this phone ring without a connection."
-        case .unpaired:
-            "abera.tech refused this phone's token. The alarms already set still ring. Pair again to get new ones."
-        default:
-            AppModel.describe(error)
         }
     }
 }

@@ -55,4 +55,16 @@ import Testing
         }
         #expect(AppClock.shown(real) == real)
     }
+
+    @Test func aMinuteStartsOnItsFirstSecondBeforeAndAfter2001() {
+        let start = Date(timeIntervalSinceReferenceDate: 820_000_020)
+        for time in [start, start.addingTimeInterval(-820_000_020), start.addingTimeInterval(-900_000_000)] {
+            let parts = Self.calendar.dateComponents([.second, .nanosecond], from: time)
+            #expect(parts.second == 0 && parts.nanosecond == 0)
+            for offset in [0, 0.5, 59.9] {
+                #expect(AppClock.minute(of: time.addingTimeInterval(offset)) == time)
+            }
+            #expect(AppClock.minute(of: time.addingTimeInterval(60)) == time.addingTimeInterval(60))
+        }
+    }
 }
