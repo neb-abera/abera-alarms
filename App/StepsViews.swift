@@ -20,44 +20,20 @@ struct StepsEditorSection: View {
     /// for an alarm that rings once.
     var change: ((EditableStep) -> Void)?
 
+    /// The step held by its handle, drawn lifted.
+    @State private var lifted: UUID?
+    /// The order shown while a step is held. The steps take it once, at the
+    /// drop: a change to the steps redraws the whole editor, which took 1.5 s
+    /// a move in the simulator and held the list's scroll back.
+    @State private var order: [UUID] = []
+    @State private var drag = StepDrag()
+
     var body: some View {
         Section {
-            ForEach($steps) { $step in
-                VStack(alignment: .leading, spacing: 6) {
-                    TextField("Step", text: $step.label, prompt: Text(RoutineStep.defaultLabel))
-                        .accessibilityIdentifier("step-label-\(index(of: step))")
-                    SpanField(
-                        title: "After \(previousLabel(before: step))", span: $step.after,
-                        id: "step-after-\(index(of: step))")
-                    EveryDaysField(step: $step, id: "step-every-\(index(of: step))")
-                    // Each in view and one tap: delete (Neb, 2026-12-02), and
-                    // move a place up or down (Neb, 2026-12-03). Side by side,
-                    // then the moves on one line and Delete below, then one
-                    // per line. A word never breaks: build 335 wrapped them at
-                    // the default size and showed "M / ove / Up" at
-                    // Accessibility XXXL (2026-12-15).
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 16) { stepButtons(step, whole: true) }
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 16) { moveButtons(step, whole: true) }
-                            HStack(spacing: 16) {
-                                changeButton(step, whole: true)
-                                deleteButton(step, whole: true)
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 8) { stepButtons(step, whole: false) }
-                    }
-                    .buttonStyle(.borderless)
+            ForEach(lifted == nil ? steps.map(\.id) : order, id: \.self) { id in
+                if let at = steps.firstIndex(where: { $0.id == id }) {
+                    card($steps[at])
                 }
-                // A step's own Delete button deletes it. In the always-on
-                // edit mode below, a red delete circle would be a second way.
-                .deleteDisabled(true)
-            }
-            .onMove { source, destination in
-                // Logged, so a test run shows whether a drag reached the list.
-                Logger(subsystem: "tech.abera.alarms", category: "editor")
-                    .notice("step move \(Array(source), privacy: .public) to \(destination, privacy: .public)")
-                steps.move(fromOffsets: source, toOffset: destination)
             }
             Button {
                 steps.append(EditableStep(label: "", after: TimeSpan(5, .minutes)))
@@ -99,6 +75,61 @@ struct StepsEditorSection: View {
                     : "Each step rings its time after the one above it. A step every 2 days rings every other day from its first day, and on a day it does not ring it takes no time. Check one off and it does not ring until the next time the alarm rings. Drag a step by its ≡ handle, or use Move Up and Move Down, to change the order. Each step keeps its own time after the one above it."
             )
         }
+    }
+
+    /// One step's card: its fields, its buttons, and its handle.
+    private func card(_ binding: Binding<EditableStep>) -> some View {
+        let step = binding.wrappedValue
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("Step", text: binding.label, prompt: Text(RoutineStep.defaultLabel))
+                    .accessibilityIdentifier("step-label-\(index(of: step))")
+                SpanField(
+                    title: "After \(previousLabel(before: step))", span: binding.after,
+                    id: "step-after-\(index(of: step))")
+                EveryDaysField(step: binding, id: "step-every-\(index(of: step))")
+                // Each in view and one tap: delete (Neb, 2026-12-02), and
+                // move a place up or down (Neb, 2026-12-03). Side by side,
+                // then the moves on one line and Delete below, then one
+                // per line. A word never breaks: build 335 wrapped them at
+                // the default size and showed "M / ove / Up" at
+                // Accessibility XXXL (2026-12-15).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { stepButtons(step, whole: true) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 16) { moveButtons(step, whole: true) }
+                        HStack(spacing: 16) {
+                            changeButton(step, whole: true)
+                            deleteButton(step, whole: true)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) { stepButtons(step, whole: false) }
+                }
+                .buttonStyle(.borderless)
+            }
+            // Neb's option A (2026-12-25): a ≡ handle on every step, at
+            // its right, with no Reorder button and no extra tap.
+            StepHandle(
+                name: displayName(step), index: index(of: step),
+                ids: steps.map(\.id), order: $order, lifted: $lifted, id: step.id, drag: drag,
+                commit: commit
+            ) { direction in move(step, direction) }
+        }
+        // The held card is shaded.
+        .background {
+            Color(.tertiarySystemFill)
+                .opacity(lifted == step.id ? 1 : 0)
+                .padding(.horizontal, -20)
+                .padding(.vertical, -11)
+        }
+    }
+
+    /// The order a drag dropped: the steps take it.
+    private func commit(_ ids: [UUID]) {
+        let byID = Dictionary(steps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let moved = ids.compactMap { byID[$0] }
+        guard moved.count == steps.count else { return }
+        steps = moved
     }
 
     /// The step's buttons. `whole` keeps each on one line at its own width,
@@ -156,6 +187,11 @@ struct StepsEditorSection: View {
     private func move(_ step: EditableStep, _ direction: StepOrder.Direction) {
         guard let at = steps.firstIndex(where: { $0.id == step.id }) else { return }
         withAnimation { _ = StepOrder.move(&steps, at: at, direction) }
+    }
+
+    private func displayName(_ step: EditableStep) -> String {
+        let name = step.label.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? RoutineStep.defaultLabel : name
     }
 
     private func index(of step: EditableStep) -> Int {
@@ -1107,5 +1143,330 @@ struct StepNameText: View {
         guard renaming else { return }
         renaming = false
         save(text)
+    }
+}
+
+/// A step's ≡ handle in the alarm editor. Hold it for 0.3 s, then drag: the
+/// step moves through the list under the finger, and the list scrolls at its
+/// top and bottom edges. The app runs the drag. The list's own reorder
+/// scrolled only while the finger moved, so night routine's last step held
+/// still under the bar for 5 s stayed put (build 590, 2026-12-26), and
+/// scrolling the list by hand did not move its drop.
+struct StepHandle: View {
+    let name: String
+    let index: Int
+    let ids: [UUID]
+    @Binding var order: [UUID]
+    @Binding var lifted: UUID?
+    let id: UUID
+    let drag: StepDrag
+    let commit: ([UUID]) -> Void
+    let move: (StepOrder.Direction) -> Void
+
+    var body: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.title3)
+            .foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .overlay {
+                StepHandleMarker(
+                    hold: StepHold(id: id, ids: ids, order: $order, lifted: $lifted, drag: drag, commit: commit))
+            }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Reorder \(name)")
+            .accessibilityHint("Hold, then drag to move this step. Or use the actions Move Up and Move Down.")
+            .accessibilityIdentifier("step-handle-\(index)")
+            .accessibilityAction(named: "Move Up") { move(.up) }
+            .accessibilityAction(named: "Move Down") { move(.down) }
+    }
+}
+
+/// What a handle hands the list's hold when a finger lands on it.
+struct StepHold {
+    let id: UUID
+    let ids: [UUID]
+    let order: Binding<[UUID]>
+    let lifted: Binding<UUID?>
+    let drag: StepDrag
+    let commit: ([UUID]) -> Void
+}
+
+/// A clear view over a step's handle. It marks the handle for the list's
+/// hold, and puts that hold on the list when it first appears.
+struct StepHandleMarker: UIViewRepresentable {
+    let hold: StepHold
+
+    func makeUIView(context: Context) -> Marker {
+        let view = Marker()
+        view.isAccessibilityElement = false
+        view.hold = hold
+        return view
+    }
+
+    func updateUIView(_ view: Marker, context: Context) {
+        view.hold = hold
+    }
+
+    final class Marker: UIView {
+        var hold: StepHold?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var level = superview
+            while let view = level, !(view is UICollectionView) { level = view.superview }
+            guard let list = level as? UICollectionView,
+                !(list.gestureRecognizers ?? []).contains(where: { $0 is StepListHold })
+            else { return }
+            list.addGestureRecognizer(StepListHold())
+        }
+    }
+}
+
+/// The hold on a step's handle, put on the list itself. A hold on the handle
+/// ended when the lift redrew the editor: the list rebuilt the held card,
+/// its handle left the window, and UIKit cancelled the hold 0.6 s in
+/// (simulator, 2026-12-29). The list stays in the window for the whole drag.
+final class StepListHold: UILongPressGestureRecognizer, UIGestureRecognizerDelegate {
+    private var held: StepHold?
+
+    init() {
+        super.init(target: nil, action: nil)
+        addTarget(self, action: #selector(changed))
+        delegate = self
+        minimumPressDuration = 0.3
+        // A finger that moves first is a scroll, never a hold.
+        allowableMovement = 10
+    }
+
+    /// Only a finger on a handle starts a hold.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let marker = touch.view as? StepHandleMarker.Marker, let hold = marker.hold else { return false }
+        if state == .possible { held = hold }
+        return true
+    }
+
+    @objc private func changed() {
+        guard let held else { return }
+        let point = location(in: nil)
+        switch state {
+        case .began:
+            held.drag.begin(
+                held.id, at: point, in: view?.window, ids: held.ids, order: held.order, lifted: held.lifted,
+                commit: held.commit)
+        case .changed:
+            held.drag.follow(point)
+        case .ended:
+            held.drag.end(at: point)
+            self.held = nil
+        case .cancelled, .failed:
+            held.drag.end(at: nil)
+            self.held = nil
+        default:
+            break
+        }
+    }
+}
+
+/// Runs one drag of a step: moves it among its neighbors as the finger
+/// passes their middles, scrolls the list in the band at each edge, and puts
+/// the order back when the finger lets go on the bar.
+@MainActor
+final class StepDrag {
+    /// How far from the edge the band reaches, and the fastest scroll.
+    static let band: CGFloat = 80
+    static let fastest: CGFloat = 900
+    /// How far toward an edge the finger moves before that edge scrolls, so
+    /// a step picked up near an edge does not scroll the list away.
+    static let toward: CGFloat = 8
+    /// Room kept in view above the first step and below the last.
+    static let margin: CGFloat = 12
+
+    private var steps: Binding<[UUID]>?
+    private var commit: (([UUID]) -> Void)?
+    private var lifted: Binding<UUID?>?
+    private weak var list: UICollectionView?
+    private var section = 0
+    private var id: UUID?
+    private var original: [UUID] = []
+    private var from = 0
+    private var finger: CGPoint = .zero
+    private var startY: CGFloat = 0
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+    /// No move before this time: the list lays out the last one first.
+    private var settleUntil: CFTimeInterval = 0
+    private let feedback = UISelectionFeedbackGenerator()
+
+    func begin(
+        _ id: UUID, at point: CGPoint, in window: UIWindow?,
+        ids: [UUID], order steps: Binding<[UUID]>, lifted: Binding<UUID?>, commit: @escaping ([UUID]) -> Void
+    ) {
+        end(at: nil)
+        guard let window, let list = Self.list(under: point, in: window),
+            let index = ids.firstIndex(of: id),
+            let path = list.indexPathForItem(at: list.convert(point, from: nil))
+        else { return }
+        self.list = list
+        self.steps = steps
+        self.commit = commit
+        steps.wrappedValue = ids
+        self.lifted = lifted
+        self.id = id
+        section = path.section
+        original = ids
+        from = index
+        finger = point
+        startY = point.y
+        // The list's own scroll would fight the drag.
+        list.panGestureRecognizer.isEnabled = false
+        lifted.wrappedValue = id
+        feedback.prepare()
+        feedback.selectionChanged()
+        last = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    func follow(_ point: CGPoint) {
+        guard id != nil else { return }
+        finger = point
+        reorder(now: CACurrentMediaTime())
+    }
+
+    /// `point` nil: the system ended the hold, so the order goes back.
+    func end(at point: CGPoint?) {
+        guard let id, let steps else { return }
+        link?.invalidate()
+        link = nil
+        list?.panGestureRecognizer.isEnabled = true
+        let dropped = steps.wrappedValue
+        // Let go on the bar, or ended by the system, the step goes back.
+        if point != nil, point.map(onBar) != true, let now = dropped.firstIndex(of: id), now != from {
+            commit?(dropped)
+        }
+        lifted?.wrappedValue = nil
+        self.id = nil
+        self.steps = nil
+        self.lifted = nil
+        commit = nil
+        original = []
+    }
+
+    /// The list a point is over: the list around the view hit there.
+    private static func list(under point: CGPoint, in window: UIWindow) -> UICollectionView? {
+        var level = window.hitTest(point, with: nil)
+        while let view = level {
+            if let list = view as? UICollectionView { return list }
+            level = view.superview
+        }
+        return nil
+    }
+
+    /// The part of the list the bars leave in view, in window coordinates.
+    private func visible(_ list: UICollectionView) -> (top: CGFloat, bottom: CGFloat) {
+        let inset = list.adjustedContentInset
+        let top = list.convert(CGPoint(x: 0, y: list.bounds.minY + inset.top), to: nil).y
+        let bottom = list.convert(CGPoint(x: 0, y: list.bounds.maxY - inset.bottom), to: nil).y
+        return (top, bottom)
+    }
+
+    /// Above the list, on the navigation bar.
+    private func onBar(_ point: CGPoint) -> Bool {
+        guard let list else { return false }
+        return point.y < visible(list).top
+    }
+
+    /// The frame of a step's card on screen, in the list's coordinates. Nil
+    /// for a card off screen: the list's guess for one is a 52 pt row, which
+    /// scrolled a held step past the first card into the Repeat section
+    /// (simulator, 2026-12-29).
+    private func frame(_ item: Int) -> CGRect? {
+        list?.cellForItem(at: IndexPath(item: item, section: section))?.frame
+    }
+
+    /// The scroll for one frame, in points: up when negative.
+    static func scroll(y: CGFloat, from: CGFloat, top: CGFloat, bottom: CGFloat, seconds: CGFloat) -> CGFloat {
+        if y < top { return 0 }
+        if y < top + band, from - y >= toward || from >= top + band {
+            return -fastest * min(1, (top + band - y) / band) * seconds
+        }
+        if y > bottom - band, y - from >= toward || from <= bottom - band {
+            return fastest * min(1, (y - (bottom - band)) / band) * seconds
+        }
+        return 0
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let now = link.timestamp
+        defer { last = now }
+        guard let list, let steps, !steps.wrappedValue.isEmpty else { return }
+        let edges = visible(list)
+        // A late frame scrolls at most 0.6 s worth, never all it missed: a
+        // frame 2 s late jumped the list 1,650 pt. Each move redraws the
+        // editor and holds the next frame back about 1 s. At 0.25 s a frame
+        // the list caught up one card a move, and night routine's last step
+        // reached the third place in a 5 s hold (simulator, 2026-12-29).
+        let dy = Self.scroll(
+            y: finger.y, from: startY, top: edges.top, bottom: edges.bottom, seconds: CGFloat(min(now - last, 0.6)))
+        if dy != 0, let id, let at = steps.wrappedValue.firstIndex(of: id), let held = frame(at) {
+            let inset = list.adjustedContentInset
+            let y = list.convert(finger, from: nil).y
+            var lowest = -inset.top
+            var highest = max(lowest, list.contentSize.height - list.bounds.height + inset.bottom)
+            // The list never runs ahead of the held step: the finger stays
+            // within 2.5 cards of it. The list ran ahead, and the step fell
+            // out of view at the second place (simulator, 2026-12-29).
+            let near = held.height * 2.5
+            let current = list.contentOffset.y
+            if dy < 0 { lowest = max(lowest, current - max(0, near - (held.minY - y))) }
+            if dy > 0 { highest = min(highest, current + max(0, near - (y - held.maxY))) }
+            // At the first or last place it stops with the card in full view.
+            if at == 0 { lowest = max(lowest, held.minY - Self.margin - inset.top) }
+            if at == steps.wrappedValue.count - 1 {
+                highest = max(lowest, min(highest, held.maxY + Self.margin + inset.bottom - list.bounds.height))
+            }
+            // Never past an end, and never back from where it already is.
+            let target = dy < 0 ? max(min(current, lowest), current + dy) : min(max(current, highest), current + dy)
+            if target != current { list.contentOffset.y = target }
+        }
+        reorder(now: now)
+    }
+
+    /// Moves the held step one place when the finger passes the middle of
+    /// the step next to it. A finger on the bar shows the old order.
+    private func reorder(now: CFTimeInterval) {
+        guard let list, let steps, let id, now >= settleUntil else { return }
+        if onBar(finger) {
+            if steps.wrappedValue != original {
+                steps.wrappedValue = original
+                settleUntil = now + 0.1
+            }
+            return
+        }
+        guard let at = steps.wrappedValue.firstIndex(of: id) else { return }
+        let y = list.convert(finger, from: nil).y
+        // The card the finger has passed the middle of, farthest from the
+        // held step among the cards on screen. One update moves the step
+        // there: each update redraws the editor, which took 1.5 s in the
+        // simulator, so a step moved one place at a time fell behind.
+        var up = at
+        var down = at
+        for path in list.indexPathsForVisibleItems
+        where path.section == section && path.item < steps.wrappedValue.count && path.item != at {
+            guard let card = frame(path.item) else { continue }
+            if path.item < at, y < card.midY { up = min(up, path.item) }
+            if path.item > at, y > card.midY { down = max(down, path.item) }
+        }
+        let to = up != at ? up : down
+        guard to != at else { return }
+        var order = steps.wrappedValue
+        order.insert(order.remove(at: at), at: to)
+        steps.wrappedValue = order
+        feedback.selectionChanged()
+        settleUntil = now + 0.08
     }
 }
