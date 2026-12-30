@@ -10,8 +10,20 @@ import XCTest
 /// edge under the navigation bar, or aimed at a handle out of view. A drop
 /// there cancels the move. A drop on a step in view moves it ("step move
 /// [0] to 2", simulator, 2026-12-25).
+///
+/// The app runs the drag since build 590 held a step still under the bar for
+/// 5 s and nothing scrolled (Neb's iPhone, 2026-12-26). The edge tests fail
+/// on the list's own reorder and pass on the app's.
 @MainActor
 final class StepDragUITests: AlarmsUITestCase {
+    /// A swipe takes 6 to 9 s on the Xcode 27 runner, and these tests read
+    /// all 9 names by scrolling. The edge tests took 130 s and 218 s there,
+    /// and a scroll test ran past the default 2 minutes on 2026-12-30.
+    override func setUp() {
+        super.setUp()
+        executionTimeAllowance = 300
+    }
+
     /// The step names in view, for a failure's message. A list builds only
     /// the rows near the screen, so a row out of view is left out.
     private func labels(_ app: XCUIApplication) -> [String] {
@@ -137,6 +149,129 @@ final class StepDragUITests: AlarmsUITestCase {
         replace(name, with: "Wash face now", in: app)
         XCTAssertEqual(name.value as? String, "Wash face now")
         XCTAssertTrue(app.buttons["Move Down"].firstMatch.isEnabled)
+    }
+
+    /// A point at the list's edge, level with the handle `from`: just under
+    /// the navigation bar, or just over the bottom of the screen. Neb held a
+    /// step there for 5 s on build 590, and the list did not scroll
+    /// (iPhone, 2026-12-26).
+    private func edge(top: Bool, from: XCUIElement, in app: XCUIApplication) -> XCUICoordinate {
+        let window = app.windows.firstMatch
+        let y = top ? app.navigationBars.firstMatch.frame.maxY + 12 : window.frame.maxY - 12
+        return window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.frame.midX, dy: y))
+    }
+
+    /// The handle of the step whose name field is `name`, found by place:
+    /// the first handle below the top of its name field. A lookup by the
+    /// card failed to snapshot for the last step (simulator, 2026-12-28).
+    private func handle(under name: XCUIElement, in app: XCUIApplication) -> XCUIElement? {
+        let top = name.frame.minY
+        return handles(app).allElementsBoundByIndex
+            .filter { $0.isHittable && $0.frame.midY > top }
+            .min { $0.frame.midY < $1.frame.midY }
+    }
+
+    /// Drags the list by `dy` points from its middle, on no handle, slowly
+    /// and with a pause at the end so the list does not coast. A hold that
+    /// began on a coasting list was cancelled (simulator, 2026-12-29).
+    private func nudge(_ app: XCUIApplication, by dy: CGFloat) {
+        let list = app.collectionViews.firstMatch
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6))
+        start.press(
+            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: .slow,
+            thenHoldForDuration: 0.3)
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// Holds the step at `index` by its handle at an edge for 5 s, and lets go.
+    private func hold(_ index: Int, atTop top: Bool, in app: XCUIApplication) {
+        let name = app.textFields["step-label-\(index)"]
+        // A step taken to the top starts below, and one taken to the bottom above.
+        reveal(name, in: app, down: top)
+        // The handle sits in the middle of a tall card: bring the card up
+        // from the bottom of the screen so the handle shows too.
+        let window = app.windows.firstMatch.frame
+        if name.frame.midY > window.midY { nudge(app, by: -(name.frame.midY - window.height * 0.3)) }
+        guard let from = handle(under: name, in: app) else {
+            return XCTFail("no handle in view for step \(index):\n\(app.debugDescription)")
+        }
+        let to = edge(top: top, from: from, in: app)
+        print("StepDrag edge: step \(index) from \(from.frame) to \(to.screenPoint)")
+        from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.8, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 5)
+    }
+
+    /// The order of the steps, read from the top of the editor down.
+    private func order(_ app: XCUIApplication) -> [String] {
+        reveal(app.textFields["step-label-0"], in: app, down: false)
+        var names: [String] = []
+        for index in 0..<9 {
+            let field = app.textFields["step-label-\(index)"]
+            reveal(field, in: app, down: true)
+            names.append(field.value as? String ?? "")
+        }
+        return names
+    }
+
+    private static let night = [
+        "Wash face", "Hyaluronic cream", "Tretinoin cream, on dry skin", "Under eye cream",
+        "Murad moisturizer (purple jar)", "Lip night cream", "rogaine & conditioner", "body lotion", "Feet care",
+    ]
+
+    /// The last step, held just under the bar, rides the list up to the top
+    /// in one drag. Save keeps the order, and the steps ring in that order,
+    /// each its own minutes after the one above.
+    func testTheLastStepHeldUnderTheBarReachesTheTop() {
+        let app = openNightEditor()
+        hold(8, atTop: true, in: app)
+        XCTAssertEqual(order(app), ["Feet care"] + Self.night.dropLast())
+        // Each step's time is after the step now above it.
+        reveal(app.textFields["step-label-1"], in: app, down: false)
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'After Feet care'"))
+                .firstMatch.exists, app.debugDescription)
+
+        app.buttons["save-routine"].tap()
+        XCTAssertTrue(waitForGone(app.buttons["save-routine"]), app.debugDescription)
+        edit("night routine", in: app)
+        XCTAssertEqual(order(app), ["Feet care"] + Self.night.dropLast(), "the order saved")
+    }
+
+    /// The first step, held just over the bottom, rides the list down to the
+    /// end in one drag.
+    func testTheFirstStepHeldOverTheBottomReachesTheEnd() {
+        let app = openNightEditor()
+        hold(0, atTop: false, in: app)
+        XCTAssertEqual(order(app), Array(Self.night.dropFirst()) + ["Wash face"])
+    }
+
+    /// A quick scroll that starts on a card and not on its handle moves no
+    /// step. A mouse drag through iPhone Mirroring moved a step on Neb's
+    /// phone (2026-12-28).
+    func testAQuickScrollFromACardMovesNoStep() {
+        scrollFromACard(holding: 0.05)
+    }
+
+    /// A drag from a card after a 0.8 s hold moves no step either.
+    func testASlowScrollFromACardMovesNoStep() {
+        scrollFromACard(holding: 0.8)
+    }
+
+    /// One drag that starts on a card's body, away from the handle, after a
+    /// hold of the given seconds. Each hold is its own test, so each reads
+    /// the 9 names once.
+    private func scrollFromACard(holding hold: TimeInterval) {
+        let app = openNightEditor()
+        let list = app.collectionViews.firstMatch
+        let name = app.textFields["step-label-1"]
+        reveal(name, in: app, down: true)
+        // The left edge of the card, under the name field: no control there.
+        let body = name.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: -6, dy: 60))
+        let target = list.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15))
+        body.press(forDuration: hold, thenDragTo: target)
+        sleep(1)
+        XCTAssertEqual(order(app), Self.night, "a drag after \(hold) s on a card")
     }
 
     /// At the largest text each card is taller than the screen. The handle

@@ -569,6 +569,26 @@ final class StepsUITests: AlarmsUITestCase {
         XCTAssertLessThan(beautyFirst.frame.minY, medicationAfter.frame.minY)
     }
 
+    /// A quick scroll that starts on a step leaves the order alone. Only a
+    /// still hold lifts a step on this list (Neb, 2026-12-13).
+    func testAQuickScrollFromAStepMovesNoStep() {
+        let app = launch("-demo-steps", tab: nil)
+        openSteps(app, "Morning")
+        let beauty = first(app, "step-Beauty care-")
+        XCTAssertTrue(beauty.waitForExistence(timeout: 10), app.debugDescription)
+        scrollTo(beauty, in: app)
+        let list = app.collectionViews.firstMatch
+        beauty.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+        sleep(1)
+        let beautyAfter = first(app, "step-Beauty care-")
+        scrollTo(beautyAfter, in: app)
+        let medication = first(app, "step-Take medication-")
+        XCTAssertTrue(medication.exists, app.debugDescription)
+        XCTAssertLessThan(medication.frame.minY, beautyAfter.frame.minY, "a scroll moved a step")
+        XCTAssertTrue(beautyAfter.label.contains(clock(6, 10)), beautyAfter.label)
+    }
+
     /// Neb saw a lag between a tap and the screen on 2026-12-13: each
     /// showed only after a sync with abera.tech. The demo server here
     /// answers after 8 s, and one tap's sync takes two answers or more,
