@@ -249,8 +249,10 @@ final class StepDragUITests: AlarmsUITestCase {
             // looks back up for it.
             reveal(name, in: app, down: hold < 0.5)
             // The left edge of the card, under the name field: no control there.
-            let body = name.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: -6, dy: 60))
-            body.press(forDuration: hold, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)))
+            let body = name.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+                .withOffset(CGVector(dx: -6, dy: 60))
+            let target = list.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15))
+            body.press(forDuration: hold, thenDragTo: target)
             sleep(1)
             XCTAssertEqual(order(app), Self.night, "a drag after \(hold) s on a card")
         }
