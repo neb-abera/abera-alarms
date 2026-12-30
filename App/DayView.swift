@@ -42,78 +42,98 @@ struct DayView: View {
     /// Today and the seven days after it.
     static let shownDays = 8
 
-    private var today: CivilDate { CivilDate(Date(), in: .current) }
-    private var days: [CivilDate] { (0..<Self.shownDays).compactMap { today.adding(days: $0) } }
+    /// The minute the list is drawn for. A step's own line counts the seconds.
+    ///
+    /// A `TimelineView` around the list did this until 2026-12-29. Each
+    /// second a step's `TimelineView` inside it drew the whole list again,
+    /// and the Agenda froze for about 0.75 s at a time (simulator).
+    @State private var now = AppClock.minute
+    /// True once the list has opened at the next thing to go off.
+    @State private var placed = false
+
+    private var today: CivilDate { CivilDate(now, in: .current) }
 
     var body: some View {
         NavigationStack {
-            TimelineView(.everyMinute) { context in
-                let plans = days.map { model.dayPlan($0, now: context.date) }
-                ScrollViewReader { reader in
-                    List {
-                        ReadinessSection(model: model)
-                        EditErrorSection(model: model)
-                        StatusSection(model: model)
-                        ForEach(plans, id: \.day) { plan in
-                            Section {
-                                if plan.items.isEmpty {
-                                    Text("Nothing goes off.")
-                                        .foregroundStyle(.secondary)
-                                        .accessibilityIdentifier("day-empty-\(plan.day.iso)")
-                                }
-                                // One list row per item, in one stack, so the List
-                                // knows the count without building the row and
-                                // builds only the rows on screen. A row that could
-                                // be none, one, or two made it build all of them:
-                                // 8 days of a ring every minute, about 11,500 rows,
-                                // held the app at full CPU for 30 s at launch
-                                // (simulator, 2026-12-21).
-                                let steps = plan.stepConflictsByRing()
-                                ForEach(plan.items.filter(\.drawnOnItsOwn)) { item in
-                                    VStack(alignment: .leading, spacing: 12) {
-                                        row(item, plan: plan, steps: steps, now: context.date)
-                                    }
-                                    .id(item.id)
-                                }
-                            } header: {
-                                Text(DayStrip.heading(plan.day, today: today))
-                                    .accessibilityIdentifier("agenda-day-\(plan.day.iso)")
-                            }
-                        }
+            let plans = model.agenda(from: today, days: Self.shownDays, now: now)
+            ScrollViewReader { reader in
+                List {
+                    ReadinessSection(model: model)
+                    StatusSection(model: model)
+                    ForEach(plans, id: \.day) { plan in
                         Section {
-                        } footer: {
-                            if let horizon = model.state?.horizon,
-                                DayTimeline.bounds(of: days.last ?? today, calendar: .current).end > horizon
-                            {
-                                Text(
-                                    "Events after \(horizon.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())) are not loaded yet. Look-ahead on abera.tech/alerts sets how far abera.tech reads the calendar."
-                                )
-                                .accessibilityIdentifier("events-horizon")
+                            if plan.items.isEmpty {
+                                Text("Nothing goes off.")
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("day-empty-\(plan.day.iso)")
                             }
+                            // One list row per item, in one stack, so the List
+                            // knows the count without building the row and
+                            // builds only the rows on screen. A row that could
+                            // be none, one, or two made it build all of them:
+                            // 8 days of a ring every minute, about 11,500 rows,
+                            // held the app at full CPU for 30 s at launch
+                            // (simulator, 2026-12-21).
+                            let steps = plan.stepConflictsByRing()
+                            ForEach(plan.items.filter(\.drawnOnItsOwn)) { item in
+                                VStack(alignment: .leading, spacing: 12) {
+                                    row(item, plan: plan, steps: steps, now: now)
+                                }
+                                .id(item.id)
+                            }
+                        } header: {
+                            Text(DayStrip.heading(plan.day, today: today))
+                                .accessibilityIdentifier("agenda-day-\(plan.day.iso)")
                         }
                     }
-                    // Opens at the next thing to go off, on whichever day it
-                    // falls. Looking at today alone, an evening with nothing
-                    // left opened at the top of today's past rows, and six
-                    // Agenda tests failed on main after 21:10 UTC
-                    // (CI, 2026-12-22).
-                    .onAppear {
-                        let next = plans.lazy.flatMap { $0.items.filter(\.drawnOnItsOwn) }
-                            .first { $0.at >= context.date }
-                        if let next { reader.scrollTo(next.id, anchor: .top) }
+                    Section {
+                    } footer: {
+                        if let horizon = model.state?.horizon,
+                            DayTimeline.bounds(of: plans.last?.day ?? today, calendar: .current).end > horizon
+                        {
+                            Text(
+                                "Events after \(horizon.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())) are not loaded yet. Look-ahead on abera.tech/alerts sets how far abera.tech reads the calendar."
+                            )
+                            .accessibilityIdentifier("events-horizon")
+                        }
                     }
                 }
-                // A new home address or travel mode asks Maps again.
-                .task(
-                    id:
-                        "\(plans.flatMap(\.places).map(\.key).joined(separator: ","))|\(model.phone.homeAddress ?? "")|\(model.phone.travelMode)"
-                ) {
-                    for place in plans.flatMap(\.places) { await model.travel.refresh(place, settings: model.phone) }
-                    await model.updateLeaveTimes()
+                // Opens at the next thing to go off, on whichever day it
+                // falls. Looking at today alone, an evening with nothing
+                // left opened at the top of today's past rows, and six
+                // Agenda tests failed on main after 21:10 UTC
+                // (CI, 2026-12-22). Once, when the alarms are in: on every
+                // return to the tab it took the list from where Neb had
+                // scrolled it (iPhone, 2026-12-29).
+                .onChange(of: model.state != nil, initial: true) { _, loaded in
+                    guard loaded, !placed else { return }
+                    placed = true
+                    // The minute it opens. `now` can still hold the minute
+                    // the app started, on another tab.
+                    let opened = AppClock.minute
+                    now = opened
+                    let days = model.agenda(
+                        from: CivilDate(opened, in: .current), days: Self.shownDays, now: opened)
+                    let next = days.lazy.flatMap { $0.items.filter(\.drawnOnItsOwn) }.first { $0.at >= opened }
+                    if let next { reader.scrollTo(next.id, anchor: .top) }
                 }
             }
+            .task {
+                while !Task.isCancelled {
+                    now = AppClock.minute
+                    try? await Task.sleep(for: .seconds(now.addingTimeInterval(60).timeIntervalSince(AppClock.now)))
+                }
+            }
+            // A new home address or travel mode asks Maps again.
+            .task(
+                id:
+                    "\(plans.flatMap(\.places).map(\.key).joined(separator: ","))|\(model.phone.homeAddress ?? "")|\(model.phone.travelMode)"
+            ) {
+                for place in plans.flatMap(\.places) { await model.travel.refresh(place, settings: model.phone) }
+                await model.updateLeaveTimes()
+            }
             .navigationTitle("Agenda")
-            .undoDeleteBar(model)
+            .messageBar(model)
             .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
@@ -190,7 +210,7 @@ struct DayView: View {
             .contentShape(Rectangle())
             .onTapGesture { sheet = .edit(routine) }
         case .notification(let event, let note):
-            NotificationRow(model: model, event: event, note: note, now: now) {
+            NotificationRow(model: model, event: event, note: note) {
                 sheet = .event(EditRequest(alert: event, asksLead: false))
             }
         case .event(let event, let allDay):
@@ -295,7 +315,6 @@ struct NotificationRow: View {
     @Bindable var model: AppModel
     let event: PlannedAlert
     let note: EventNotification
-    let now: Date
     let open: () -> Void
 
     var body: some View {

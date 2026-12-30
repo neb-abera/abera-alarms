@@ -25,6 +25,10 @@
 #     RoutineRow, RingControlRow, StepsToggleRow, or StepRows.
 #   - the Agenda (App/DayView.swift) or the Alarms tab
 #     (App/RoutinesView.swift) does not draw its alarms with `AlarmRow(`.
+#   - either of those two files holds a `TimelineView(`. The rows tick each
+#     second in one of their own, and one around the list drew the whole
+#     list with them: the Agenda froze for about 0.75 s at a time
+#     (simulator, 2026-12-29). The list reads the minute from its own state.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -61,6 +65,13 @@ check() { # check <root>
   for host in DayView RoutinesView; do
     if ! grep -q 'AlarmRow(' "$1/App/$host.swift" 2>/dev/null; then
       echo "$1/App/$host.swift: draws its alarms without AlarmRow" >&2
+      status=1
+    fi
+    # awk reads to the end: grep -q stops at the first match, sed then dies
+    # of SIGPIPE on a long file, and pipefail reads that as no match.
+    if awk '{ sub(/\/\/.*$/, "") } /TimelineView\(/ { found = 1 } END { exit !found }' \
+      "$1/App/$host.swift" 2>/dev/null; then
+      echo "$1/App/$host.swift: a TimelineView around the rows draws the whole list each second" >&2
       status=1
     fi
   done
@@ -109,13 +120,19 @@ self_test() {
   expect 0 "a comment that names the call passes" 'struct Notes: View {
     // model.mark( is the row'"'"'s
 }'
+  printf 'TimelineView(.everyMinute) { context in\nAlarmRow(model: model)\n}\n' >"$plant/App/DayView.swift"
+  expect 1 "a TimelineView around the list is caught" 'struct Agenda: View {}'
+  awk 'BEGIN { for (n = 0; n < 5000; n++) print "    Text(\"The rest of the file\")" }' >>"$plant/App/DayView.swift"
+  expect 1 "a TimelineView at the top of a long file is caught" 'struct Agenda: View {}'
+  printf '/// A TimelineView( did this.\nAlarmRow(model: model)\n' >"$plant/App/DayView.swift"
+  expect 0 "a comment that names TimelineView passes" 'struct Agenda: View {}'
   printf 'List {}\n' >"$plant/App/RoutinesView.swift"
   expect 1 "a tab that stops using AlarmRow is caught" 'struct Agenda: View {}'
 
   if [ "$failures" -ne 0 ]; then
     return 1
   fi
-  echo "check-alarm-row self-test: 8 cases behaved"
+  echo "check-alarm-row self-test: 11 cases behaved"
 }
 
 case "${1:-}" in

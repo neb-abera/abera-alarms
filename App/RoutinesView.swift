@@ -126,15 +126,6 @@ struct RoutinesView: View {
                         }
                         .id(Self.testAlarmCard)
                     }
-                    if let error = model.routineError {
-                        Section {
-                            Label(error, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.red)
-                                .accessibilityElement(children: .combine)
-                                .accessibilityIdentifier("routine-error")
-                        }
-                    }
-                    EditErrorSection(model: model)
                     if model.waitingRoutineChanges > 0 {
                         Section {
                             Label(
@@ -193,8 +184,8 @@ struct RoutinesView: View {
             // A hard edge under the floating buttons, so the top alarm's
             // lines do not show through them (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
-            .undoDeleteBar(model)
-            // Outside the Undo bar's inset, so the backdrop fills only the tab bar's.
+            .messageBar(model)
+            // Outside the message bar's inset, so the backdrop fills only the tab bar's.
             .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
@@ -867,25 +858,6 @@ struct DayButtons: View {
 
 /// "Deleted Wake" and Undo, above the tab bar for 10 seconds after a
 /// delete. Undo makes the alarm again with its steps.
-extension View {
-    /// The Undo bar of the last delete, at the foot of each tab that
-    /// deletes, on the tab's list inside its navigation stack.
-    func undoDeleteBar(_ model: AppModel) -> some View {
-        safeAreaInset(edge: .bottom) { UndoDeleteInset(model: model) }
-    }
-}
-
-/// Reads the last delete in a body of its own.
-private struct UndoDeleteInset: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        if let deleted = model.deleted {
-            UndoDeleteBar(model: model, deleted: deleted)
-        }
-    }
-}
-
 struct UndoDeleteBar: View {
     @Bindable var model: AppModel
     let deleted: AppModel.Deleted

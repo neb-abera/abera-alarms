@@ -940,6 +940,144 @@ final class DayUITests: AlarmsUITestCase {
         }
     }
 
+    // MARK: The list stays where he left it
+
+    /// The Agenda opens at the next thing to go off once. Back from another
+    /// tab, it is where he had scrolled it. Neb said on 2026-12-29 that the
+    /// list jumped around.
+    func testTheAgendaIsWhereHeLeftItAfterAnotherTab() {
+        let app = launch("-demo-day", tab: "Agenda")
+        XCTAssertTrue(starting(app, "day-ring-Get ready-").waitForExistence(timeout: 10), app.debugDescription)
+        let tomorrow = any(app, "agenda-day-\(day(1))")
+        scrollTo(tomorrow, in: app, swipes: 20, fast: false)
+        settle(tomorrow)
+        let left = tomorrow.frame
+        open("Alarms", in: app)
+        open("Agenda", in: app)
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 5), "the list moved away from tomorrow")
+        settle(tomorrow)
+        XCTAssertEqual(tomorrow.frame.minY, left.minY, accuracy: 2)
+    }
+
+    /// An edit that fails says so above the tab bar, on whatever day he is
+    /// looking at, and no row moves. The line at the top of the list pushed
+    /// each row down 70 points (simulator, 2026-12-29).
+    func testAFailedEditSaysSoAboveTheTabBarAndMovesNoRow() {
+        let app = launch("-demo-invited", tab: "Agenda")
+        let row = any(app, "day-event-lunch")
+        scrollTo(row, in: app, swipes: 20)
+        reach(row, in: app)
+        settle(row)
+        let before = row.frame
+        tapRow(row, in: app, at: CGVector(dx: 0.3, dy: 0.25))
+        let title = app.textFields["edit-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        title.tap()
+        title.typeText("1")
+        app.buttons["save-event"].tap()
+        XCTAssertTrue(waitForGone(app.buttons["save-event"]))
+        let error = any(app, "edit-error")
+        XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(error.isHittable)
+        XCTAssertGreaterThan(error.frame.minY, app.windows.firstMatch.frame.midY)
+        XCTAssertLessThanOrEqual(error.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        settle(row)
+        XCTAssertEqual(row.frame.minY, before.minY, accuracy: 2)
+
+        app.buttons["dismiss-error"].tap()
+        XCTAssertTrue(waitForGone(error))
+        XCTAssertFalse(any(app, "sync-error").exists, "the same error came back under another name")
+    }
+
+    /// A change to an alarm or a countdown that abera.tech refuses says so
+    /// once, in the bar. A row at the top of the list said it too, and
+    /// Dismiss left that one (code review, 2026-12-30).
+    func testARefusedAlarmOrCountdownSaysSoOnceAndMovesNoRow() {
+        let alarms = launch("-demo-steps", "-demo-refused", tab: nil)
+        let toggle = alarms.switches["routine-switch-Wake"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        settle(toggle)
+        var before = toggle.frame
+        tapRow(toggle.switches.firstMatch, in: alarms)
+        assertSaidOnce("routine-error", over: toggle, at: before, in: alarms)
+        alarms.terminate()
+
+        let countdowns = launch("-demo-refused", tab: "Countdowns")
+        let home = any(countdowns, "countdown-Home")
+        XCTAssertTrue(home.waitForExistence(timeout: 10), countdowns.debugDescription)
+        settle(home)
+        before = home.frame
+        countdowns.buttons["add-countdown"].tap()
+        let label = countdowns.textFields["countdown-label"]
+        XCTAssertTrue(label.waitForExistence(timeout: 5))
+        label.tap()
+        label.typeText("Leave")
+        countdowns.buttons["save-countdown"].tap()
+        // The editor opens again with what was typed and the reason.
+        let reason = countdowns.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'refused'")
+        ).firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 10), countdowns.debugDescription)
+        let cancel = countdowns.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), countdowns.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(waitForGone(cancel))
+        assertSaidOnce("countdown-error", over: home, at: before, in: countdowns)
+    }
+
+    private func assertSaidOnce(
+        _ id: String, over row: XCUIElement, at before: CGRect, in app: XCUIApplication, line: UInt = #line
+    ) {
+        let error = any(app, id)
+        XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription, line: line)
+        XCTAssertFalse(any(app, "sync-error").exists, "the refusal shows twice", line: line)
+        settle(row)
+        XCTAssertEqual(row.frame.minY, before.minY, accuracy: 2, line: line)
+        let dismiss = app.buttons["dismiss-error"]
+        XCTAssertTrue(dismiss.exists, app.debugDescription, line: line)
+        dismiss.tap()
+        XCTAssertTrue(waitForGone(error), line: line)
+        XCTAssertFalse(any(app, "sync-error").exists, "the refusal came back", line: line)
+    }
+
+    /// At his text size and at Accessibility L the error's words and its
+    /// Dismiss button stay on the screen, above the tab bar. A refresh that
+    /// fails again says so again.
+    func testTheOfflineLineFitsAtLargeTextAndComesBackOnARefresh() {
+        for size in ["UICTContentSizeCategoryXXXL", "UICTContentSizeCategoryAccessibilityL"] {
+            let app = launch("-demo-offline", "-UIPreferredContentSizeCategoryName", size, tab: "Agenda")
+            let error = any(app, "sync-error")
+            XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
+            let dismiss = app.buttons["dismiss-error"]
+            let width = app.windows.firstMatch.frame.width
+            XCTAssertGreaterThanOrEqual(error.frame.minX, 0, size)
+            XCTAssertLessThanOrEqual(error.frame.maxX, dismiss.frame.minX + 1, size)
+            XCTAssertLessThanOrEqual(dismiss.frame.maxX, width, size)
+            XCTAssertGreaterThanOrEqual(dismiss.frame.height, 44, size)
+            XCTAssertLessThanOrEqual(error.frame.maxY, app.tabBars.firstMatch.frame.minY, size)
+            dismiss.tap()
+            XCTAssertTrue(waitForGone(error), size)
+            // A swipe is too short to refresh.
+            let list = app.collectionViews.firstMatch
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(
+                    forDuration: 0.05,
+                    thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+            XCTAssertTrue(error.waitForExistence(timeout: 10), "\(size): a refresh that failed said nothing")
+            app.terminate()
+        }
+    }
+
+    /// Waits for a slide to stop.
+    private func settle(_ element: XCUIElement) {
+        var last = CGRect.null
+        _ = poll(3) {
+            let now = element.frame
+            defer { last = now }
+            return now == last
+        }
+    }
+
     // MARK: Large text
 
     func agendaFits(at size: String) {

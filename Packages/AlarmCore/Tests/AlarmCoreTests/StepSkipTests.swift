@@ -63,6 +63,32 @@ import Testing
         return Rig(server: server, alarms: alarms, sync: sync)
     }
 
+    /// The row shows a check-off or Done at once. abera.tech's answer then
+    /// changes nothing on the screen, so the Agenda draws once for one tap.
+    @Test(arguments: 0..<50) func theAnswerToACheckOffChangesNothingShown(_ index: Int) async throws {
+        let rig = rig(now: Self.at(21, 20))
+        let before = try #require(await rig.sync.sync().state).onScreen
+        let tapped = AppClock.second(of: Self.at(21, 40).addingTimeInterval(Double(index) * 1.0137))
+        let draft = CompletionDraft(routineId: routineID, stepId: tretinoin.id, cycle: stamp, completedAt: tapped)
+        let mark = OutcomeDraft(routineId: routineID, cycle: stamp, status: .done, at: tapped)
+
+        var shown = CompletionChange.applied([.complete(draft)], to: before)
+        #expect(await rig.sync.completeStep(draft, photo: nil).state?.onScreen == shown)
+        shown = CompletionChange.applied([.outcome(mark)], to: shown)
+        #expect(await rig.sync.setOutcome(mark).state?.onScreen == shown)
+    }
+
+    /// A check-off with a photo keeps abera.tech's id, which reads the photo.
+    @Test func aCheckOffWithAPhotoKeepsItsId() {
+        let completion = { (hasPhoto: Bool) in
+            RoutineCompletion(
+                routineId: routineID, stepId: tretinoin.id, cycle: stamp, completedAt: Self.at(21, 40), id: UUID(),
+                hasPhoto: hasPhoto)
+        }
+        let state = AlertsState(configured: true, routineCompletions: [completion(true), completion(false)])
+        #expect(state.onScreen.routineCompletions.map { $0.id != nil } == [true, false])
+    }
+
     @Test func aSkippedStepDoesNotRingAndUndoSetsItAgain() async throws {
         let rig = rig(now: Self.at(21, 20))
         _ = await rig.sync.sync()
