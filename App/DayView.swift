@@ -526,10 +526,16 @@ struct ConflictBox: View {
                     [cycle.at] + cycle.steps.map(\.at), meeting: event, delayedAlready: cycle.delay(in: routine) ?? 0)
                 ViewThatFits(in: .horizontal) {
                     HStack {
-                        delayButton(minutes, event); skipButton
+                        delayButton(minutes, event); skipButton()
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        delayButton(minutes, event); skipButton
+                        delayButton(minutes, event); skipButton()
+                    }
+                    // At the largest size one line was wider than the screen.
+                    // The row slid left, and iOS gave it twice its height
+                    // (simulator, 2026-12-31).
+                    VStack(alignment: .leading, spacing: 6) {
+                        delayButton(minutes, event, wraps: true); skipButton(wraps: true)
                     }
                 }
             case .lateForLeave(let leaveBy, let overrun):
@@ -561,27 +567,30 @@ struct ConflictBox: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func delayButton(_ minutes: Int, _ event: PlannedAlert) -> some View {
+    private func delayButton(_ minutes: Int, _ event: PlannedAlert, wraps: Bool = false) -> some View {
         Button {
             Task { await model.delay(routine, cycle: cycle, minutes: minutes) }
         } label: {
-            Text("Delay Past \(DayText.time(event.endsAt ?? event.startsAt))").fontWeight(.semibold).lineLimit(1)
-                .fixedSize()
+            fixText("Delay Past \(DayText.time(event.endsAt ?? event.startsAt))", wraps: wraps)
         }
         .buttonStyle(.bordered)
         .tint(.blue)
         .accessibilityIdentifier("fix-delay-\(id)")
     }
 
-    private var skipButton: some View {
+    private func skipButton(wraps: Bool = false) -> some View {
         Button {
             Task { await model.mark(routine, cycle: cycle, .skipped) }
         } label: {
-            Text("Skip This Ring").fontWeight(.semibold).lineLimit(1).fixedSize()
+            fixText("Skip This Ring", wraps: wraps)
         }
         .buttonStyle(.bordered)
         .tint(.orange)
         .accessibilityIdentifier("fix-skip-\(id)")
+    }
+
+    private func fixText(_ text: String, wraps: Bool) -> some View {
+        Text(text).fontWeight(.semibold).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
     }
 }
 

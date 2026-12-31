@@ -1175,6 +1175,27 @@ final class DayUITests: AlarmsUITestCase {
         agendaFits(at: "UICTContentSizeCategoryAccessibilityL")
     }
 
+    /// At the largest size the row with a clash was twice as tall as its
+    /// content and slid past the left edge (simulator, 2026-12-31).
+    func testARowWithAClashFitsAtTheLargestText() {
+        let app = launch(
+            "-demo-day", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            tab: "Agenda")
+        let ring = starting(app, "day-ring-Get ready-")
+        XCTAssertTrue(revealRow(ring, in: app), app.debugDescription)
+        let row = app.cells.containing(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Get ready-'")).firstMatch
+        XCTAssertLessThan(ring.frame.minY - row.frame.minY, 40, "the row starts with an empty area")
+        let width = app.windows.firstMatch.frame.width
+        for id in ["day-ring-Get ready-", "fix-earlier-", "fix-delay-", "fix-skip-", "day-more-step-"] {
+            let frame = starting(app, id).frame
+            XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(id) is cut off")
+            XCTAssertLessThanOrEqual(frame.maxX, width, "\(id) is cut off")
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testTheChangeSheetFitsAtAccessibilityLargeText() {
         let app = launch(
             "-demo-exception", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
