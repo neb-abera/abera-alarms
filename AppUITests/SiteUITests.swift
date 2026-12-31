@@ -72,23 +72,6 @@ final class SiteUITests: AlarmsUITestCase {
         XCTAssertTrue(poll(10) { alarms.isSelected }, app.debugDescription)
     }
 
-    /// The Agenda opens from what the phone holds, before abera.tech has
-    /// answered for Requests, Fitness, and the Wish list. It waited for all
-    /// three on a blank screen, for 4.9 to 6.9 s (iPhone, builds 602 and
-    /// 608, 2026-12-31).
-    func testTheAgendaOpensBeforeAberaTechAnswers() {
-        continueAfterFailure = false
-        let app = aberaAlarms()
-        app.launchArguments = ["-demo", "-site-demo", "-site-owner", "-site-silent"]
-        start(app, in: self)
-        let day = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'agenda-day-'")
-        ).firstMatch
-        XCTAssertTrue(day.waitForExistence(timeout: 30), app.debugDescription)
-        open("Requests", in: app)
-        XCTAssertFalse(request(app, "Fix the bathroom faucet").exists, "abera.tech answered, so this proves nothing")
-    }
-
     private func request(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         app.buttons["request-\(title)"].firstMatch
     }
@@ -603,5 +586,22 @@ final class SiteUITests: AlarmsUITestCase {
 
         send.tap()
         XCTAssertTrue(poll(10) { status.label == "Up to date with abera.tech." }, status.label)
+    }
+
+    /// The Agenda opens from what the phone holds, before abera.tech has
+    /// answered for Requests, Fitness, and the Wish list. It waited for all
+    /// three on a blank screen, for 4.9 to 6.9 s (iPhone, builds 602 and
+    /// 608, 2026-12-31).
+    func testTheAgendaOpensBeforeAberaTechAnswers() {
+        continueAfterFailure = false
+        let app = aberaAlarms()
+        app.launchArguments = ["-demo", "-site-demo", "-site-owner", "-site-silent"]
+        start(app, in: self)
+        let day = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'agenda-day-'")
+        ).firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 30), app.debugDescription)
+        open("Requests", in: app)
+        XCTAssertFalse(request(app, "Fix the bathroom faucet").exists, "abera.tech answered, so this proves nothing")
     }
 }
