@@ -933,9 +933,8 @@ final class DayUITests: AlarmsUITestCase {
         let limited = app.switches["exception-limited"]
         reach(limited, in: app)
         limited.switches.firstMatch.tap()
-        // The rows Dates adds were still moving, and the tap did nothing. The
-        // search for a day then dragged the sheet closed (CI, Xcode 27,
-        // 2026-12-31).
+        // No day buttons came after this tap once, and the search for one
+        // dragged the sheet closed (CI, Xcode 27, 2026-12-31).
         if !waitFor(limited, value: "1") { limited.switches.firstMatch.tap() }
         XCTAssertTrue(waitFor(limited, value: "1"), app.debugDescription)
         // One day, the day of Run's next real ring, which a new change starts
