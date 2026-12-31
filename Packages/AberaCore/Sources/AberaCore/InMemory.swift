@@ -48,8 +48,24 @@ public actor MemoryWeights: WeightReading {
     }
 }
 
+/// Food as Apple Health would total it.
+public actor MemoryFood: CalorieReading {
+    public var stored: [FoodDay]
+    public var failure: String?
+
+    public init(_ stored: [FoodDay] = []) { self.stored = stored }
+
+    public func set(_ days: [FoodDay]) { stored = days }
+    public func fail(_ reason: String?) { failure = reason }
+
+    public func food(from: Date, to: Date, calendar: Calendar) async throws -> [FoodDay] {
+        if let failure { throw MemoryWeights.ReadFailure(reason: failure) }
+        return stored.filter { $0.date >= from }
+    }
+}
+
 /// abera.tech's /api/app in memory: the sign-in exchange, one person's
-/// requests, the wish list, the fitness summary, and weigh-ins. For the
+/// requests, the wish list, the fitness summary, weigh-ins, and food. For the
 /// tests and the demo build.
 public actor FakeAberaServer: HTTPTransport {
     public var requestItems: [RequestItem]
@@ -58,6 +74,10 @@ public actor FakeAberaServer: HTTPTransport {
     public private(set) var weights: [String: Double] = [:]
     /// What the phone reported for runs that uploaded nothing.
     public private(set) var healthReports: [String] = []
+    /// The same for the food.
+    public private(set) var foodReports: [String] = []
+    /// Food by day, in kcal.
+    public private(set) var food: [String: Double] = [:]
     /// Body fat by day, as abera.tech stores it from the phone's uploads.
     public private(set) var bodyFat: [String: Double] = [:]
     public private(set) var calls: [String] = []
@@ -168,14 +188,31 @@ public actor FakeAberaServer: HTTPTransport {
                 if let fat { bodyFat[weight.date] = fat }
                 saved += 1
             }
-            return respond(request, 200, WeightUploadResult(saved: saved, unchanged: upload.weights.count - saved))
+            return respond(request, 200, HealthUploadResult(saved: saved, unchanged: upload.weights.count - saved))
+        case ("POST", "health/calories"):
+            guard role == .owner else { return respond(request, 403) }
+            struct Upload: Decodable { let days: [DailyCalories] }
+            guard let upload = decode(Upload.self, request), !upload.days.isEmpty else {
+                return respond(request, 400)
+            }
+            let changed = upload.days.filter { food[$0.date] != $0.kcal }
+            for day in changed { food[day.date] = day.kcal }
+            return respond(
+                request, 200, HealthUploadResult(saved: changed.count, unchanged: upload.days.count - changed.count))
         case ("POST", "health/status"):
             guard role == .owner else { return respond(request, 403) }
-            struct Report: Decodable { let outcome: String }
+            struct Report: Decodable {
+                let outcome: String
+                let kind: String?
+            }
             guard let report = decode(Report.self, request), !report.outcome.isEmpty else {
                 return respond(request, 400)
             }
-            healthReports.append(report.outcome)
+            switch report.kind {
+            case nil: healthReports.append(report.outcome)
+            case "calories": foodReports.append(report.outcome)
+            default: return respond(request, 400)
+            }
             return respond(request, 204)
         case ("DELETE", "session"):
             token = ""

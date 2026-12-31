@@ -26,9 +26,12 @@ final class SiteModel {
     private(set) var wishListError: String?
     /// What the last send of Apple Health weigh-ins did.
     private(set) var weightStatus: String?
-    private(set) var sendingWeights = false
-    /// When abera.tech last took an upload from this phone.
+    /// When abera.tech last took an upload of them from this phone.
     private(set) var weightsSentAt: Date?
+    /// The same for the food.
+    private(set) var foodStatus: String?
+    private(set) var foodSentAt: Date?
+    private(set) var sendingHealth = false
     /// A request taken off the list, sent to abera.tech once Undo has had
     /// its time.
     private(set) var pendingRemoval: (item: RequestItem, index: Int)?
@@ -92,7 +95,7 @@ final class SiteModel {
         await loadRequests()
         await loadFitness()
         await loadWishList()
-        if isOwner { await sendWeights() }
+        if isOwner { await sendHealth() }
     }
 
     func loadRequests() async {
@@ -242,21 +245,28 @@ final class SiteModel {
 
     // MARK: Apple Health
 
-    /// The last 30 days of Apple Health weigh-ins to abera.tech/fitness.
-    /// The first time, iOS shows the Health sheet.
-    func sendWeights() async {
-        guard isOwner, let weights = dependencies.weights, !sendingWeights else { return }
-        sendingWeights = true
-        defer { sendingWeights = false }
-        await dependencies.health?.requestAccess()
+    /// The last 30 days of Apple Health weigh-ins and food to
+    /// abera.tech/fitness. The first time, iOS shows the Health sheet.
+    func sendHealth() async {
+        guard isOwner, let weights = dependencies.weights, let food = dependencies.food, !sendingHealth else { return }
+        sendingHealth = true
+        defer { sendingHealth = false }
+        if await dependencies.health?.requestAccess() == true { Self.observeHealth(dependencies) }
         weightStatus = await weights.run().message
         weightsSentAt = await weights.lastSent()
+        foodStatus = await food.run().message
+        foodSentAt = await food.lastSent()
     }
 
-    /// Sends a weigh-in when HealthKit adds one, with the app closed too.
-    nonisolated static func observeWeights(_ dependencies: SiteDependencies = .shared) {
-        guard let weights = dependencies.weights, dependencies.health != nil else { return }
-        HealthKitWeights.observe { _ = await weights.run() }
+    /// Sends when HealthKit adds a reading, with the app closed too. Food
+    /// wakes the app at most once an hour: a day is sent once it has ended,
+    /// so a food logged today changes nothing yet.
+    static func observeHealth(_ dependencies: SiteDependencies = .shared) {
+        guard let weights = dependencies.weights, let food = dependencies.food, dependencies.health != nil else {
+            return
+        }
+        AppleHealth.observe(AppleHealth.bodyMass, .immediate) { _ = await weights.run() }
+        AppleHealth.observe(AppleHealth.food, .hourly) { _ = await food.run() }
     }
 
     // MARK: Private
@@ -283,6 +293,8 @@ final class SiteModel {
         wishListLoaded = false
         weightStatus = nil
         weightsSentAt = nil
+        foodStatus = nil
+        foodSentAt = nil
         requestsError = nil
         fitnessError = nil
         wishListError = nil

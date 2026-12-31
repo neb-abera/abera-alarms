@@ -57,7 +57,7 @@ struct WeightSyncTests {
 
         let outcome = await rig.sync.run()
 
-        #expect(outcome == .sent(WeightUploadResult(saved: 2, unchanged: 0)))
+        #expect(outcome == .sent(HealthUploadResult(saved: 2, unchanged: 0)))
         #expect(await rig.server.weights == ["2026-11-19": 77.383, "2026-11-21": 77.111])
         #expect(await rig.server.calls == ["POST /api/app/health/weights"])
     }
@@ -72,7 +72,7 @@ struct WeightSyncTests {
         #expect(await rig.server.healthReports == ["Up to date with abera.tech."])
 
         await rig.health.add(WeightSample(date: Self.at(day: 21, hour: 7), kilograms: 77.111))
-        #expect(await rig.sync.run() == .sent(WeightUploadResult(saved: 1, unchanged: 1)))
+        #expect(await rig.sync.run() == .sent(HealthUploadResult(saved: 1, unchanged: 1)))
     }
 
     @Test func a_weigh_in_older_than_thirty_days_or_implausible_is_left_out() async {
@@ -113,12 +113,12 @@ struct WeightSyncTests {
 
     @Test func the_scales_body_fat_reaches_abera_tech_and_a_new_reading_on_a_sent_day_is_sent() async {
         let rig = await Self.rig([WeightSample(date: Self.at(day: 21, hour: 6), kilograms: 77.4, bodyFatPercent: 17.6)])
-        #expect(await rig.sync.run() == .sent(WeightUploadResult(saved: 1, unchanged: 0)))
+        #expect(await rig.sync.run() == .sent(HealthUploadResult(saved: 1, unchanged: 0)))
         #expect(await rig.server.bodyFat == ["2026-11-21": 17.6])
 
         // The same weight with a new body fat is a change.
         await rig.health.add(WeightSample(date: Self.at(day: 21, hour: 7), kilograms: 77.4, bodyFatPercent: 17.4))
-        #expect(await rig.sync.run() == .sent(WeightUploadResult(saved: 1, unchanged: 0)))
+        #expect(await rig.sync.run() == .sent(HealthUploadResult(saved: 1, unchanged: 0)))
         #expect(await rig.server.bodyFat == ["2026-11-21": 17.4])
     }
 
@@ -152,7 +152,7 @@ struct WeightSyncTests {
 
         let denied = await Self.rig([WeightSample(date: Self.at(day: 21, hour: 7), kilograms: 77.1)])
         await denied.health.deny()
-        #expect(await denied.sync.run() == .nothingToSend)
+        #expect(await denied.sync.run().message.hasPrefix("No weigh-ins in Apple Health"))
         #expect(await denied.server.calls == ["POST /api/app/health/status"])
         #expect(await denied.server.healthReports.first?.hasPrefix("No weigh-ins in Apple Health") == true)
     }
@@ -168,7 +168,7 @@ struct WeightSyncTests {
         #expect(await rig.server.weights.isEmpty)
 
         await rig.health.fail(nil)
-        #expect(await rig.sync.run() == .sent(WeightUploadResult(saved: 1, unchanged: 0)))
+        #expect(await rig.sync.run() == .sent(HealthUploadResult(saved: 1, unchanged: 0)))
     }
 
     @Test func a_failed_upload_is_tried_again_on_the_next_run() async {
@@ -177,7 +177,7 @@ struct WeightSyncTests {
         #expect(await rig.sync.run() == .failed(.offline))
 
         await rig.server.setOffline(false)
-        #expect(await rig.sync.run() == .sent(WeightUploadResult(saved: 1, unchanged: 0)))
+        #expect(await rig.sync.run() == .sent(HealthUploadResult(saved: 1, unchanged: 0)))
 
         await rig.server.revoke()
         await rig.health.add(WeightSample(date: Self.at(day: 20, hour: 7), kilograms: 77.3))

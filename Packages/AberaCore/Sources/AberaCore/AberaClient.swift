@@ -97,16 +97,24 @@ public struct AberaClient: Sendable {
         try decode(await send("GET", "fitness", body: nil))
     }
 
-    public func uploadWeights(_ weights: [DailyWeight]) async throws(APIError) -> WeightUploadResult {
+    public func uploadWeights(_ weights: [DailyWeight]) async throws(APIError) -> HealthUploadResult {
         struct Body: Encodable, Sendable { let weights: [DailyWeight] }
         return try decode(await send("POST", "health/weights", body: Body(weights: weights)))
     }
 
+    public func uploadCalories(_ days: [DailyCalories]) async throws(APIError) -> HealthUploadResult {
+        struct Body: Encodable, Sendable { let days: [DailyCalories] }
+        return try decode(await send("POST", "health/calories", body: Body(days: days)))
+    }
+
     /// Tells abera.tech what a run that uploaded nothing found, so its Data
-    /// tab can say when the phone last reported.
-    public func reportHealth(_ outcome: String) async throws(APIError) {
-        struct Body: Encodable, Sendable { let outcome: String }
-        _ = try await send("POST", "health/status", body: Body(outcome: String(outcome.prefix(300))))
+    /// tab can say when the phone last reported. No kind means the weigh-ins.
+    public func reportHealth(_ outcome: String, kind: String? = nil) async throws(APIError) {
+        struct Body: Encodable, Sendable {
+            let outcome: String
+            let kind: String?
+        }
+        _ = try await send("POST", "health/status", body: Body(outcome: String(outcome.prefix(300)), kind: kind))
     }
 
     /// Ends this phone's session on abera.tech.
