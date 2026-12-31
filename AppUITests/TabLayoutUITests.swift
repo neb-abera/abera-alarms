@@ -190,15 +190,15 @@ final class TabLayoutUITests: AlarmsUITestCase {
             "-demo-long-day", "-demo-steps", "-demo-alternate", "-demo-weekly", "-demo-exception", tab: nil)
         for (tab, rows) in [("Agenda", "day-"), ("Alarms", "routine-"), ("Calendar", "alarm-")] {
             open(tab, in: app)
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            Thread.sleep(forTimeInterval: 1)
             for _ in 0..<2 { app.swipeDown() }
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            Thread.sleep(forTimeInterval: 1)
             // At the screen's edge, clear of the rows' buttons.
             let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6))
             start.press(
                 forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -62)), withVelocity: .slow,
                 thenHoldForDuration: 0.5)
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            Thread.sleep(forTimeInterval: 1)
             let window = app.windows.firstMatch.frame
             let row = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "identifier BEGINSWITH %@", rows)).allElementsBoundByIndex
@@ -209,7 +209,7 @@ final class TabLayoutUITests: AlarmsUITestCase {
             open("Timer", in: app)
             open(tab, in: app)
             XCTAssertTrue(probe.waitForExistence(timeout: 5), "\(tab): \(probe) is gone")
-            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            Thread.sleep(forTimeInterval: 1.5)
             print("TabLayout \(tab): \(row?.identifier ?? "") left at \(left), back at \(probe.frame.minY)")
             XCTAssertEqual(probe.frame.minY, left, accuracy: 2, "\(tab): the rows moved")
         }
