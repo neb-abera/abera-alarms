@@ -79,6 +79,12 @@ struct DayView: View {
                                 VStack(alignment: .leading, spacing: 12) {
                                     row(item, plan: plan, steps: steps, now: now)
                                 }
+                                // Drawn at the height it was measured. At the largest
+                                // text an alarm with a clash was measured at 2,400
+                                // points and drawn shorter: a sentence lost a line,
+                                // and 102 points above the time were empty
+                                // (simulator, 2026-12-31).
+                                .fixedSize(horizontal: false, vertical: true)
                                 .id(item.id)
                             }
                         } header: {

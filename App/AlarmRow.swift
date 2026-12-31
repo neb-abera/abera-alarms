@@ -319,14 +319,9 @@ struct AlarmRow: View {
                         // pick A, 2026-12-22).
                         let underWay = AlarmList.underWay(routine, in: state, now: context.date, calendar: .current)
                         let rang = underWay.map { state.stop(of: $0.key) == nil } ?? false
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            if rang { StatusTag(status: .rang) }
-                            Text(clock)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(rang ? Color.orange : Color.secondary)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("routine-clock-\(routine.label)")
+                        StatusLine(tag: rang ? .rang : nil, text: clock, color: rang ? .orange : .secondary)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("routine-clock-\(routine.label)")
                     }
                 }
             }
@@ -768,12 +763,10 @@ struct AlarmStepRows: View {
                         }
                         TimelineView(Ticking.schedule(ticking)) { context in
                             let status = StepText.status(ring, done: done, answered: answered, now: context.date)
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                StatusTag(status: status)
-                                Text(StepText.line(ring: ring, done: done, answered: answered, now: context.date))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(StepText.color(status, idle: .secondary))
-                            }
+                            StatusLine(
+                                tag: status,
+                                text: StepText.line(ring: ring, done: done, answered: answered, now: context.date),
+                                color: StepText.color(status, idle: .secondary))
                         }
                         if let change = routine.stepChange(ring.step.id, forStamp: cycle.stamp) {
                             Text("Changed: \(change.behaviorText.lowercased()), \(change.lastsText.lowercased())")
