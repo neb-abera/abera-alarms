@@ -49,7 +49,7 @@ public actor AlarmSync {
     static let tripsName = "trips.json"
 
     /// The trips, read from their file the first time.
-    func currentTrips() async -> [String: TimeInterval] {
+    public func currentTrips() async -> [String: TimeInterval] {
         if !tripsLoaded {
             tripsLoaded = true
             if let data = try? await documents.load(Self.tripsName),

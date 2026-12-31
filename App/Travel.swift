@@ -7,6 +7,8 @@ import MapKit
 /// traffic for the time asked and costs nothing. The phone's location goes
 /// to Apple's MapKit only, never to abera.tech.
 protocol TravelEstimating: Sendable {
+    /// Where a trip starts now, with no question asked of Neb.
+    @MainActor var origin: TravelEstimate.Origin { get }
     func estimate(to address: String, departing: Date, mode: String, home: String?) async -> TravelResult
 }
 
@@ -34,6 +36,13 @@ enum TravelProblem: Equatable, Sendable {
 /// MapKit's estimate from the phone's location, or from the home address
 /// when the app may not read the location.
 struct MapKitTravel: TravelEstimating {
+    @MainActor var origin: TravelEstimate.Origin {
+        switch CLLocationManager().authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways: .here
+        default: .home
+        }
+    }
+
     func estimate(to address: String, departing: Date, mode: String, home: String?) async -> TravelResult {
         guard let destination = await Self.place(address) else { return .problem(.unknownAddress(address)) }
         let source: MKMapItem
@@ -113,6 +122,14 @@ struct MapKitTravel: TravelEstimating {
         self.estimator = estimator
     }
 
+    /// The trips the alarms are set from, before Maps answers. Without them
+    /// the row that says when to leave came in 0.36 s after the Agenda and
+    /// moved every row under it down (iPhone, 2026-12-30).
+    func restore(_ trips: [String: TimeInterval]) {
+        let origin = estimator.origin
+        estimates = trips.mapValues { TravelEstimate(seconds: $0, origin: origin) }
+    }
+
     /// Asks Maps for the trip to `event` when the answer is missing or old.
     /// The departure asked about is the time to leave: the start, less the
     /// arrival buffer, less the last trip known, or an hour before the
@@ -121,7 +138,8 @@ struct MapKitTravel: TravelEstimating {
         guard let address = event.location?.trimmingCharacters(in: .whitespaces), !address.isEmpty else { return }
         let key = [address, event.startsAt.ISO8601Format(), settings.travelMode, settings.homeAddress ?? ""]
             .joined(separator: "|")
-        if let last = asked[event.key], last.key == key, now.timeIntervalSince(last.at) < 30 * 60 { return }
+        let last = asked[event.key]
+        if let last, last.key == key, now.timeIntervalSince(last.at) < 30 * 60 { return }
         asked[event.key] = (key, now)
         let result = await estimator.estimate(
             to: address,
@@ -134,7 +152,9 @@ struct MapKitTravel: TravelEstimating {
             estimates[event.key] = estimate
             problems[event.key] = nil
         case .problem(let problem):
-            estimates[event.key] = nil
+            // With no route, as with no network, the last trip for the same
+            // question stands. The alarm rings by it too.
+            if problem != .noRoute || (last != nil && last?.key != key) { estimates[event.key] = nil }
             problems[event.key] = problem
         }
     }
