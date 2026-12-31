@@ -10,10 +10,11 @@
     /// signed in as a household member with four requests.
     /// `-site-owner` signs in as Neb instead. `-site-signed-out` starts on
     /// the sign-in screen, and Sign in finishes at once without a browser.
-    /// `-site-health` sends Apple Health weigh-ins to the demo server
-    /// through the simulator's real HealthKit, with one weigh-in of
-    /// 77.111 kg put there first. `-site-writes-time-out` makes every write
-    /// time out, `-site-reads-fail` makes fitness and the wish list fail,
+    /// `-site-health` sends Apple Health weigh-ins and food to the demo
+    /// server through the simulator's real HealthKit, with one weigh-in of
+    /// 77.111 kg and 2,100 kcal yesterday put there first.
+    /// `-site-writes-time-out` makes every write time out,
+    /// `-site-reads-fail` makes fitness and the wish list fail,
     /// `-site-slow` makes abera.tech answer after 3 s, and `-site-silent`
     /// after an hour, longer than any test.
     enum SiteDemo {
@@ -36,15 +37,18 @@
             let session = Session(server: Session.production, token: token, name: name, role: role)
             let credentials = MemoryCredentials(
                 !site || arguments.contains("-site-signed-out") ? nil : session)
-            let health = arguments.contains("-site-health") ? HealthKitWeights(writes: true) : nil
+            let health = arguments.contains("-site-health") ? AppleHealth(writes: true) : nil
+            let seeded = health.map { SeededHealth(health: $0) }
+            let documents = MemoryDocuments()
             return SiteDependencies(
                 credentials: credentials,
                 transport: server,
                 server: Session.production,
-                weights: health.map {
-                    WeightSync(
-                        credentials: credentials, transport: server, reader: SeededHealth(health: $0),
-                        documents: MemoryDocuments())
+                weights: seeded.map {
+                    WeightSync(credentials: credentials, transport: server, reader: $0, documents: documents)
+                },
+                food: seeded.map {
+                    CalorieSync(credentials: credentials, transport: server, reader: $0, documents: documents)
                 },
                 health: health,
                 demoSignIn: { signIn in
@@ -105,12 +109,14 @@
             weight: [.init(date: "2026-11-19", pounds: 170.6), .init(date: "2026-11-21", pounds: 170.0)])
     }
 
-    /// The simulator's Health with one weigh-in put there before the first read.
-    actor SeededHealth: WeightReading {
-        let health: HealthKitWeights
+    /// The simulator's Health with one weigh-in and one food put there before
+    /// the first read of each.
+    actor SeededHealth: WeightReading, CalorieReading {
+        let health: AppleHealth
         private var seeded = false
+        private var fed = false
 
-        init(health: HealthKitWeights) { self.health = health }
+        init(health: AppleHealth) { self.health = health }
 
         func samples(since: Date) async throws -> [WeightSample] {
             // Marked done only once the write succeeds. On iOS 27
@@ -125,6 +131,19 @@
                 }
             }
             return try await health.samples(since: since)
+        }
+
+        func food(from: Date, to: Date, calendar: Calendar) async throws -> [FoodDay] {
+            if !fed {
+                do {
+                    try await health.add(
+                        kilocalories: 2100, at: calendar.date(byAdding: .hour, value: -12, to: to) ?? from)
+                    fed = true
+                } catch {
+                    throw SeedFailure(reason: "the demo food was not written: \(error.localizedDescription)")
+                }
+            }
+            return try await health.food(from: from, to: to, calendar: calendar)
         }
     }
 

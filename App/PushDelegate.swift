@@ -13,12 +13,12 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         application.registerForRemoteNotifications()
         Task { if await Dependencies.shared.sync.pairing() != nil { Self.askForNotifications() } }
-        // Apple Health weigh-ins for abera.tech/fitness. Here and not in a
-        // view: iOS launches the app in the background for a new weigh-in,
+        // Apple Health for abera.tech/fitness. Here and not in a
+        // view: iOS launches the app in the background for a new reading,
         // and HealthKit delivers it only to a query set up before launch
         // finishes. Both do nothing until Neb signs in as the owner.
-        SiteModel.observeWeights()
-        WeightRefresh.register()
+        SiteModel.observeHealth()
+        HealthRefresh.register()
         return true
     }
 

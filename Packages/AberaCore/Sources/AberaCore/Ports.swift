@@ -29,6 +29,12 @@ public protocol WeightReading: Sendable {
     func samples(since: Date) async throws -> [WeightSample]
 }
 
+/// The phone's food. The app passes Apple Health. Tests pass a fake.
+public protocol CalorieReading: Sendable {
+    /// Each day's total from one midnight up to another, in any order.
+    func food(from: Date, to: Date, calendar: Calendar) async throws -> [FoodDay]
+}
+
 extension URLSession: HTTPTransport {
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await data(for: request)

@@ -45,8 +45,8 @@ targets:
         # The widgets read the app's snapshot from this group.
         com.apple.security.application-groups:
           - group.tech.abera.alarms
-        # Weigh-ins from Apple Health for abera.tech/fitness, with the app
-        # woken for each new one. Neb put HealthKit in this bundle on
+        # Weigh-ins and food from Apple Health for abera.tech/fitness, with
+        # the app woken for new ones. Neb put HealthKit in this bundle on
         # 2026-12-15 (Option C), reversing his 21 Nov call.
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.background-delivery: true
@@ -76,10 +76,10 @@ targets:
           - remote-notification
         BGTaskSchedulerPermittedIdentifiers:
           - tech.abera.alarms.refresh
-          # A twice-daily weigh-in sync with the app closed (WeightRefresh).
+          # A twice-daily Apple Health sync with the app closed (HealthRefresh).
           - tech.abera.alarms.weights
-        NSHealthShareUsageDescription: Sends your weigh-ins to abera.tech/fitness, where your goals are forecast.
-        NSHealthUpdateUsageDescription: Only the demo build writes a weigh-in, to test sending them.
+        NSHealthShareUsageDescription: Sends your weigh-ins and the calories you eat to abera.tech/fitness, where your goals are forecast.
+        NSHealthUpdateUsageDescription: Only the demo build writes a weigh-in and a food, to test sending them.
         CFBundleURLTypes:
           - CFBundleURLName: tech.abera.alarms.pair
             CFBundleURLSchemes:

@@ -489,7 +489,7 @@ final class SiteUITests: AlarmsUITestCase {
         let app = site()
         open("Me", in: app)
         XCTAssertTrue(app.buttons["sign-out"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["send-weights"].exists)
+        XCTAssertFalse(app.buttons["send-health"].exists)
     }
 
     /// The Health sheet iOS shows the first time: turn every category on,
@@ -510,10 +510,15 @@ final class SiteUITests: AlarmsUITestCase {
         // iOS 26 labels the confirm button Allow. iOS 27 (2026-11-22) labels
         // it Continue, gives it the identifier UIA.Health.Allow.Button, and
         // puts it below the fold, so the sheet is scrolled until it shows.
+        // With food added, the sheet is six pages at the largest text, and
+        // four swipes ended at 81% (CI, Xcode 27, 2026-12-31).
+        func scroll(to element: XCUIElement) {
+            for _ in 0..<12 where !(element.exists && element.isHittable) { host.swipeUp() }
+        }
         let allow = host.buttons.matching(
             NSPredicate(format: "identifier == 'UIA.Health.Allow.Button' OR label == 'Allow'")
         ).firstMatch
-        for _ in 0..<4 where !(allow.exists && allow.isHittable) { host.swipeUp() }
+        scroll(to: allow)
         XCTAssertTrue(allow.isHittable, host.debugDescription)
         allow.tap()
         // iOS 27 then asks how much history to share, and its Allow stays
@@ -521,10 +526,14 @@ final class SiteUITests: AlarmsUITestCase {
         // test picks that. iOS 26 has no such page.
         let history = host.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH 'Past 30 Days'")).firstMatch
-        if history.waitForExistence(timeout: 5) {
+        let confirm = host.buttons["Allow"].firstMatch
+        // At the largest text the page may not have built the row yet. Its
+        // Allow, still there after 5 s, says the page is up.
+        if history.waitForExistence(timeout: 5) || confirm.exists {
+            scroll(to: history)
             history.tap()
-            let confirm = host.buttons["Allow"].firstMatch
             XCTAssertTrue(poll(5) { confirm.exists && confirm.isEnabled }, host.debugDescription)
+            scroll(to: confirm)
             confirm.tap()
             XCTAssertTrue(poll(10) { !history.exists }, host.debugDescription)
         }
@@ -536,7 +545,8 @@ final class SiteUITests: AlarmsUITestCase {
     /// A weigh-in in Apple Health reaches abera.tech through the simulator's
     /// real HealthKit and the Health sheet a person sees. On 2026-11-21
     /// Neb's Lose It weigh-ins reached Apple Health and never abera.tech.
-    func testAnAppleHealthWeighInIsSentToAberaTech() throws {
+    /// Yesterday's food takes the same way (2026-12-30).
+    func testAppleHealthWeighInsAndFoodAreSentToAberaTech() throws {
         continueAfterFailure = false
         let app = aberaAlarms()
         // A fresh permission state, so iOS shows the Health sheet on every
@@ -554,11 +564,11 @@ final class SiteUITests: AlarmsUITestCase {
         app.launchArguments = ["-demo", "-site-demo", "-site-owner", "-site-health"]
         start(app, in: self)
         // The launch refresh asks first. When that sheet does not come,
-        // Send weigh-ins now asks again from the open screen.
+        // Send weigh-ins and food now asks again from the open screen.
         var allowed = allowHealth(app, timeout: 30)
 
         open("Me", in: app)
-        let send = app.buttons["send-weights"]
+        let send = app.buttons["send-health"]
         // On the iOS 27 simulator launch took 16 s on 2026-11-22, and the
         // launch sheet came after the 8 s wait and covered this screen.
         if !allowed && !send.waitForExistence(timeout: 5) { allowed = allowHealth(app, timeout: 20) }
@@ -571,21 +581,62 @@ final class SiteUITests: AlarmsUITestCase {
             return
         }
 
-        let status = app.staticTexts["weight-status"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
-        // The launch refresh may have sent it already: then this tap finds abera.tech up to date.
-        XCTAssertTrue(
-            poll(10) {
-                status.label.hasPrefix("Sent to abera.tech: 1 new") || status.label == "Up to date with abera.tech."
-            }, "\(status.label)\n\(app.debugDescription)")
+        for (id, name) in [("weights", "Weigh-ins"), ("food", "Food")] {
+            let status = app.staticTexts["\(id)-status"]
+            XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+            // The launch refresh may have sent it already: then this tap finds abera.tech up to date.
+            XCTAssertTrue(
+                poll(10) {
+                    status.label.hasPrefix("\(name): Sent to abera.tech: 1 new")
+                        || status.label == "\(name): Up to date with abera.tech."
+                }, "\(status.label)\n\(app.debugDescription)")
 
-        // When the last upload went, so "Up to date" says how old it is.
-        let sentAt = app.staticTexts["weights-sent-at"]
-        XCTAssertTrue(sentAt.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(sentAt.label.hasPrefix("Last upload "), sentAt.label)
+            // When the last upload went, so "Up to date" says how old it is.
+            let sentAt = app.staticTexts["\(id)-sent-at"]
+            XCTAssertTrue(sentAt.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(sentAt.label.hasPrefix("Last upload "), sentAt.label)
+        }
 
+        XCTAssertTrue(poll(10) { send.isEnabled }, app.debugDescription)
         send.tap()
-        XCTAssertTrue(poll(10) { status.label == "Up to date with abera.tech." }, status.label)
+        for (id, name) in [("weights", "Weigh-ins"), ("food", "Food")] {
+            let status = app.staticTexts["\(id)-status"]
+            XCTAssertTrue(poll(10) { status.label == "\(name): Up to date with abera.tech." }, status.label)
+        }
+    }
+
+    /// At the largest text the button and both answers sit inside the
+    /// screen's width, and each one scrolls into view.
+    func testTheAppleHealthSectionFitsAtTheLargestText() {
+        continueAfterFailure = false
+        let app = aberaAlarms()
+        app.launchArguments = [
+            "-demo", "-site-demo", "-site-owner", "-site-health",
+            "-UIPreferredContentSizeCategoryName", LargeTextUITests.largest,
+        ]
+        start(app, in: self)
+        _ = allowHealth(app, timeout: 15)
+        open("Me", in: app)
+        // Open to sits above it and fills the screen at this size.
+        let send = app.buttons["send-health"]
+        reach(send, in: app)
+        XCTAssertTrue(send.exists && send.isHittable, app.debugDescription)
+        XCTAssertTrue(poll(20) { send.isEnabled }, app.debugDescription)
+        send.tap()
+
+        let width = app.windows.firstMatch.frame.width
+        for item in [
+            send, app.staticTexts["weights-status"], app.staticTexts["weights-sent-at"],
+            app.staticTexts["food-status"], app.staticTexts["food-sent-at"], app.buttons["sign-out"],
+        ] {
+            reach(item, in: app)
+            XCTAssertTrue(item.exists && item.isHittable, "\(item)\n\(app.debugDescription)")
+            XCTAssertGreaterThanOrEqual(item.frame.minX, 0, "\(item)")
+            XCTAssertLessThanOrEqual(item.frame.maxX, width, "\(item)")
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
     }
 
     /// The Agenda opens from what the phone holds, before abera.tech has

@@ -49,9 +49,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Takes a photo when you check off a step, to show later what you did.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Sends your weigh-ins to abera.tech/fitness, where your goals are forecast.</string>
+	<string>Sends your weigh-ins and the calories you eat to abera.tech/fitness, where your goals are forecast.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Only the demo build writes a weigh-in, to test sending them.</string>
+	<string>Only the demo build writes a weigh-in and a food, to test sending them.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Works out when to leave for the first event of the day. The location goes to Apple's Maps only.</string>
 	<key>NSSupportsLiveActivities</key>

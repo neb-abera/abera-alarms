@@ -933,6 +933,10 @@ final class DayUITests: AlarmsUITestCase {
         let limited = app.switches["exception-limited"]
         reach(limited, in: app)
         limited.switches.firstMatch.tap()
+        // No day buttons came after this tap once, and the search for one
+        // dragged the sheet closed (CI, Xcode 27, 2026-12-31).
+        if !waitFor(limited, value: "1") { limited.switches.firstMatch.tap() }
+        XCTAssertTrue(waitFor(limited, value: "1"), app.debugDescription)
         // One day, the day of Run's next real ring, which a new change starts
         // from since 2026-12-25: today before Run's 05:30 and tomorrow after
         // it. ISO weekday: Monday 1 to Sunday 7.

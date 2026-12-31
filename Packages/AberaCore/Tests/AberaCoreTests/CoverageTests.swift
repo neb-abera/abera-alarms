@@ -83,13 +83,13 @@ struct CoverageTests {
             #expect(!error.message.isEmpty)
         }
         for outcome in [
-            WeightSync.Outcome.notSignedIn, .notOwner, .nothingToSend, .alreadySent,
-            .sent(WeightUploadResult(saved: 2, unchanged: 1)), .failed(.offline),
+            WeightSync.Outcome.notSignedIn, .notOwner, .nothingToSend("No food"), .alreadySent,
+            .sent(HealthUploadResult(saved: 2, unchanged: 1)), .failed(.offline),
         ] {
             #expect(!outcome.message.isEmpty)
         }
         #expect(
-            WeightSync.Outcome.sent(WeightUploadResult(saved: 2, unchanged: 1)).message
+            WeightSync.Outcome.sent(HealthUploadResult(saved: 2, unchanged: 1)).message
                 == "Sent to abera.tech: 2 new, 1 already there.")
         #expect(RequestItem.Status.allCases.map(\.label) == ["Received", "In progress", "Done", "Not doing"])
         #expect(RequestItem.Status.allCases.map(\.isOpen) == [true, true, false, false])

@@ -33,27 +33,21 @@ struct MeView: View {
                 if model.isOwner {
                     Section {
                         Button {
-                            Task { await model.sendWeights() }
+                            Task { await model.sendHealth() }
                         } label: {
-                            Sending(title: "Send weigh-ins now", sending: model.sendingWeights)
+                            Sending(title: "Send weigh-ins and food now", sending: model.sendingHealth)
                         }
-                        .disabled(model.sendingWeights)
-                        .accessibilityValue(model.sendingWeights ? "Sending" : "")
-                        .accessibilityIdentifier("send-weights")
-                        if let status = model.weightStatus {
-                            Text(status).font(.footnote).accessibilityIdentifier("weight-status")
-                        }
-                        if let sent = model.weightsSentAt {
-                            Text("Last upload \(AberaCore.DayText.stamp(sent))")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .accessibilityIdentifier("weights-sent-at")
-                        }
+                        .disabled(model.sendingHealth)
+                        .accessibilityValue(model.sendingHealth ? "Sending" : "")
+                        .accessibilityIdentifier("send-health")
+                        HealthStatus(
+                            name: "Weigh-ins", status: model.weightStatus, sentAt: model.weightsSentAt, id: "weights")
+                        HealthStatus(name: "Food", status: model.foodStatus, sentAt: model.foodSentAt, id: "food")
                     } header: {
                         Text("Apple Health")
                     } footer: {
                         Text(
-                            "Lose It writes your weigh-ins to Apple Health. This phone sends the last 30 days to abera.tech/fitness each time the app opens, when a new one is added, and about twice a day in the background. Background App Refresh must be on for aberaTech."
+                            "Lose It writes your weigh-ins and food to Apple Health. This phone sends the last 30 days to abera.tech/fitness each time the app opens, when something is added, and about twice a day in the background. A day's food goes once the day has ended. Background App Refresh must be on for aberaTech."
                         )
                     }
                 }
@@ -65,6 +59,28 @@ struct MeView: View {
                 }
             }
             .navigationTitle("Me")
+        }
+    }
+}
+
+/// What the last send of one kind of reading did, and when one last went up.
+private struct HealthStatus: View {
+    let name: String
+    let status: String?
+    let sentAt: Date?
+    let id: String
+
+    var body: some View {
+        if let status {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(name): \(status)").accessibilityIdentifier("\(id)-status")
+                if let sentAt {
+                    Text("Last upload \(AberaCore.DayText.stamp(sentAt))")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("\(id)-sent-at")
+                }
+            }
+            .font(.footnote)
         }
     }
 }
