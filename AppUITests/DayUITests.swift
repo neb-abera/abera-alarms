@@ -978,6 +978,34 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertEqual(tomorrow.frame.minY, left.minY, accuracy: 2)
     }
 
+    /// A visit to More left the list where it was, and his way back sent it to
+    /// the top, 5 of 5 times (iPhone, 2026-12-30). iOS 27 did it and iOS 26
+    /// did not. A second tap on Agenda still goes to the top.
+    func testTheAgendaIsWhereHeLeftItAfterMore() {
+        let app = launch("-demo-day", tab: "Agenda")
+        let first = starting(app, "day-ring-Get ready-")
+        XCTAssertTrue(first.waitForExistence(timeout: 10), app.debugDescription)
+        let tomorrow = any(app, "agenda-day-\(day(1))")
+        scrollTo(tomorrow, in: app, swipes: 20, fast: false)
+        settle(tomorrow)
+        let left = tomorrow.frame
+        let more = app.tabBars.buttons["More"]
+        for visit in ["the More list", "Countdowns", "More, with Countdowns open"] {
+            if visit == "Countdowns" { open("Countdowns", in: app) } else { more.tap() }
+            XCTAssertTrue(waitForGone(tomorrow), visit)
+            open("Agenda", in: app)
+            XCTAssertTrue(tomorrow.waitForExistence(timeout: 5), "\(visit) moved the list away from tomorrow")
+            // The scroll to the top starts after the list is back.
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+            settle(tomorrow)
+            XCTAssertEqual(tomorrow.frame.minY, left.minY, accuracy: 2, visit)
+        }
+        app.swipeUp(velocity: .slow)
+        settle(app.tabBars.firstMatch)
+        open("Agenda", in: app)
+        XCTAssertTrue(poll(5) { first.exists && first.isHittable }, "a second tap did not go to the top")
+    }
+
     /// An edit that fails says so above the tab bar, on whatever day he is
     /// looking at, and no row moves. The line at the top of the list pushed
     /// each row down 70 points (simulator, 2026-12-29).

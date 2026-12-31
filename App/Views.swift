@@ -33,15 +33,19 @@ struct RootView: View {
                 TabView(selection: $tab) {
                     Tab("Agenda", systemImage: "list.bullet.rectangle", value: AppTab.day) {
                         DayView(model: model, onScreen: tab == .day)
+                            .keepsItsPlaceUnderMore()
                     }
                     Tab("Alarms", systemImage: "alarm", value: AppTab.alarms) {
                         RoutinesView(model: model, onScreen: tab == .alarms)
+                            .keepsItsPlaceUnderMore()
                     }
                     Tab("Timer", systemImage: "stopwatch", value: AppTab.timer) {
                         WorkoutView(model: model, timer: timer, onScreen: tab == .timer)
+                            .keepsItsPlaceUnderMore()
                     }
                     Tab("Calendar", systemImage: "calendar", value: AppTab.calendar) {
                         AlarmsView(model: model, onScreen: tab == .calendar)
+                            .keepsItsPlaceUnderMore()
                     }
                     Tab("Countdowns", systemImage: "hourglass", value: AppTab.countdowns) {
                         CountdownsView(model: model, onScreen: tab == .countdowns)
@@ -79,6 +83,35 @@ struct RootView: View {
             await site.start()
             await model.start()
         }
+    }
+}
+
+extension View {
+    /// Leaves this tab's list where it was after a visit to More.
+    ///
+    /// It adds no view. A background on a tab's root stopped a second tap
+    /// from scrolling to the top (simulator, 2026-12-30).
+    func keepsItsPlaceUnderMore() -> some View {
+        onDisappear { UITabBarController.forgetTabLeftForMore() }
+    }
+}
+
+extension UITabBarController {
+    /// iOS keeps the tab he left as `selectedTab` while More is up. iOS 27
+    /// then takes his way back for a second tap on that tab, and scrolls its
+    /// list to the top. With no selected tab, the way back is a first tap.
+    ///
+    /// The tab bar's item is the test. With a page of More's open, iOS 27
+    /// reports the tab he left as `selectedViewController` too.
+    fileprivate static func forgetTabLeftForMore() {
+        func tabs(in controller: UIViewController) -> UITabBarController? {
+            controller as? UITabBarController ?? controller.children.lazy.compactMap(tabs).first
+        }
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+            .compactMap(tabs)
+            .filter { $0.tabBar.selectedItem === $0.moreNavigationController.tabBarItem }
+            .forEach { $0.selectedTab = nil }
     }
 }
 
