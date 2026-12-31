@@ -89,14 +89,19 @@ final class HeardAtUITests: AlarmsUITestCase {
             !Calendar.current.isDate(launched.addingTimeInterval(-240), inSameDayAs: launched),
             "Floss's ring was yesterday")
         let app = launch("-demo-step-rang", "-demo-heard", tab: nil)
-        let ring = Calendar.current.dateInterval(of: .minute, for: launched.addingTimeInterval(-180))?.start ?? launched
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: ring.addingTimeInterval(60))
-        let heardAt = String(format: "Heard at %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        // The app reads its clock between these two times. The minute turned
+        // there once, and the line was a minute later than the test's (CI,
+        // 2026-12-31).
+        let heardAt = [launched, TestClock.now].map { time in
+            let ring = Calendar.current.dateInterval(of: .minute, for: time.addingTimeInterval(-180))?.start ?? time
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: ring.addingTimeInterval(60))
+            return String(format: "Heard at %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        }
 
         let clock = ringClock(app, "Floss")
         XCTAssertTrue(clock.waitForExistence(timeout: 15), app.debugDescription)
         reach(clock, in: app)
-        XCTAssertTrue(waitFor(clock, labelContaining: heardAt), clock.label)
+        XCTAssertTrue(poll(5) { heardAt.contains { clock.label.contains($0) } }, clock.label)
         XCTAssertTrue(clock.label.contains("steps to go"), clock.label)
         XCTAssertFalse(app.descendants(matching: .any)["ring-mark-Floss"].exists, app.debugDescription)
         keep(app, "Alarms: Floss heard")
@@ -107,7 +112,7 @@ final class HeardAtUITests: AlarmsUITestCase {
             .firstMatch
         XCTAssertTrue(heard.waitForExistence(timeout: 15), app.debugDescription)
         reach(heard, in: app)
-        XCTAssertEqual(heard.label, heardAt)
+        XCTAssertTrue(heardAt.contains(heard.label), heard.label)
         XCTAssertFalse(
             app.descendants(matching: .any)
                 .matching(
