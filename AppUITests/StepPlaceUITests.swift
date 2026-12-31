@@ -23,9 +23,12 @@ final class StepPlaceUITests: AlarmsUITestCase {
     private func openSteps(_ app: XCUIApplication, _ label: String) {
         let toggle = app.descendants(matching: .any)["steps-toggle-\(label)"].firstMatch
         // The alarm may sit above or below the rows in view: Skincare sorts
-        // above Morning before its 21:45 ring and below it after.
+        // above Morning before its 21:45 ring and below it after. A tap on
+        // the open tab goes to the top of the list, so every row is below.
+        // Ten drags down before the first one up took 34 of the test's 120
+        // seconds (CI, Xcode 27, 2026-12-31).
+        app.tabBars.buttons["Alarms"].tap()
         reach(toggle, in: app)
-        if !toggle.exists { reach(toggle, in: app, above: true) }
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
         if toggle.value as? String == "Closed" { tapRow(toggle, in: app) }
         XCTAssertTrue(poll(5) { toggle.value as? String == "Open" }, "\(label) steps did not open")
@@ -46,6 +49,7 @@ final class StepPlaceUITests: AlarmsUITestCase {
         let app = launch("-demo-steps", "-demo-skincare", tab: nil)
         openSteps(app, "Morning")
         let original = first(app, "step-Take medication-")
+        reach(original, in: app)
         XCTAssertTrue(original.waitForExistence(timeout: 10), app.debugDescription)
         let underMorning = original.identifier
         openPlace(app, step: "Take medication", "menu-copy-step-to")
@@ -80,6 +84,7 @@ final class StepPlaceUITests: AlarmsUITestCase {
         let app = launch("-demo-steps", "-demo-skincare", tab: nil)
         openSteps(app, "Morning")
         let before = first(app, "step-Beauty care-")
+        reach(before, in: app)
         XCTAssertTrue(before.waitForExistence(timeout: 10), app.debugDescription)
         let underMorning = before.identifier
         openPlace(app, step: "Beauty care", "menu-move-step-to")
