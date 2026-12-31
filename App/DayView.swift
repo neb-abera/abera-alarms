@@ -137,7 +137,10 @@ struct DayView: View {
                 for place in plans.flatMap(\.places) { await model.travel.refresh(place, settings: model.phone) }
                 await model.updateLeaveTimes()
             }
+            // Small. On the way back to the tab, iOS opened a folded large
+            // title again and moved every row down (iPhone, 2026-12-31).
             .navigationTitle("Agenda")
+            .navigationBarTitleDisplayMode(.inline)
             .messageBar(model)
             .barBackdrops()
             .refreshable { await model.sync() }

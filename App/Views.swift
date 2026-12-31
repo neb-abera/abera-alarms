@@ -120,9 +120,8 @@ extension UITabBarController {
 /// over, so no row shows under it. On 2026-12-20 at 20:20 Neb's iPhone
 /// showed a Day ring's "Skipped ... Undo" and an Alarms row under the tab
 /// bar, where the hard scroll edge left them faded. The top keeps the hard
-/// edge and the large titles: a fill there hid the titles, which iOS 26
-/// draws under the navigation bar (669dd43). Neb chose this over inline
-/// titles with a fill at the top too, on 2026-12-21.
+/// edge alone: a fill there hid the large titles, which iOS 26 draws under
+/// the navigation bar (669dd43), and Countdowns still has one.
 /// Every tab's root view wears it, outside any inset of its own.
 struct BarBackdrops: ViewModifier {
     func body(content: Content) -> some View {
@@ -247,6 +246,7 @@ struct AlarmsView: View {
                 }
             }
             .navigationTitle("Calendar")
+            .navigationBarTitleDisplayMode(.inline)
             // A hard edge under the bar, so a row scrolled up does not show
             // through the buttons (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
