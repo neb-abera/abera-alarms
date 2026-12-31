@@ -79,10 +79,11 @@ struct RootView: View {
         .fullScreenCover(isPresented: Binding(get: { model.blocked }, set: { _ in })) {
             ReadyView(model: model)
         }
-        .task {
-            await site.start()
-            await model.start()
-        }
+        // Side by side. The alarms are on the phone, and abera.tech's pages
+        // come over the network. In one task the alarms waited for every page
+        // (iPhone, 2026-12-31).
+        .task { await site.start() }
+        .task { await model.start() }
     }
 }
 
