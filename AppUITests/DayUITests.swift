@@ -708,7 +708,7 @@ final class DayUITests: AlarmsUITestCase {
         let preview = any(app, "exception-preview")
         XCTAssertTrue(waitFor(preview, labelContaining: "for the next ring, "), preview.label)
         XCTAssertTrue(preview.label.contains("Rings at \(clock(6, 0))"), preview.label)
-        XCTAssertTrue(preview.label.contains("then rings at \(clock(7, 0)) again"), preview.label)
+        XCTAssertTrue(preview.label.contains(commuteAfter(preview.label)), preview.label)
         XCTAssertTrue(app.buttons["save-exception"].isEnabled, app.debugDescription)
         app.buttons["save-exception"].tap()
         let note = app.descendants(matching: .any).matching(
@@ -724,6 +724,15 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertTrue(waitForGone(note), app.debugDescription)
     }
 
+    /// What Commute does after the one ring `preview` names. The demo adds the
+    /// next Saturday at 08:00, so a Friday ring is followed by that change. From
+    /// 07:00 on a Thursday to 07:00 on Friday the next ring is Friday's, and
+    /// both tests failed (CI, Thursday 2026-12-31).
+    private func commuteAfter(_ preview: String) -> String {
+        preview.contains("next ring, Fri ")
+            ? "then rings at \(clock(8, 0)) from Sat " : "then rings at \(clock(7, 0)) again"
+    }
+
     /// Off for the next ring takes the ring he would hear next, and a change
     /// on that ring gives way with a line that says so. Neb chose this on
     /// 2026-12-25 ("1: the next real ring"), after Save stayed off on a
@@ -736,11 +745,11 @@ final class DayUITests: AlarmsUITestCase {
         let preview = any(app, "exception-preview")
         XCTAssertTrue(waitFor(preview, labelContaining: "Off for the next ring, "), preview.label)
         XCTAssertTrue(preview.label.contains(" at "), "the ring's day and time: \(preview.label)")
-        XCTAssertTrue(preview.label.contains("then rings at \(clock(7, 0)) again"), preview.label)
+        XCTAssertTrue(preview.label.contains(commuteAfter(preview.label)), preview.label)
         // From after 07:00 on a Friday to 08:00 on Saturday, the next ring is
         // the Saturday the demo adds, and its change gives way.
         let replaces = any(app, "exception-replaces")
-        if preview.label.contains("Sat ") {
+        if preview.label.contains("next ring, Sat ") {
             XCTAssertTrue(replaces.waitForExistence(timeout: 5), app.debugDescription)
             XCTAssertTrue(
                 replaces.label.contains("is changed to \(clock(8, 0)). Save replaces it with Off."), replaces.label)
@@ -924,6 +933,11 @@ final class DayUITests: AlarmsUITestCase {
         let limited = app.switches["exception-limited"]
         reach(limited, in: app)
         limited.switches.firstMatch.tap()
+        // The rows Dates adds were still moving, and the tap did nothing. The
+        // search for a day then dragged the sheet closed (CI, Xcode 27,
+        // 2026-12-31).
+        if !waitFor(limited, value: "1") { limited.switches.firstMatch.tap() }
+        XCTAssertTrue(waitFor(limited, value: "1"), app.debugDescription)
         // One day, the day of Run's next real ring, which a new change starts
         // from since 2026-12-25: today before Run's 05:30 and tomorrow after
         // it. ISO weekday: Monday 1 to Sunday 7.

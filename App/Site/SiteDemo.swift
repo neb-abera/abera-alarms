@@ -14,8 +14,9 @@
     /// server through the simulator's real HealthKit, with one weigh-in of
     /// 77.111 kg and 2,100 kcal yesterday put there first.
     /// `-site-writes-time-out` makes every write time out,
-    /// `-site-reads-fail` makes fitness and the wish list fail, and
-    /// `-site-slow` makes abera.tech answer after 3 s.
+    /// `-site-reads-fail` makes fitness and the wish list fail,
+    /// `-site-slow` makes abera.tech answer after 3 s, and `-site-silent`
+    /// after an hour, longer than any test.
     enum SiteDemo {
         static let token = "abt_" + String(repeating: "D", count: 43)
 
@@ -32,6 +33,7 @@
             if arguments.contains("-site-writes-time-out") { Task { await server.setWritesTimeOut(true) } }
             if arguments.contains("-site-reads-fail") { Task { await server.setReadsFail(true) } }
             if arguments.contains("-site-slow") { Task { await server.setLatency(.seconds(3)) } }
+            if arguments.contains("-site-silent") { Task { await server.setLatency(.seconds(3600)) } }
             let session = Session(server: Session.production, token: token, name: name, role: role)
             let credentials = MemoryCredentials(
                 !site || arguments.contains("-site-signed-out") ? nil : session)

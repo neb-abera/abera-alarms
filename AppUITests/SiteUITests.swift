@@ -510,10 +510,15 @@ final class SiteUITests: AlarmsUITestCase {
         // iOS 26 labels the confirm button Allow. iOS 27 (2026-11-22) labels
         // it Continue, gives it the identifier UIA.Health.Allow.Button, and
         // puts it below the fold, so the sheet is scrolled until it shows.
+        // With food added, the sheet is six pages at the largest text, and
+        // four swipes ended at 81% (CI, Xcode 27, 2026-12-31).
+        func scroll(to element: XCUIElement) {
+            for _ in 0..<12 where !(element.exists && element.isHittable) { host.swipeUp() }
+        }
         let allow = host.buttons.matching(
             NSPredicate(format: "identifier == 'UIA.Health.Allow.Button' OR label == 'Allow'")
         ).firstMatch
-        for _ in 0..<4 where !(allow.exists && allow.isHittable) { host.swipeUp() }
+        scroll(to: allow)
         XCTAssertTrue(allow.isHittable, host.debugDescription)
         allow.tap()
         // iOS 27 then asks how much history to share, and its Allow stays
@@ -521,10 +526,14 @@ final class SiteUITests: AlarmsUITestCase {
         // test picks that. iOS 26 has no such page.
         let history = host.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH 'Past 30 Days'")).firstMatch
-        if history.waitForExistence(timeout: 5) {
+        let confirm = host.buttons["Allow"].firstMatch
+        // At the largest text the page may not have built the row yet. Its
+        // Allow, still there after 5 s, says the page is up.
+        if history.waitForExistence(timeout: 5) || confirm.exists {
+            scroll(to: history)
             history.tap()
-            let confirm = host.buttons["Allow"].firstMatch
             XCTAssertTrue(poll(5) { confirm.exists && confirm.isEnabled }, host.debugDescription)
+            scroll(to: confirm)
             confirm.tap()
             XCTAssertTrue(poll(10) { !history.exists }, host.debugDescription)
         }
@@ -628,5 +637,22 @@ final class SiteUITests: AlarmsUITestCase {
             shot.lifetime = .keepAlways
             add(shot)
         }
+    }
+
+    /// The Agenda opens from what the phone holds, before abera.tech has
+    /// answered for Requests, Fitness, and the Wish list. It waited for all
+    /// three on a blank screen, for 4.9 to 6.9 s (iPhone, builds 602 and
+    /// 608, 2026-12-31).
+    func testTheAgendaOpensBeforeAberaTechAnswers() {
+        continueAfterFailure = false
+        let app = aberaAlarms()
+        app.launchArguments = ["-demo", "-site-demo", "-site-owner", "-site-silent"]
+        start(app, in: self)
+        let day = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'agenda-day-'")
+        ).firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 30), app.debugDescription)
+        open("Requests", in: app)
+        XCTAssertFalse(request(app, "Fix the bathroom faucet").exists, "abera.tech answered, so this proves nothing")
     }
 }
