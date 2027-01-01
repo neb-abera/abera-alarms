@@ -76,12 +76,14 @@ final class DayUITests: AlarmsUITestCase {
         func reached() -> Bool {
             for _ in 0..<8 {
                 guard element.exists else { return false }
-                if element.isHittable && clear() { return true }
+                // Place first: asking whether a button far below the screen
+                // is hittable failed the test (simulator, 2026-12-31).
+                if clear() && element.isHittable { return true }
                 // Above the screen or under the navigation bar: drag down.
                 // Below the screen or under the tab bar: drag up.
                 nudge(app, up: element.frame.minY >= top)
             }
-            return element.exists && element.isHittable && clear()
+            return element.exists && clear() && element.isHittable
         }
         for _ in 0..<swipes {
             if reached() { return }
@@ -933,6 +935,10 @@ final class DayUITests: AlarmsUITestCase {
         let limited = app.switches["exception-limited"]
         reach(limited, in: app)
         limited.switches.firstMatch.tap()
+        // No day buttons came after this tap once, and the search for one
+        // dragged the sheet closed (CI, Xcode 27, 2026-12-31).
+        if !waitFor(limited, value: "1") { limited.switches.firstMatch.tap() }
+        XCTAssertTrue(waitFor(limited, value: "1"), app.debugDescription)
         // One day, the day of Run's next real ring, which a new change starts
         // from since 2026-12-25: today before Run's 05:30 and tomorrow after
         // it. ISO weekday: Monday 1 to Sunday 7.
@@ -1173,6 +1179,35 @@ final class DayUITests: AlarmsUITestCase {
 
     func testTheAgendaFitsAtAccessibilityLargeText() {
         agendaFits(at: "UICTContentSizeCategoryAccessibilityL")
+    }
+
+    /// At the largest size the row with a clash was twice as tall as its
+    /// content and slid past the left edge (simulator, 2026-12-31).
+    func testARowWithAClashFitsAtTheLargestText() {
+        let app = launch(
+            "-demo-day", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            tab: "Agenda")
+        // The row that holds a fix. From 21:10 the demo day is tomorrow, and
+        // today's ring at 08:20 has passed and offers none (CI, 2026-12-31).
+        XCTAssertTrue(revealRow(starting(app, "fix-earlier-"), in: app), app.debugDescription)
+        let row = app.cells.containing(NSPredicate(format: "identifier BEGINSWITH 'fix-earlier-'")).firstMatch
+        func part(_ id: String) -> XCUIElement {
+            row.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", id)).firstMatch
+        }
+        let ring = app.descendants(matching: .any)[part("day-ring-Get ready-").identifier].firstMatch
+        XCTAssertTrue(revealRow(ring, in: app), app.debugDescription)
+        XCTAssertLessThan(ring.frame.minY - row.frame.minY, 40, "the row starts with an empty area")
+        let width = app.windows.firstMatch.frame.width
+        let height = app.windows.firstMatch.frame.height
+        XCTAssertLessThan(part("day-step-Shower-").frame.height, height, "a step's status is squeezed")
+        for id in ["day-ring-Get ready-", "fix-earlier-", "fix-delay-", "fix-skip-", "day-more-step-"] {
+            let frame = part(id).frame
+            XCTAssertGreaterThanOrEqual(frame.minX, 0, "\(id) is cut off")
+            XCTAssertLessThanOrEqual(frame.maxX, width, "\(id) is cut off")
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     func testTheChangeSheetFitsAtAccessibilityLargeText() {

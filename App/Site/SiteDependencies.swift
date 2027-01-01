@@ -9,7 +9,9 @@ struct SiteDependencies: Sendable {
     let server: URL
     /// Apple Health's weigh-ins to abera.tech/fitness, for the owner.
     var weights: WeightSync?
-    var health: HealthKitWeights?
+    /// Apple Health's food to the same place.
+    var food: CalorieSync?
+    var health: AppleHealth?
     /// The demo build signs in without a browser.
     var demoSignIn: (@Sendable (SignIn) async -> URL)?
 
@@ -19,13 +21,17 @@ struct SiteDependencies: Sendable {
         #endif
         let credentials = SiteKeychain()
         let transport = URLSession(configuration: .ephemeral)
+        let health = AppleHealth()
+        let documents = SiteFiles()
         return SiteDependencies(
             credentials: credentials,
             transport: transport,
             server: Session.production,
             weights: WeightSync(
-                credentials: credentials, transport: transport, reader: HealthKitWeights(), documents: SiteFiles()),
-            health: HealthKitWeights())
+                credentials: credentials, transport: transport, reader: health, documents: documents),
+            food: CalorieSync(
+                credentials: credentials, transport: transport, reader: health, documents: documents),
+            health: health)
     }()
 }
 
@@ -71,7 +77,7 @@ struct SiteKeychain: CredentialStore {
     }
 }
 
-/// What the weigh-in sync last sent, in Application Support.
+/// What the Apple Health syncs last sent, in Application Support.
 struct SiteFiles: DocumentStore {
     private func url(_ name: String) throws -> URL {
         let directory = try FileManager.default.url(

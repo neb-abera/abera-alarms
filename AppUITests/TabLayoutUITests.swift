@@ -123,9 +123,7 @@ final class TabLayoutUITests: AlarmsUITestCase {
 
     /// Scrolled partway, the Agenda shows no row under the tab bar. The top
     /// keeps the hard scroll edge, so a row shows faint behind the navigation
-    /// bar's buttons. Every fill that hid it also hid the large title, and
-    /// Neb chose the large titles on 2026-12-21. testEveryLargeTitleShows
-    /// guards the top.
+    /// bar's buttons. testEveryTitleShows guards the top.
     func testNoDayRowShowsThroughTheBars() {
         // Twelve meetings tomorrow overflow the screen at any hour.
         // Today, late in the day, fit: the drag did not scroll, and the band
@@ -136,9 +134,8 @@ final class TabLayoutUITests: AlarmsUITestCase {
         // The Agenda lists every day in one list, so tomorrow's twelve
         // meetings sit below today's rows (option C, 2026-12-21).
         let window = app.windows.firstMatch.frame
-        // The Agenda opens scrolled to the next thing to go off, its large
-        // title already folded, so a row moving up shows that it scrolled
-        // (simulator, 2026-12-22).
+        // The Agenda opens scrolled to the next thing to go off, so a row
+        // moving up shows that it scrolled (simulator, 2026-12-22).
         // A row in the middle of the screen, which the drag keeps built.
         // The first row by identifier was off the screen and gone after
         // the drag (simulator, 2026-12-22).
@@ -154,29 +151,68 @@ final class TabLayoutUITests: AlarmsUITestCase {
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -170)))
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         let bar = tabBar(app)
-        XCTAssertLessThan(probe.frame.minY, before - 50, "the Agenda did not scroll")
+        // A row that left the screen is no longer built (CI, 2026-12-31).
+        if probe.exists { XCTAssertLessThan(probe.frame.minY, before - 50, "the Agenda did not scroll") }
         let shot = XCUIScreen.main.screenshot()
         // Below the floating tab bar, clear of the screen's round corners.
         let below = CGRect(x: 30, y: bar.maxY + 4, width: window.width - 60, height: window.maxY - bar.maxY - 12)
         XCTAssertEqual(marks(in: below, of: shot, window: window), 0, "a row shows under the tab bar")
     }
 
-    /// Every large title shows. A fill in the top safe area, meant to keep
-    /// rows from showing through the navigation bar, hid the Day, Alarms,
-    /// Calendar, and Countdowns titles (669dd43, 2026-12-20), and no test
-    /// looked.
-    func testEveryLargeTitleShows() {
+    /// The Agenda and Calendar show their small titles, and Countdowns its
+    /// large one. Alarms shows none, since its buttons cut the title to
+    /// "Al..." (Neb's iPhone, 2026-11-21). A fill in the top safe area once
+    /// hid the titles (669dd43, 2026-12-20), and no test looked.
+    func testEveryTitleShows() {
         let app = launch("-demo-day", tab: nil)
         for tab in ["Agenda", "Alarms", "Calendar", "Countdowns"] {
             open(tab, in: app)
+            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 10), app.debugDescription)
             let title = app.navigationBars.staticTexts[tab].firstMatch
+            guard tab != "Alarms" else {
+                XCTAssertFalse(title.exists, app.debugDescription)
+                continue
+            }
             XCTAssertTrue(title.waitForExistence(timeout: 10), app.debugDescription)
             RunLoop.current.run(until: Date().addingTimeInterval(1.5))
             let window = app.windows.firstMatch.frame
             let shot = XCUIScreen.main.screenshot()
             XCTAssertGreaterThan(
                 marks(in: title.frame, of: shot, window: window), 20,
-                "\(tab): its large title at \(title.frame) does not show")
+                "\(tab): its title at \(title.frame) does not show")
+        }
+    }
+
+    /// Left near its top, a list is in the same place when he comes back. iOS
+    /// opened a folded large title again on the way back and moved every row
+    /// down 52 points (iPhone, 2026-12-31). Neb chose small titles that day.
+    func testAListLeftNearItsTopStaysThere() {
+        let app = launch(
+            "-demo-long-day", "-demo-steps", "-demo-alternate", "-demo-weekly", "-demo-exception", tab: nil)
+        for (tab, rows) in [("Agenda", "day-"), ("Alarms", "routine-"), ("Calendar", "alarm-")] {
+            open(tab, in: app)
+            Thread.sleep(forTimeInterval: 1)
+            for _ in 0..<2 { app.swipeDown() }
+            Thread.sleep(forTimeInterval: 1)
+            // At the screen's edge, clear of the rows' buttons.
+            let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6))
+            start.press(
+                forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -62)), withVelocity: .slow,
+                thenHoldForDuration: 0.5)
+            Thread.sleep(forTimeInterval: 1)
+            let window = app.windows.firstMatch.frame
+            let row = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", rows)).allElementsBoundByIndex
+                .first { $0.frame.minY > window.height * 0.25 && $0.frame.maxY < window.height * 0.8 }
+            let probe = app.descendants(matching: .any)[row?.identifier ?? "none"].firstMatch
+            XCTAssertTrue(probe.exists, "\(tab): no row in the middle\n\(app.debugDescription)")
+            let left = probe.frame.minY
+            open("Timer", in: app)
+            open(tab, in: app)
+            XCTAssertTrue(probe.waitForExistence(timeout: 5), "\(tab): \(probe) is gone")
+            Thread.sleep(forTimeInterval: 1.5)
+            print("TabLayout \(tab): \(row?.identifier ?? "") left at \(left), back at \(probe.frame.minY)")
+            XCTAssertEqual(probe.frame.minY, left, accuracy: 2, "\(tab): the rows moved")
         }
     }
 

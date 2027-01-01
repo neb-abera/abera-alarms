@@ -181,6 +181,7 @@ struct RoutinesView: View {
                 }
             }
             .navigationTitle("Alarms")
+            .navigationBarTitleDisplayMode(.inline)
             // A hard edge under the floating buttons, so the top alarm's
             // lines do not show through them (2026-12-15).
             .scrollEdgeEffectStyle(.hard, for: .top)
@@ -189,7 +190,7 @@ struct RoutinesView: View {
             .barBackdrops()
             .refreshable { await model.sync() }
             .toolbar {
-                // Scrolled, the title squeezed between the buttons read "Al..."
+                // The title squeezed between the buttons read "Al..."
                 // (Neb's iPhone, 2026-11-21). The tab bar names the page.
                 ToolbarItem(placement: .principal) {
                     Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)

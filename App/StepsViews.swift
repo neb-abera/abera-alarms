@@ -469,6 +469,31 @@ struct StatusTag: View {
     }
 }
 
+/// A status and its sentence: side by side, or the status above at the
+/// accessibility sizes. Side by side at the largest size, the sentence was
+/// 43 points wide and 1,683 tall (CI, 2026-12-31).
+struct StatusLine: View {
+    /// The status in the capsule, or nil for the sentence alone.
+    let tag: StepStatus?
+    let text: String
+    let color: Color
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+        layout {
+            if let tag { StatusTag(status: tag) }
+            Text(text)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(color)
+        }
+    }
+}
+
 enum StepText {
     static func status(_ ring: RoutineCycle.StepRing, done: RoutineCompletion?, answered: Bool, now: Date)
         -> StepStatus

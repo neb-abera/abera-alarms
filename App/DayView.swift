@@ -79,6 +79,12 @@ struct DayView: View {
                                 VStack(alignment: .leading, spacing: 12) {
                                     row(item, plan: plan, steps: steps, now: now)
                                 }
+                                // Drawn at the height it was measured. At the largest
+                                // text an alarm with a clash was measured at 2,400
+                                // points and drawn shorter: a sentence lost a line,
+                                // and 102 points above the time were empty
+                                // (simulator, 2026-12-31).
+                                .fixedSize(horizontal: false, vertical: true)
                                 .id(item.id)
                             }
                         } header: {
@@ -137,7 +143,10 @@ struct DayView: View {
                 for place in plans.flatMap(\.places) { await model.travel.refresh(place, settings: model.phone) }
                 await model.updateLeaveTimes()
             }
+            // Small. On the way back to the tab, iOS opened a folded large
+            // title again and moved every row down (iPhone, 2026-12-31).
             .navigationTitle("Agenda")
+            .navigationBarTitleDisplayMode(.inline)
             .messageBar(model)
             .barBackdrops()
             .refreshable { await model.sync() }
@@ -526,10 +535,16 @@ struct ConflictBox: View {
                     [cycle.at] + cycle.steps.map(\.at), meeting: event, delayedAlready: cycle.delay(in: routine) ?? 0)
                 ViewThatFits(in: .horizontal) {
                     HStack {
-                        delayButton(minutes, event); skipButton
+                        delayButton(minutes, event); skipButton()
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        delayButton(minutes, event); skipButton
+                        delayButton(minutes, event); skipButton()
+                    }
+                    // At the largest size one line was wider than the screen.
+                    // The row slid left, and iOS gave it twice its height
+                    // (simulator, 2026-12-31).
+                    VStack(alignment: .leading, spacing: 6) {
+                        delayButton(minutes, event, wraps: true); skipButton(wraps: true)
                     }
                 }
             case .lateForLeave(let leaveBy, let overrun):
@@ -561,27 +576,30 @@ struct ConflictBox: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func delayButton(_ minutes: Int, _ event: PlannedAlert) -> some View {
+    private func delayButton(_ minutes: Int, _ event: PlannedAlert, wraps: Bool = false) -> some View {
         Button {
             Task { await model.delay(routine, cycle: cycle, minutes: minutes) }
         } label: {
-            Text("Delay Past \(DayText.time(event.endsAt ?? event.startsAt))").fontWeight(.semibold).lineLimit(1)
-                .fixedSize()
+            fixText("Delay Past \(DayText.time(event.endsAt ?? event.startsAt))", wraps: wraps)
         }
         .buttonStyle(.bordered)
         .tint(.blue)
         .accessibilityIdentifier("fix-delay-\(id)")
     }
 
-    private var skipButton: some View {
+    private func skipButton(wraps: Bool = false) -> some View {
         Button {
             Task { await model.mark(routine, cycle: cycle, .skipped) }
         } label: {
-            Text("Skip This Ring").fontWeight(.semibold).lineLimit(1).fixedSize()
+            fixText("Skip This Ring", wraps: wraps)
         }
         .buttonStyle(.bordered)
         .tint(.orange)
         .accessibilityIdentifier("fix-skip-\(id)")
+    }
+
+    private func fixText(_ text: String, wraps: Bool) -> some View {
+        Text(text).fontWeight(.semibold).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
     }
 }
 

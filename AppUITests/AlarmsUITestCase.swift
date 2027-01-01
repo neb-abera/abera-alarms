@@ -23,6 +23,22 @@ func aberaAlarms() -> XCUIApplication {
 /// True once an app launched by this test runner process had its process ID.
 @MainActor private var aLaunchHadItsProcessID = false
 
+/// Waits for midnight before a launch too close to it that sets an alarm
+/// minutes ahead (-demo-ring-soon, -demo-step-soon, -demo-interval-soon).
+/// From 23:57:40 that ring is tomorrow's, so its steps start closed and a
+/// test cannot find them (CI, 23:59 UTC, 2026-12-24 and 2026-12-31). The
+/// app sets the ring up to 140 s ahead, and a launch takes under 30 s.
+@MainActor
+private func waitOutMidnight(_ app: XCUIApplication, in test: XCTestCase) {
+    guard app.launchArguments.contains(where: { $0.hasSuffix("-soon") }),
+        let today = Calendar.current.dateInterval(of: .day, for: TestClock.now)
+    else { return }
+    let left = today.end.timeIntervalSince(TestClock.now)
+    guard left < 170 else { return }
+    test.executionTimeAllowance = max(test.executionTimeAllowance, 300)
+    Thread.sleep(forTimeInterval: left + 1)
+}
+
 /// Launches the app for `test`. The first launch of each test runner process may
 /// wait up to 3 minutes for its process ID, and relaunches while it
 /// waits. Every later launch is a plain `launch()`.
@@ -37,6 +53,7 @@ func aberaAlarms() -> XCUIApplication {
 /// the same run had its process ID in under 1 s.
 @MainActor
 func start(_ app: XCUIApplication, in test: XCTestCase) {
+    waitOutMidnight(app, in: test)
     guard !aLaunchHadItsProcessID else {
         app.launch()
         return
@@ -232,13 +249,15 @@ class AlarmsUITestCase: XCTestCase {
     }
 
     /// One short drag of the alarm editor, about a quarter of the screen,
-    /// so no row is jumped over. It starts above the keyboard and at the
-    /// form's right edge, clear of the time wheel. A full swipe moved the
-    /// form past the start date at large text (CI, 2026-11-25).
+    /// so no row is jumped over. It starts above the keyboard and in the
+    /// form's left margin, clear of the time wheel. A full swipe moved the
+    /// form past the start date at large text (CI, 2026-11-25). A drag down
+    /// the right edge took hold of the scroll bar while it still showed, and
+    /// sent the form back to its top (CI, Xcode 27, 2026-12-31).
     func nudge(_ app: XCUIApplication, up: Bool) {
         let form = app.collectionViews.firstMatch
-        let low = form.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.50))
-        let high = form.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.25))
+        let low = form.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.50))
+        let high = form.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.25))
         if up {
             low.press(forDuration: 0.05, thenDragTo: high)
         } else {
