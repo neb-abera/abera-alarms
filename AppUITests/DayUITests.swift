@@ -1018,7 +1018,9 @@ final class DayUITests: AlarmsUITestCase {
         app.swipeUp(velocity: .slow)
         settle(app.tabBars.firstMatch)
         open("Agenda", in: app)
-        XCTAssertTrue(poll(5) { first.exists && first.isHittable }, "a second tap did not go to the top")
+        XCTAssertTrue(first.waitForExistence(timeout: 5), "a second tap did not go to the top")
+        settle(first)
+        XCTAssertTrue(first.isHittable, "a second tap did not go to the top")
     }
 
     /// An edit that fails says so above the tab bar, on whatever day he is
@@ -1127,16 +1129,6 @@ final class DayUITests: AlarmsUITestCase {
                     thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
             XCTAssertTrue(error.waitForExistence(timeout: 10), "\(size): a refresh that failed said nothing")
             app.terminate()
-        }
-    }
-
-    /// Waits for a slide to stop.
-    private func settle(_ element: XCUIElement) {
-        var last = CGRect.null
-        _ = poll(3) {
-            let now = element.frame
-            defer { last = now }
-            return now == last
         }
     }
 
