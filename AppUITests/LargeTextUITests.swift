@@ -24,7 +24,7 @@ final class LargeTextUITests: AlarmsUITestCase {
         continueAfterFailure = true
         let app = aberaAlarms()
         app.launchArguments = ["-demo", "-reset-steps-open"] + all
-        app.launch()
+        start(app, in: self)
         if let tab { open(tab, in: app) }
         return app
     }
