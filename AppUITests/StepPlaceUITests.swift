@@ -28,6 +28,12 @@ final class StepPlaceUITests: AlarmsUITestCase {
         // Ten drags down before the first one up took 34 of the test's 120
         // seconds (CI, Xcode 27, 2026-12-31).
         app.tabBars.buttons["Alarms"].tap()
+        // isHittable fails the test for a button whose row is still off the
+        // screen in a moving list, as Skincare's was during that scroll (CI,
+        // Xcode 26.5, 2027-01-01).
+        let history = app.buttons["steps-history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5), app.debugDescription)
+        settle(history)
         reach(toggle, in: app)
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
         if toggle.value as? String == "Closed" { tapRow(toggle, in: app) }

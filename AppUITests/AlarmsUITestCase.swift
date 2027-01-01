@@ -185,6 +185,16 @@ class AlarmsUITestCase: XCTestCase {
         return true
     }
 
+    /// Waits until the element has stopped moving.
+    func settle(_ element: XCUIElement) {
+        var last = CGRect.null
+        _ = poll(3) {
+            let now = element.frame
+            defer { last = now }
+            return now == last
+        }
+    }
+
     func waitForGone(_ element: XCUIElement) -> Bool {
         poll(5) { !element.exists }
     }
@@ -297,8 +307,10 @@ class AlarmsUITestCase: XCTestCase {
         let id = element.exists ? element.identifier : ""
         let inBar = !id.isEmpty && bars.contains { $0.descendants(matching: .any)[id].exists }
         func under() -> Bool { !inBar && element.exists && element.frame.minY < top }
+        // Place first: isHittable can fail the test for a button off the
+        // screen (simulator, 2026-12-31).
         func reached() -> Bool {
-            element.exists && element.isHittable && (inBar || element.frame.minY >= top) && element.frame.maxY < bottom
+            element.exists && !under() && element.frame.maxY < bottom && element.isHittable
         }
         for _ in 0..<10 {
             if reached() { return }
@@ -308,7 +320,11 @@ class AlarmsUITestCase: XCTestCase {
             // and may sit inside that margin: Delete Event under the event's
             // Reminders (simulator, 2026-12-19). Dragging on would turn and
             // pull the sheet down.
-            if element.exists && element.isHittable && !under() && element.frame == before { return }
+            if element.exists && !under() && element.frame == before
+                && element.frame.midY < app.windows.firstMatch.frame.maxY && element.isHittable
+            {
+                return
+            }
         }
         for _ in 0..<(above ? 6 : 10) {
             if reached() { return }
