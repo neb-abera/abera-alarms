@@ -1181,6 +1181,24 @@ final class DayUITests: AlarmsUITestCase {
         agendaFits(at: "UICTContentSizeCategoryAccessibilityL")
     }
 
+    /// A ring still to come has nothing to say of being heard, and its
+    /// buttons start where its words end. An empty line put them 26 points
+    /// lower (simulator, 2027-01-01).
+    func testNoEmptyLineSitsAboveDoneSkipAndDelay() {
+        let app = launch("-demo-day", tab: "Agenda")
+        let done = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'day-ring-' AND identifier ENDSWITH '-done'")
+        ).firstMatch
+        XCTAssertTrue(revealRow(done, in: app), app.debugDescription)
+        let line = any(app, String(done.identifier.dropLast("-done".count)))
+        XCTAssertFalse(any(app, "\(line.identifier)-heard").exists, app.debugDescription)
+        let more = app.buttons["\(line.identifier)-more"]
+        let words = max(line.frame.maxY, more.frame.maxY)
+        keep(app, "the next ring's buttons")
+        // The stack's own space is 8 points.
+        XCTAssertLessThanOrEqual(done.frame.minY - words, 9, "an empty line sits above the buttons")
+    }
+
     /// At the largest size the row with a clash was twice as tall as its
     /// content and slid past the left edge (simulator, 2026-12-31).
     func testARowWithAClashFitsAtTheLargestText() {
