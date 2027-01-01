@@ -249,13 +249,15 @@ class AlarmsUITestCase: XCTestCase {
     }
 
     /// One short drag of the alarm editor, about a quarter of the screen,
-    /// so no row is jumped over. It starts above the keyboard and at the
-    /// form's right edge, clear of the time wheel. A full swipe moved the
-    /// form past the start date at large text (CI, 2026-11-25).
+    /// so no row is jumped over. It starts above the keyboard and in the
+    /// form's left margin, clear of the time wheel. A full swipe moved the
+    /// form past the start date at large text (CI, 2026-11-25). A drag down
+    /// the right edge took hold of the scroll bar while it still showed, and
+    /// sent the form back to its top (CI, Xcode 27, 2026-12-31).
     func nudge(_ app: XCUIApplication, up: Bool) {
         let form = app.collectionViews.firstMatch
-        let low = form.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.50))
-        let high = form.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.25))
+        let low = form.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.50))
+        let high = form.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.25))
         if up {
             low.press(forDuration: 0.05, thenDragTo: high)
         } else {
