@@ -123,6 +123,30 @@ final class HeardAtUITests: AlarmsUITestCase {
         keep(app, "Agenda: Floss heard")
     }
 
+    /// Nobody stops Floss's ring, and its stop window ends with the Agenda
+    /// open. The line says so by itself, within the minute.
+    func testARingNobodyStopsSaysSoWithTheAgendaOpen() throws {
+        executionTimeAllowance = 300
+        let launched = TestClock.now
+        try XCTSkipIf(
+            !Calendar.current.isDate(launched.addingTimeInterval(-240), inSameDayAs: launched)
+                || !Calendar.current.isDate(launched.addingTimeInterval(240), inSameDayAs: launched),
+            "Floss's ring would not be today's")
+        let app = launch("-demo-step-rang", "-demo-short-window", tab: "Agenda")
+        let heard = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Floss-' AND identifier ENDSWITH '-heard'"))
+            .firstMatch
+        let chevron = app.buttons
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'day-ring-Floss-' AND identifier ENDSWITH '-steps'"))
+            .firstMatch
+        reach(chevron, in: app)
+        XCTAssertFalse(heard.exists, app.debugDescription)
+        // It rang 3 to 4 minutes before launch.
+        XCTAssertTrue(heard.waitForExistence(timeout: 150), app.debugDescription)
+        XCTAssertTrue(heard.label.hasPrefix("Rang unheard at "), heard.label)
+        keep(app, "Agenda: Floss unheard")
+    }
+
     /// True when the simulator refused the alarms the app set without
     /// asking: the Alarms tab shows "could not be set". Waiting out a ring
     /// that cannot come proves nothing.

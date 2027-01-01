@@ -32,6 +32,8 @@
     /// Brush rung and Rinse still to ring.
     /// `-demo-heard` gives abera.tech a stop of Floss's ring from the phone,
     /// a minute after it rang, so its line says "Heard at".
+    /// `-demo-short-window` ends each ring's stop window 5 minutes after it
+    /// rang, so Floss's line says "Rang unheard" about 2 minutes after launch.
     /// `-demo-weekly` adds Weekly review, at 09:00 on the weekday two days
     /// from now only, with its step Review. Its steps start closed.
     /// `-demo-interval-soon` adds Water, every minute from a first ring 2 to 3
@@ -88,6 +90,7 @@
             if arguments.contains("-demo-heard"), let floss = initial.routines.first(where: { $0.label == "Floss" }) {
                 initial.routineStops.append(contentsOf: heardStop(of: floss, now: AppClock.now))
             }
+            if arguments.contains("-demo-short-window") { initial.stopAfterMinutes = 5 }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
             if arguments.contains("-demo-day") {
                 // Get ready is the day's only routine, so its rows sit at the
