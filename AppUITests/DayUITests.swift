@@ -1268,11 +1268,20 @@ final class DayUITests: AlarmsUITestCase {
     /// and recycle bins" could not be skipped or delayed on the Alarms tab,
     /// and the two alarms above them could. Every alarm offers all three,
     /// for the same ring, on both tabs.
-    func testEveryAlarmOffersTheSameOnBothTabs() {
+    func testAlarmsWithNoStepsOfferTheSameOnBothTabs() {
+        offersMatch(["Water grass": 24 - 0.05, "Trash bins": 73])
+    }
+
+    /// Two tests: together they took 210 s on the MacBook, of 300 allowed.
+    func testAlarmsWithStepsOfferTheSameOnBothTabs() {
+        offersMatch(["Wake up": 13, "Night routine": 25.5])
+    }
+
+    /// `hours` is how far off each alarm's next ring is. The skipped ones
+    /// are on the ring after.
+    private func offersMatch(_ hours: [String: Double]) {
         let now = TestClock.now
         let app = launch("-demo-every-alarm", tab: nil)
-        // The day each alarm's next ring falls on. Skipped ones are on the ring after.
-        let hours = ["Night routine": 25.5, "Wake up": 13, "Water grass": 24 - 0.05, "Trash bins": 73]
         XCTAssertTrue(routine(app, "Wake up").waitForExistence(timeout: 10), app.debugDescription)
         keep(app, "Alarms")
         var alarms: [String: [String]] = [:]
