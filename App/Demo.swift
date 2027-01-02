@@ -38,6 +38,10 @@
     /// from now only, with its step Review. Its steps start closed.
     /// `-demo-interval-soon` adds Water, every minute from a first ring 2 to 3
     /// minutes after launch, held as one-time alarms.
+    /// `-demo-every-alarm` has Neb's four alarms as they stood on 1 January
+    /// 2027 at 20:00 (`everyAlarm`): two skipped ones with steps, and two
+    /// with none, 24 and 73 hours off. `-demo-grass-rings` leaves Water
+    /// grass, which rang 3 minutes before launch, with no Stop.
     /// `-demo-clear-alarms` stops and cancels every alarm the app holds in
     /// AlarmKit, so a test that rang real alarms leaves none ringing for the
     /// tests after it.
@@ -92,6 +96,9 @@
             }
             if arguments.contains("-demo-short-window") { initial.stopAfterMinutes = 5 }
             if arguments.contains("-demo-interval-soon") { initial.routines.append(water(now: Date())) }
+            if arguments.contains("-demo-every-alarm") {
+                everyAlarm(in: &initial, now: AppClock.now, stopped: !arguments.contains("-demo-grass-rings"))
+            }
             if arguments.contains("-demo-day") {
                 // Get ready is the day's only routine, so its rows sit at the
                 // top of the list whatever the hour. Wake at 05:30 came first
@@ -467,6 +474,35 @@
                     routineID: floss.id, schedule: floss.schedule, stoppedAt: at, window: 1800, calendar: .current)
             else { return [] }
             return [RoutineStop(key: key, at: at, via: "phone")]
+        }
+
+        /// Night routine rings in 90 minutes and Wake up rang 11 hours ago,
+        /// each with steps and each skipped. Water grass rang 3 minutes ago
+        /// and Trash bins rings once a week, in 73 hours, neither with steps.
+        static func everyAlarm(in state: inout AlertsState, now: Date, stopped: Bool) {
+            func alarm(_ n: Int, _ label: String, minutes: Double, weekly: Bool = false, steps: Int = 0) -> Routine {
+                let ring = now.addingTimeInterval(minutes * 60)
+                let parts = Calendar.current.dateComponents([.weekday, .hour, .minute], from: ring)
+                let day = ((parts.weekday ?? 1) + 5) % 7 + 1
+                return Routine(
+                    id: UUID(uuidString: "00000000-0000-4000-8000-0000000001\(n)0")!, label: label,
+                    hour: parts.hour ?? 0, minute: parts.minute ?? 0, days: weekly ? [day] : [1, 2, 3, 4, 5, 6, 7],
+                    steps: (0..<steps).map { RoutineStep(label: "\(label) \($0 + 1)", offsetMinutes: 5) },
+                    updatedAt: now.addingTimeInterval(-7 * 86_400))
+            }
+            let night = alarm(1, "Night routine", minutes: 90, steps: 2)
+            let wake = alarm(2, "Wake up", minutes: -11 * 60, steps: 2)
+            let grass = alarm(3, "Water grass", minutes: -3)
+            let trash = alarm(4, "Trash bins", minutes: 73 * 60, weekly: true)
+            state.routines = [night, wake, grass, trash]
+            let skipped = [
+                RoutineCycle.around(night, now: now, calendar: .current).next,
+                RoutineCycle.around(wake, now: now, calendar: .current).current,
+            ]
+            state.routineOutcomes = skipped.compactMap { $0 }.map {
+                RoutineOutcome(routineId: $0.routineID, cycle: $0.stamp, status: .skipped, at: now)
+            }
+            if stopped { state.routineStops = heardStop(of: grass, now: now) }
         }
 
         /// Water, every minute, first at the minute at least 80 s ahead.

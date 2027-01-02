@@ -842,51 +842,9 @@ final class AppModel {
         return RoutineCycle.shown(routine, in: state ?? AlertsState(), now: now, window: window, calendar: .current)
     }
 
-    /// What a row under an alarm offers for one ring: Done and Skip for
-    /// a ring within the next 12 hours, or a delayed ring, that nothing has
-    /// settled, or the mark on a ring and its Undo.
-    enum RingControl: Hashable {
-        case mark(RoutineCycle)
-        case marked(RoutineCycle, RoutineOutcome)
-    }
-
-    static let markAhead: TimeInterval = 12 * 3600
-
-    /// The rows under an alarm. A ring marked Done or Skipped keeps its
-    /// mark and Undo until 12 hours after its ring, and the ring after it
-    /// offers Done, Skip, and Delay below that, however far off it is.
-    /// The mark alone stood in for both until 2026-12-14, when Neb skipped
-    /// a ring and had no buttons for the next one, 15 hours off.
-    func ringControls(_ routine: Routine, at now: Date) -> [RingControl] {
-        guard routine.enabled, let state else { return [] }
-        let (current, next) = RoutineCycle.around(routine, now: now, calendar: .current)
-        for cycle in [next, current].compactMap({ $0 }) {
-            if let outcome = cycle.outcome(in: state), cycle.at.addingTimeInterval(Self.markAhead) > now {
-                let after = cycle.at > now ? RoutineCycle.around(routine, now: cycle.at, calendar: .current).next : next
-                guard let after, after.at > cycle.at, after.outcome(in: state) == nil else {
-                    return [.marked(cycle, outcome)]
-                }
-                return [.marked(cycle, outcome), .mark(after)]
-            }
-        }
-        return ringControl(routine, at: now, state: state).map { [$0] } ?? []
-    }
-
-    /// The Done and Skip a ring offers when no ring near now is marked.
-    private func ringControl(_ routine: Routine, at now: Date, state: AlertsState) -> RingControl? {
-        // Done and Skip are for a ring still to come, and for one that has
-        // rung with steps left: Skip then silences the steps.
-        if let underWay = AlarmList.underWay(routine, in: state, now: now, calendar: .current),
-            underWay.outcome(in: state) == nil
-        {
-            return .mark(underWay)
-        }
-        // A delayed ring keeps its row however far it moved, so its delay
-        // shows and can be added to or undone.
-        guard let shown = shownCycle(routine, at: now), shown.outcome(in: state) == nil, shown.at > now,
-            shown.at.timeIntervalSince(now) <= Self.markAhead || shown.delay(in: routine) != nil
-        else { return nil }
-        return .mark(shown)
+    /// What a row offers for its ring, one rule for both tabs (`RingActions`).
+    func ringActions(_ routine: Routine, _ cycle: RoutineCycle?, at now: Date) -> RingActions {
+        RingActions.of(cycle, routine: routine, in: state ?? AlertsState(), now: now)
     }
 
     /// Adds or replaces one exception of an alarm. The rings move at once,
@@ -1011,7 +969,8 @@ final class AppModel {
     }
 
     /// The rings that show Done, Skip, and Delay as buttons: the ring under
-    /// way and the next ring. Every other ring offers them in its menu.
+    /// way and the next ring. Every other ring offers them in its menu
+    /// (`ringActions`).
     ///
     /// Every row asks, so the answer is kept for the minute. Worked out in
     /// each row, it took as long as planning the 8 days (MacBook,

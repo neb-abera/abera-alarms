@@ -92,12 +92,34 @@ extension RoutineCycle {
     /// not needed: abera.tech lists a ring only for its stop window, so a
     /// 07:00 Stop was out of sight by 10:06, and the list kept offering Done
     /// for a ring that had rung (Neb's iPhone, 2026-11-21).
+    ///
+    /// A ring with no steps is settled once it is stopped. Until 2027-01-02
+    /// it was settled the second it rang, so "water grass" lost its buttons
+    /// while it rang, and an alarm with steps kept them.
     public func isSettled(in state: AlertsState, acknowledgedHere: Set<String> = [], now: Date) -> Bool {
         let outcome = outcome(in: state)
         if outcome != nil { return true }
         guard at <= now || acknowledgedHere.contains(key) else { return false }
+        guard !steps.isEmpty else {
+            return acknowledgedHere.contains(key) || isStopped(in: state) || !rang(in: state)
+        }
         let completed = Set(state.routineCompletions.map(\.stepKey))
         return steps.allSatisfy { completed.contains($0.key) }
+    }
+
+    /// Stopped since it rang. A stop from before a delay does not count: the
+    /// moved ring rings again.
+    private func isStopped(in state: AlertsState) -> Bool {
+        state.stop(of: key).map { $0.at >= at } == true
+            || state.routineRings.contains { $0.key == key && $0.acknowledged }
+    }
+
+    /// False for an alarm saved after this ring's time: one moved to 19:55
+    /// at 20:00 did not ring at 19:55. An edit abera.tech has not taken yet
+    /// carries no time, and reads as just saved.
+    private func rang(in state: AlertsState) -> Bool {
+        guard let saved = state.routines.first(where: { $0.id == routineID })?.updatedAt else { return false }
+        return saved < at
     }
 }
 

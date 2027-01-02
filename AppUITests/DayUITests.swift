@@ -1244,6 +1244,98 @@ final class DayUITests: AlarmsUITestCase {
         XCTAssertLessThanOrEqual(save.frame.maxX, width + 1)
     }
 
+    // MARK: Every alarm offers the same
+
+    /// Opens ⋯ on a row and reads what it offers for the ring: the words of
+    /// Done and Skip, which name the ring, and Delay. An item that is gray
+    /// or not there reads as "none".
+    private func offers(_ line: String, in app: XCUIApplication) -> [String] {
+        let more = app.buttons["\(line)-more"]
+        XCTAssertTrue(revealRow(more, in: app), "\(line)\n\(app.debugDescription)")
+        tapRow(more, in: app)
+        XCTAssertTrue(app.buttons["menu-edit"].waitForExistence(timeout: 5), app.debugDescription)
+        let words = ["menu-done", "menu-skip", "menu-delay"].map { id in
+            let item = app.buttons[id]
+            return item.exists && item.isEnabled ? item.label : "none"
+        }
+        keep(app, "menu of \(line)")
+        closeMenu(in: app)
+        XCTAssertTrue(waitForGone(app.buttons["menu-edit"]), app.debugDescription)
+        return words
+    }
+
+    /// Neb's iPhone, 2027-01-01 at 20:00: "water grass" and "take out trash
+    /// and recycle bins" could not be skipped or delayed on the Alarms tab,
+    /// and the two alarms above them could. Every alarm offers all three,
+    /// for the same ring, on both tabs.
+    func testAlarmsWithNoStepsOfferTheSameOnBothTabs() {
+        offersMatch(["Water grass": 24 - 0.05, "Trash bins": 73])
+    }
+
+    /// Two tests: together they took 210 s on the MacBook, of 300 allowed.
+    func testAlarmsWithStepsOfferTheSameOnBothTabs() {
+        offersMatch(["Wake up": 13, "Night routine": 25.5])
+    }
+
+    /// `hours` is how far off each alarm's next ring is. The skipped ones
+    /// are on the ring after.
+    private func offersMatch(_ hours: [String: Double]) {
+        let now = TestClock.now
+        let app = launch("-demo-every-alarm", tab: nil)
+        XCTAssertTrue(routine(app, "Wake up").waitForExistence(timeout: 10), app.debugDescription)
+        keep(app, "Alarms")
+        var alarms: [String: [String]] = [:]
+        for label in hours.keys.sorted() {
+            alarms[label] = offers("routine-\(label)", in: app)
+            XCTAssertFalse(alarms[label]!.contains("none"), "\(label): \(alarms[label]!)")
+        }
+        open("Agenda", in: app)
+        for (label, ahead) in hours.sorted(by: { $0.value < $1.value }) {
+            let ring = starting(app, "day-ring-\(label)-\(iso(now.addingTimeInterval(ahead * 3600)))")
+            XCTAssertTrue(revealRow(ring, in: app), "\(label)\n\(app.debugDescription)")
+            XCTAssertEqual(offers(ring.identifier, in: app), alarms[label], label)
+        }
+    }
+
+    /// Skip on an alarm 73 hours off, from its ⋯ menu. Its next ring is then
+    /// 10 days off, past the 8 days abera.tech takes, so the three show gray
+    /// until Undo.
+    func testAWeeklyAlarmIsSkippedDaysAheadAndUndone() {
+        let app = launch("-demo-every-alarm", tab: nil)
+        let clock = ringClock(app, "Trash bins")
+        let more = app.buttons["routine-Trash bins-more"]
+        XCTAssertTrue(revealRow(more, in: app), app.debugDescription)
+        XCTAssertTrue(clock.label.contains("Rings in 3 days"), clock.label)
+        tapRow(more, in: app)
+        XCTAssertTrue(app.buttons["menu-skip"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["menu-skip"].tap()
+        let mark = any(app, "ring-mark-Trash bins")
+        XCTAssertTrue(waitFor(mark, labelContaining: "Skipped"), app.debugDescription)
+        XCTAssertTrue(waitFor(clock, labelContaining: "Rings in 10 days"), clock.label)
+        XCTAssertEqual(offers("routine-Trash bins", in: app), ["none", "none", "none"])
+
+        let undo = app.buttons["ring-undo-Trash bins"]
+        XCTAssertTrue(revealRow(undo, in: app), app.debugDescription)
+        tapRow(undo, in: app)
+        XCTAssertTrue(waitFor(clock, labelContaining: "Rings in 3 days"), clock.label)
+        XCTAssertFalse(offers("routine-Trash bins", in: app).contains("none"))
+    }
+
+    /// An alarm with no steps keeps its buttons while it rings. Water grass
+    /// moved to the next day the second it rang.
+    func testAnAlarmWithNoStepsKeepsItsButtonsWhileItRings() {
+        let app = launch("-demo-every-alarm", "-demo-grass-rings", tab: nil)
+        let done = app.buttons["ring-done-Water grass"]
+        XCTAssertTrue(revealRow(done, in: app), app.debugDescription)
+        for id in ["skip", "delay"] { XCTAssertTrue(app.buttons["ring-\(id)-Water grass"].exists, id) }
+        let clock = ringClock(app, "Water grass")
+        XCTAssertTrue(clock.label.contains("Rang "), clock.label)
+        keep(app, "Water grass rings")
+        tapRow(done, in: app)
+        XCTAssertTrue(waitFor(any(app, "ring-mark-Water grass"), labelContaining: "Done for"), app.debugDescription)
+        XCTAssertTrue(waitFor(clock, labelContaining: "Rings in "), clock.label)
+    }
+
     /// The Agenda with an alarm that rings every minute: 10,678 rings over
     /// the 8 days. On 2026-12-21 it held the app at full CPU for about 30 s
     /// at launch and again each minute, and a test of it ran 116 s against

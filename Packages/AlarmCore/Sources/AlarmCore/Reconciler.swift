@@ -184,7 +184,16 @@ public enum Reconciler {
                             routine: routine.schedule)
                     ]
                 }
-                return ahead.filter { !isAnswered($0) }.map { cycle in
+                var held = ahead.filter { !isAnswered($0) }
+                // Every ring in reach is marked: the one after them is held
+                // however far off it is. Skipped on a Friday, Monday's weekly
+                // ring left the phone with no alarm for the Monday after.
+                if held.isEmpty, routine.repeats,
+                    let next = RoutineCycle.coming(routine, in: state, now: now, calendar: calendar).open
+                {
+                    held = [next]
+                }
+                return held.map { cycle in
                     DesiredAlarm(
                         id: AlarmID.of(key: cycle.key), key: cycle.key, title: routine.label, location: nil,
                         fireAt: cycle.at, startsAt: cycle.at.addingTimeInterval(window),
@@ -198,10 +207,7 @@ public enum Reconciler {
     /// Skipped, for the clock beside it.
     public static func nextRing(of routine: Routine, in state: AlertsState, now: Date, calendar: Calendar) -> Date? {
         guard routine.enabled else { return nil }
-        let answered = state.answeredByOutcome().rings
-        return RoutineCycle.upcoming(routine, now: now, ahead: answeredAhead, calendar: calendar)
-            .filter { $0.at > now && !answered.contains($0.key) }
-            .map(\.at).min()
+        return RoutineCycle.coming(routine, in: state, now: now, calendar: calendar).open?.at
     }
 
     /// How far ahead the phone holds step alarms, so they ring offline.

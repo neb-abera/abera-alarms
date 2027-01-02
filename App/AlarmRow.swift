@@ -120,10 +120,10 @@ struct AlarmRow: View {
                 heardLine
             }
             if !selecting {
-                if let marked {
-                    markLine(marked.cycle, marked.outcome)
+                ForEach(marks, id: \.cycle.key) { mark in
+                    markLine(mark.cycle, mark.outcome)
                 }
-                if let ring, isCurrent(ring) {
+                if let ring = offered.ring, offered.opens == nil, model.currentRings(at: now).contains(ring.key) {
                     strip(ring)
                 }
                 ForEach(conflicts, id: \.self) { conflict in
@@ -234,7 +234,7 @@ struct AlarmRow: View {
     /// time rang. On 2026-12-19 "Delayed 30 min" alone left Neb thinking
     /// one alarm had rung twice for no reason.
     private var delayWords: String? {
-        ring?.delayText(in: routine, state: model.state ?? AlertsState(), now: Date(), calendar: .current)
+        offered.ring?.delayText(in: routine, state: model.state ?? AlertsState(), now: Date(), calendar: .current)
     }
 
     /// "07:30, wake up, Every day, 5 steps, Delayed 10 min".
@@ -360,21 +360,22 @@ struct AlarmRow: View {
 
     @ViewBuilder
     private func menuItems(context: Bool) -> some View {
-        if let ring, ring.outcome(in: model.state ?? AlertsState()) == nil {
-            Button("Done for \(StepText.when(ring.at))", systemImage: "checkmark.circle") {
-                Task { await model.mark(routine, cycle: ring, .done) }
+        let offered = self.offered
+        if let ring = offered.ring {
+            if let opens = offered.opens {
+                // Too far off for abera.tech to take yet: the three show,
+                // gray, under the time they open.
+                Section("Opens \(StepText.when(opens))") { ringItems(ring).disabled(true) }
+            } else {
+                ringItems(ring)
             }
-            .accessibilityIdentifier("menu-done")
-            Button("Skip \(StepText.when(ring.at))", systemImage: "forward") {
-                Task { await model.mark(routine, cycle: ring, .skipped) }
-            }
-            .accessibilityIdentifier("menu-skip")
-            Button("Delay…", systemImage: "clock.arrow.circlepath") { actions.delay(ring) }
-                .accessibilityIdentifier("menu-delay")
         }
-        if let marked {
-            Button("Undo \(marked.outcome.status == .done ? "Done" : "Skip")", systemImage: "arrow.uturn.backward") {
-                Task { await model.unmark(routine, cycle: marked.cycle) }
+        let marks = self.marks
+        ForEach(marks, id: \.cycle.key) { mark in
+            let word = mark.outcome.status == .done ? "Done" : "Skip"
+            let day = marks.count == 1 ? "" : ", \(StepText.when(mark.cycle.at))"
+            Button("Undo \(word)\(day)", systemImage: "arrow.uturn.backward") {
+                Task { await model.unmark(routine, cycle: mark.cycle) }
             }
             .accessibilityIdentifier("menu-undo")
         }
@@ -408,6 +409,21 @@ struct AlarmRow: View {
     }
 
     // MARK: Done, Skip, and Delay
+
+    /// The three in ⋯, named for the ring they act on.
+    @ViewBuilder
+    private func ringItems(_ ring: RoutineCycle) -> some View {
+        Button("Done for \(StepText.when(ring.at))", systemImage: "checkmark.circle") {
+            Task { await model.mark(routine, cycle: ring, .done) }
+        }
+        .accessibilityIdentifier("menu-done")
+        Button("Skip \(StepText.when(ring.at))", systemImage: "forward") {
+            Task { await model.mark(routine, cycle: ring, .skipped) }
+        }
+        .accessibilityIdentifier("menu-skip")
+        Button("Delay…", systemImage: "clock.arrow.circlepath") { actions.delay(ring) }
+            .accessibilityIdentifier("menu-delay")
+    }
 
     /// One slim line of buttons, for the ring under way or next. Each has a
     /// 44 pt hit region around a smaller shape.
@@ -519,37 +535,23 @@ struct AlarmRow: View {
 
     // MARK: State
 
-    /// The ring that Done, Skip, and Delay act on.
-    private var ring: RoutineCycle? {
-        guard routine.enabled else { return nil }
+    /// What Done, Skip, and Delay act on: the ring the row is about, by one
+    /// rule on both tabs.
+    private var offered: RingActions { model.ringActions(routine, cycle, at: now) }
+
+    /// The rings marked Done or Skipped, each with its Undo. The Agenda
+    /// lists a marked ring on its own day. Alarms has moved on to the next
+    /// ring, so it lists the marks it passed.
+    private var marks: [RingActions.Mark] {
+        guard routine.enabled, let state = model.state else { return [] }
         switch place {
         case .agenda:
-            return cycle
+            return cycle.flatMap { ring in
+                ring.outcome(in: state).map { [RingActions.Mark(cycle: ring, outcome: $0)] }
+            } ?? []
         case .alarms:
-            for control in model.ringControls(routine, at: now) {
-                if case .mark(let cycle) = control { return cycle }
-            }
-            return nil
+            return RingActions.marks(routine, in: state, now: now, calendar: .current)
         }
-    }
-
-    /// The ring marked Done or Skipped, kept with its Undo for 12 hours.
-    private var marked: (cycle: RoutineCycle, outcome: RoutineOutcome)? {
-        guard routine.enabled, let state = model.state else { return nil }
-        switch place {
-        case .agenda:
-            guard let cycle, let outcome = cycle.outcome(in: state) else { return nil }
-            return (cycle, outcome)
-        case .alarms:
-            for control in model.ringControls(routine, at: now) {
-                if case .marked(let cycle, let outcome) = control { return (cycle, outcome) }
-            }
-            return nil
-        }
-    }
-
-    private func isCurrent(_ ring: RoutineCycle) -> Bool {
-        ring.outcome(in: model.state ?? AlertsState()) == nil && model.currentRings(at: now).contains(ring.key)
     }
 
     private var open: Bool {
