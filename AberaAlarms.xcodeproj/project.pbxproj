@@ -35,6 +35,7 @@
 		6D52A8647A8176E4DD28B934 /* RestActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75EC5437F55BD0851B427512 /* RestActivity.swift */; };
 		71BC5ED3F88100CB91517681 /* FitnessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC3F3C5F9EBFA00D53C25A53 /* FitnessView.swift */; };
 		759652CE819AA119C9CEB745 /* AppleHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 473AC52E7D35D2A7AC4D9F2F /* AppleHealth.swift */; };
+		7663D26C6C19977EA9A41C71 /* RingButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90228E80AED863B3682DD1C1 /* RingButtons.swift */; };
 		7928AA7FE04A07B473533544 /* Demo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FDAE5CCBD05F9BAE5644A0 /* Demo.swift */; };
 		7A302B3F97E09DCF26135CF6 /* DelayRingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FD7996F40308B3637AF7313 /* DelayRingUITests.swift */; };
 		81C3888E54C67489CACC7D0D /* DayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F310DBFCCC4398C6A1D158 /* DayView.swift */; };
@@ -155,6 +156,7 @@
 		8F673A4C8C8487E8B563099C /* StepPlaceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepPlaceSheet.swift; sourceTree = "<group>"; };
 		8F76B2BBAC49752F8912B1A4 /* TestClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestClock.swift; sourceTree = "<group>"; };
 		8FD7996F40308B3637AF7313 /* DelayRingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayRingUITests.swift; sourceTree = "<group>"; };
+		90228E80AED863B3682DD1C1 /* RingButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingButtons.swift; sourceTree = "<group>"; };
 		94000949D903B25E0C5C411B /* RequestsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestsView.swift; sourceTree = "<group>"; };
 		98F310DBFCCC4398C6A1D158 /* DayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayView.swift; sourceTree = "<group>"; };
 		9B4250F207760EF5CA68039E /* StepSkipUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepSkipUITests.swift; sourceTree = "<group>"; };
@@ -270,6 +272,7 @@
 				E63675C685EA9D5C6C95B4E9 /* MessageBar.swift */,
 				CA375A6D175B012E7A00735A /* PushDelegate.swift */,
 				875322B8C145E438EE7839FA /* RestView.swift */,
+				90228E80AED863B3682DD1C1 /* RingButtons.swift */,
 				59C6767EC6925B9E6E6B5B18 /* Ringer.swift */,
 				1B571278D349722D70FF8D3E /* RoutinesView.swift */,
 				1DDA1691D4C9004212B0B36B /* RulesView.swift */,
@@ -524,6 +527,7 @@
 				C54DC79D8596B319F3AD3E9F /* RequestsView.swift in Sources */,
 				6D52A8647A8176E4DD28B934 /* RestActivity.swift in Sources */,
 				2D2C2BD99FC5AEEB28175FF7 /* RestView.swift in Sources */,
+				7663D26C6C19977EA9A41C71 /* RingButtons.swift in Sources */,
 				251C86245DE7A09805731B63 /* Ringer.swift in Sources */,
 				AB31ED880A43259E46F1BCB6 /* RoutinesView.swift in Sources */,
 				F61EF2EE3611B68B6478F5DD /* RulesView.swift in Sources */,

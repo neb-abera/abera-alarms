@@ -237,3 +237,40 @@ extension EventEdit {
         return problems
     }
 }
+
+/// A Delay on one reminder: any number of minutes from when it rings, or
+/// from now once it has rung.
+extension EventNotification {
+    /// The presets beside the typed delay, each one tap.
+    public static let delayChoices = [5, 10, 15, 30, 60]
+
+    /// What a Delay counts from.
+    public func delayStart(now: Date) -> Date { max(now, ringsAt) }
+
+    /// When it rings once `minutes` more are added.
+    public func delayed(by minutes: Int, now: Date) -> Date {
+        delayStart(now: now).addingTimeInterval(TimeInterval(max(minutes, 0)) * 60)
+    }
+
+    /// Why that delay cannot be saved, or nil. abera.tech takes a time up to
+    /// 7 days from now, and the phone drops an event's reminders once the
+    /// event is over, so a later one would never ring.
+    public func delayProblem(adding minutes: Int, event: PlannedAlert, now: Date) -> String? {
+        if minutes < 1 { return "Type at least 1 minute." }
+        let to = delayed(by: minutes, now: now)
+        if !event.isListed(at: to) {
+            return event.endsAt == nil ? "That is not before the event starts." : "That is not before the event ends."
+        }
+        if to > now.addingTimeInterval(TimeInterval(RoutineDelay.minutes.upperBound) * 60) {
+            return "At most 7 days from now."
+        }
+        return nil
+    }
+
+    /// A delayed reminder can go back to its own time while that is ahead.
+    /// Get ready and the time to leave move with the trip and have no fixed
+    /// time to go back to.
+    public func canReturnToPlan(now: Date) -> Bool {
+        kind == .before && delayedTo.map { $0 != alertAt } == true && alertAt > now
+    }
+}

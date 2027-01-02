@@ -425,42 +425,16 @@ struct AlarmRow: View {
             .accessibilityIdentifier("menu-delay")
     }
 
-    /// One slim line of buttons, for the ring under way or next. Each has a
-    /// 44 pt hit region around a smaller shape.
+    /// One slim line of buttons, for the ring under way or next.
     private func strip(_ ring: RoutineCycle) -> some View {
-        // Under the name when it fits, else from the row's edge, and one
-        // per line at the largest text. At Accessibility L the indented
-        // line ran 0.7 pt past the screen (simulator, 2026-12-21).
-        ViewThatFits(in: .horizontal) {
-            underName(HStack(spacing: 8) { stripButtons(ring) })
-            HStack(spacing: 8) { stripButtons(ring) }
-            VStack(alignment: .leading, spacing: 4) { stripButtons(ring) }
+        RingButtons(
+            id: ids,
+            done: { Task { await model.mark(routine, cycle: ring, .done) } },
+            skip: { Task { await model.mark(routine, cycle: ring, .skipped) } },
+            delay: { actions.delay(ring) }
+        ) {
+            if !stacked { nameMargin }
         }
-    }
-
-    @ViewBuilder
-    private func stripButtons(_ ring: RoutineCycle) -> some View {
-        stripButton("Done", .green, id: "done") { Task { await model.mark(routine, cycle: ring, .done) } }
-        stripButton("Skip", .orange, id: "skip") { Task { await model.mark(routine, cycle: ring, .skipped) } }
-        stripButton("Delay", .blue, id: "delay") { actions.delay(ring) }
-    }
-
-    private func stripButton(_ title: String, _ tint: Color, id: String, action: @escaping () -> Void) -> some View {
-        // Words alone, which a button never trades for its icon. Build 234
-        // showed Done and Skip as icons only on Neb's iPhone (2026-11-21).
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .tint(tint)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityIdentifier(ids(id))
     }
 
     /// What a Done or Skip left, with Undo. A skipped ring's steps fold
@@ -510,27 +484,10 @@ struct AlarmRow: View {
     }
 
     private func markLabel(_ cycle: RoutineCycle, _ outcome: RoutineOutcome) -> some View {
-        HStack {
-            Label(
-                outcome.status == .done ? "Done for \(StepText.when(cycle.at))" : "Skipped \(StepText.when(cycle.at))",
-                systemImage: outcome.status == .done ? "checkmark.circle.fill" : "forward.fill"
-            )
-            .font(.subheadline)
-            .foregroundStyle(outcome.status == .done ? Color.green : Color.orange)
-            // One element. iOS 26.5 read the icon apart, as "Selected" (CI, 2026-11-21).
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(ids("mark"))
-            Spacer()
-            Button {
-                Task { await model.unmark(routine, cycle: cycle) }
-            } label: {
-                Text("Undo").lineLimit(1).fixedSize().frame(minHeight: 44)
-                    .foregroundStyle(Color.accentColor)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier(ids("undo"))
-        }
-        .padding(.leading, 20)
+        let done = outcome.status == .done
+        return RingMark(
+            text: (done ? "Done for " : "Skipped ") + StepText.when(cycle.at), done: done, id: ids,
+            undo: { Task { await model.unmark(routine, cycle: cycle) } })
     }
 
     // MARK: State
@@ -601,12 +558,17 @@ struct AlarmRow: View {
             content
         } else {
             HStack(alignment: .top, spacing: 10) {
-                timeColumn(EmptyView())
-                    .frame(height: 0)
-                    .accessibilityHidden(true)
+                nameMargin
                 content
             }
         }
+    }
+
+    /// As wide as the time column, and empty.
+    private var nameMargin: some View {
+        timeColumn(EmptyView())
+            .frame(height: 0)
+            .accessibilityHidden(true)
     }
 
     private var timeText: String {

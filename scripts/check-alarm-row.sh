@@ -21,8 +21,12 @@
 #       ConflictBox      a clash's own fix, drawn inside the row
 #       ChecklistView    Steps, This Time and Next, a page of its own
 #       CompletionSheet  a step's note, photo, and check-off sheet
+#   - a view delays a ring or a reminder itself (`model.delay(`). The Delay
+#     sheet does, through DelaySubject in App/RingButtons.swift, and so does
+#     ConflictBox. A reminder had a menu of 5 to 60 minutes until 2027-01-02.
 #   - a retired alarm-row view comes back by name: DayRingRow, DayStepRow,
-#     RoutineRow, RingControlRow, StepsToggleRow, or StepRows.
+#     RoutineRow, RingControlRow, StepsToggleRow, StepRows, or the
+#     reminders' own buttons, GoOffButtons and GoOffMark.
 #   - the Agenda (App/DayView.swift) or the Alarms tab
 #     (App/RoutinesView.swift) does not draw its alarms with `AlarmRow(`.
 #   - either of those two files holds a `TimelineView(`. The rows tick each
@@ -34,7 +38,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ALLOWED="ConflictBox ChecklistView CompletionSheet"
-RETIRED="DayRingRow DayStepRow RoutineRow RingControlRow StepsToggleRow StepRows"
+RETIRED="DayRingRow DayStepRow RoutineRow RingControlRow StepsToggleRow StepRows GoOffButtons GoOffMark"
 
 # check_file <file>: print each offending line; exit 1 if any.
 check_file() {
@@ -51,6 +55,8 @@ check_file() {
       }
       if (line ~ /model\.(mark|unmark|completeStep|undoStep|toggleSteps)\(/ && !index(allowed, " " current " "))
         report("a view outside AlarmRow acts on a ring or its steps: draw the alarm with AlarmRow")
+      if (line ~ /model\.delay\(/ && !index(" ConflictBox DelaySubject ", " " current " "))
+        report("a view delays a ring itself: open DelaySheet with a DelaySubject")
     }
     END { exit bad }
   ' "$1"
@@ -114,6 +120,12 @@ self_test() {
   expect 1 "a retired view name is caught" 'struct RoutineRow: View {
     var body: some View { Text("Wake") }
 }'
+  expect 1 "a view with a Delay menu of its own is caught" 'struct NoteRow: View {
+    var body: some View { Button("10 min") { Task { await model.delay(note, of: event, minutes: 10) } } }
+}'
+  expect 0 "the Delay sheet's subject passes" 'struct DelaySubject {
+    func save() { Task { await model.delay(note, of: event, minutes: 10) } }
+}'
   expect 0 "the allowed sheet passes" 'struct CompletionSheet: View {
     func save() { Task { await model.completeStep(routine, cycle: cycle, step: step) } }
 }'
@@ -132,7 +144,7 @@ self_test() {
   if [ "$failures" -ne 0 ]; then
     return 1
   fi
-  echo "check-alarm-row self-test: 11 cases behaved"
+  echo "check-alarm-row self-test: 13 cases behaved"
 }
 
 case "${1:-}" in

@@ -256,7 +256,7 @@ struct RoutinesView: View {
             .sheet(item: $delaying) { delayed in
                 // The alarm as it is now, so a delay saved in the sheet shows in it.
                 if let routine = model.routines.first(where: { $0.id == delayed.routineID }) {
-                    DelaySheet(model: model, routine: routine, cycle: delayed.cycle)
+                    DelaySheet(subject: .ring(delayed.cycle, of: routine, model: model))
                 }
             }
             .navigationDestination(item: $checklist) { routine in

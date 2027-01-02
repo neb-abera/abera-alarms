@@ -20,6 +20,7 @@ struct DayView: View {
     enum DaySheet: Identifiable {
         case edit(Routine)
         case delay(RoutinesView.Delaying)
+        case delayNote(PlannedAlert, EventNotification)
         case step(RoutinesView.StepOpened)
         case travel
         case event(EditRequest)
@@ -30,6 +31,7 @@ struct DayView: View {
             switch self {
             case .edit(let routine): "edit-" + routine.id.uuidString
             case .delay(let delaying): "delay-" + delaying.id
+            case .delayNote(_, let note): "delay-note-" + note.id
             case .step(let opened): "step-" + opened.id
             case .travel: "travel"
             case .event(let request): "event-" + request.id
@@ -166,8 +168,10 @@ struct DayView: View {
                     RoutineEditor(model: model, routine: routine)
                 case .delay(let delaying):
                     if let routine = model.routines.first(where: { $0.id == delaying.routineID }) {
-                        DelaySheet(model: model, routine: routine, cycle: delaying.cycle)
+                        DelaySheet(subject: .ring(delaying.cycle, of: routine, model: model))
                     }
+                case .delayNote(let event, let note):
+                    DelaySheet(subject: .reminder(note, of: event, model: model))
                 case .step(let opened):
                     CompletionSheet(model: model, routine: opened.routine, cycle: opened.cycle, ring: opened.ring)
                 case .travel:
@@ -224,9 +228,10 @@ struct DayView: View {
             .contentShape(Rectangle())
             .onTapGesture { sheet = .edit(routine) }
         case .notification(let event, let note):
-            NotificationRow(model: model, event: event, note: note) {
-                sheet = .event(EditRequest(alert: event, asksLead: false))
-            }
+            NotificationRow(
+                model: model, event: event, note: note,
+                open: { sheet = .event(EditRequest(alert: event, asksLead: false)) },
+                delay: { sheet = .delayNote(event, note) })
         case .event(let event, let allDay):
             // The trip to the day's first event with a place, when Maps cannot work it out, sits above that event.
             if plan.firstPlace?.key == event.key, model.travel.estimates[event.key] == nil,
@@ -262,17 +267,9 @@ struct DayView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { sheet = .event(EditRequest(alert: leave.event, asksLead: false)) }
                 if let note = leave.note {
-                    if note.pending {
-                        GoOffButtons(
-                            id: "note-\(note.key)",
-                            done: { Task { await model.done(note, of: leave.event) } },
-                            delay: { minutes in Task { await model.delay(note, of: leave.event, minutes: minutes) } },
-                            skip: { Task { await model.skip(note, of: leave.event) } })
-                    } else {
-                        GoOffMark(
-                            id: "note-\(note.key)", text: note.skipped ? "Skipped" : "Done", done: !note.skipped,
-                            undo: note.skipped ? { Task { await model.unskip(note, of: leave.event) } } : nil)
-                    }
+                    ReminderActions(
+                        model: model, event: leave.event, note: note,
+                        delay: { sheet = .delayNote(leave.event, note) })
                 }
             }
         }
@@ -330,6 +327,8 @@ struct NotificationRow: View {
     let event: PlannedAlert
     let note: EventNotification
     let open: () -> Void
+    /// Opens the Delay sheet for this reminder.
+    let delay: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -344,19 +343,7 @@ struct NotificationRow: View {
             .accessibilityIdentifier("day-note-\(note.key)")
             .contentShape(Rectangle())
             .onTapGesture(perform: open)
-            if note.pending {
-                GoOffButtons(
-                    id: "note-\(note.key)",
-                    done: { Task { await model.done(note, of: event) } },
-                    delay: { minutes in Task { await model.delay(note, of: event, minutes: minutes) } },
-                    skip: { Task { await model.skip(note, of: event) } })
-            } else if note.skipped {
-                GoOffMark(
-                    id: "note-\(note.key)", text: "Skipped", done: false,
-                    undo: { Task { await model.unskip(note, of: event) } })
-            } else {
-                GoOffMark(id: "note-\(note.key)", text: "Done", done: true)
-            }
+            ReminderActions(model: model, event: event, note: note, delay: delay)
         }
     }
 
@@ -371,6 +358,35 @@ struct NotificationRow: View {
         }
         return text
     }
+}
+
+/// Done, Skip, and Delay for one reminder, its get-ready alarm, or the time
+/// to leave, or the mark one of them left.
+struct ReminderActions: View {
+    @Bindable var model: AppModel
+    let event: PlannedAlert
+    let note: EventNotification
+    let delay: () -> Void
+
+    var body: some View {
+        if note.pending {
+            RingButtons(
+                id: ids,
+                done: { Task { await model.done(note, of: event) } },
+                skip: { Task { await model.skip(note, of: event) } },
+                delay: delay
+            ) {
+                // With the 10 beside it, the 108 the event's words start at.
+                Color.clear.frame(width: 98, height: 0)
+            }
+        } else {
+            RingMark(
+                text: note.skipped ? "Skipped" : "Done", done: !note.skipped, id: ids, leading: 108,
+                undo: note.skipped ? { Task { await model.unskip(note, of: event) } } : nil)
+        }
+    }
+
+    private func ids(_ what: String) -> String { "note-\(note.key)-\(what)" }
 }
 
 /// The eight days the Day tab lists, as chips.
@@ -814,78 +830,6 @@ extension AgendaLine where Trailing == EmptyView {
         self.init(
             at: at, timeText: timeText, symbol: symbol, tint: tint, title: title, detail: detail, struck: struck,
             dimmed: dimmed, trailing: { EmptyView() })
-    }
-}
-
-/// Done, Delay, and Skip: the same three buttons under an alarm's ring and
-/// under an event's reminder. Neb asked on 2026-12-17 for alarms and events
-/// to share one design.
-struct GoOffButtons: View {
-    let id: String
-    let done: () -> Void
-    let delay: (Int) -> Void
-    /// "Other…" in the Delay menu, for any number of minutes. Nil hides it.
-    var otherDelay: (() -> Void)?
-    let skip: () -> Void
-
-    static let delays = [5, 10, 15, 30, 60]
-
-    var body: some View {
-        // Beside the time column when it fits, under it at a large text
-        // size, and one per line at the largest.
-        ViewThatFits(in: .horizontal) {
-            HStack { buttons }.padding(.leading, 108)
-            HStack { buttons }
-            VStack(alignment: .leading, spacing: 8) { buttons }
-        }
-        .buttonStyle(.bordered)
-        .font(.subheadline.weight(.semibold))
-    }
-
-    @ViewBuilder private var buttons: some View {
-        Button(action: done) { Text("Done").lineLimit(1).fixedSize() }
-            .tint(.green)
-            .accessibilityIdentifier("\(id)-done")
-        Button(action: skip) { Text("Skip").lineLimit(1).fixedSize() }
-            .tint(.orange)
-            .accessibilityIdentifier("\(id)-skip")
-        Menu {
-            ForEach(Self.delays, id: \.self) { minutes in
-                Button("\(minutes) min") { delay(minutes) }
-            }
-            if let otherDelay {
-                Button("Other…", action: otherDelay)
-            }
-        } label: {
-            Text("Delay").lineLimit(1).fixedSize()
-        }
-        .tint(.blue)
-        .accessibilityIdentifier("\(id)-delay")
-    }
-}
-
-/// What a Done or Skip left, with Undo: the same under a ring and a reminder.
-struct GoOffMark: View {
-    let id: String
-    let text: String
-    let done: Bool
-    var undo: (() -> Void)?
-
-    var body: some View {
-        HStack {
-            Label(text, systemImage: done ? "checkmark.circle.fill" : "forward.fill")
-                .font(.subheadline)
-                .foregroundStyle(done ? Color.green : Color.orange)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("\(id)-mark")
-            Spacer()
-            if let undo {
-                Button("Undo", action: undo)
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("\(id)-undo")
-            }
-        }
-        .padding(.leading, 108)
     }
 }
 

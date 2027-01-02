@@ -227,14 +227,22 @@ final class DayUITests: AlarmsUITestCase {
         let app = launch("-demo-day", tab: "Agenda")
         let hour = any(app, "day-note-dentist#60")
         XCTAssertTrue(revealRow(hour, in: app), app.debugDescription)
-        // Delay moves it 10 minutes, and says from when. The buttons sit
+        // Delay opens the same sheet an alarm's Delay does, with a number to
+        // type. It moves the reminder 10 minutes, and says from when. The buttons sit
         // under the row's text, so scroll to the button itself.
         let delay = app.buttons["note-dentist#60-delay"]
         scrollTo(delay, in: app, fast: false)
         delay.tap()
-        let ten = app.buttons["10 min"]
-        XCTAssertTrue(ten.waitForExistence(timeout: 5), app.debugDescription)
-        ten.tap()
+        let field = app.textFields["delay-span-amount"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+        keep(app, "Delay on a reminder")
+        // Dentist starts 60 minutes after this reminder and ends 60 after that.
+        replace(field, with: "180", in: app)
+        XCTAssertTrue(any(app, "delay-problem").waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["delay-save"].isEnabled)
+        replace(field, with: "10", in: app)
+        XCTAssertTrue(any(app, "delay-preview").waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["delay-save"].tap()
         // The delay moves the reminder 10 minutes later, below the Leave
         // row, and the list may not have built it there: scroll to it again
         // (simulator, 2026-12-21).

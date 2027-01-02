@@ -262,7 +262,8 @@ public enum Reconciler {
         var seen = Set<UUID>()
         var rings: [(alert: PlannedAlert, key: String, at: Date, kind: EventNotification.Kind)] = []
         for alert in state.alerts
-        where alert.type != AlertType.none && !alert.skipped && !alert.muted && alert.startsAt > now {
+        // Until the event ends: a reminder delayed past the start still rings.
+        where alert.type != AlertType.none && !alert.skipped && !alert.muted && alert.isListed(at: now) {
             // An event acknowledged as a whole rings none of its notifications.
             if alert.acknowledged || acknowledgedHere.contains(alert.key) { continue }
             for note in alert.notifications(trip: trips[alert.key], settings: state.phone)
