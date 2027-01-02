@@ -715,11 +715,13 @@ public actor AlarmSync {
     }
 
     /// The ringing routine alarms whose current ring abera.tech lists as
-    /// acknowledged: in a browser, in Pushover, or on another phone.
+    /// acknowledged: in a browser, in Pushover, or on another phone. One
+    /// marked Done or Skipped stops too, before abera.tech hears of the mark.
     static func acknowledgedElsewhere(
         _ state: AlertsState, ringing: Set<UUID>, ledger: [UUID: DesiredAlarm], at: Date, calendar: Calendar
     ) -> [UUID] {
         let acknowledged = Set(state.routineRings.filter(\.acknowledged).map(\.key))
+            .union(state.answeredByOutcome().rings)
         guard !acknowledged.isEmpty else { return [] }
         let window = TimeInterval(state.stopAfterMinutes * 60)
         return ringing.sorted { $0.uuidString < $1.uuidString }.filter { id in

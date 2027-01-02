@@ -242,13 +242,8 @@ extension RoutineCycle {
         if let open = candidates.first { return open }
         guard let next else { return current }
         // The next ring settled ahead (Done or Skipped at 06:40 for 07:00):
-        // the one after it.
-        if next.isSettled(in: state, acknowledgedHere: acknowledgedHere, now: now), routine.repeats,
-            let after = around(routine, now: next.at, calendar: calendar).next
-        {
-            return after
-        }
-        return next
+        // the first one after it with no mark.
+        return coming(routine, in: state, now: now, calendar: calendar).open ?? next
     }
 
     /// The same with no outcomes or check-offs, as before either existed.

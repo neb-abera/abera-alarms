@@ -31,9 +31,9 @@ public enum AlarmList {
         }
     }
 
-    /// The ring that has rung and still has steps to clear: not skipped,
-    /// and not every step checked off. Its steps ring for up to the stop
-    /// window after the last one. Nil once nothing is left, and for an
+    /// The ring that has rung and still has something to clear: not
+    /// skipped, and not every step checked off, or with no steps not yet
+    /// stopped. Its steps ring for up to the stop window after the last one. Nil once nothing is left, and for an
     /// alarm that is off. On 2026-11-22 Neb stopped the 21:30 night
     /// routine and the list moved it to Tuesday's ring while its steps
     /// were still to ring. He said the alarm should not move to its next
@@ -41,7 +41,7 @@ public enum AlarmList {
     public static func underWay(_ routine: Routine, in state: AlertsState, now: Date, calendar: Calendar)
         -> RoutineCycle?
     {
-        guard routine.enabled, !routine.steps.isEmpty else { return nil }
+        guard routine.enabled else { return nil }
         let window = TimeInterval(state.stopAfterMinutes * 60)
         guard let cycle = RoutineCycle.shown(routine, in: state, now: now, window: window, calendar: calendar),
             cycle.at <= now, !cycle.isSettled(in: state, now: now)
@@ -92,8 +92,8 @@ public enum AlarmList {
         }
     }
 
-    /// The rings that show Done, Skip, and Delay as buttons: each ring that
-    /// has rung with steps left, and the one ring, of any alarm, that rings
+    /// The rings that show Done, Skip, and Delay as buttons: each ring under
+    /// way (`underWay`), and the one ring, of any alarm, that rings
     /// next with nothing marked on it. Every other ring offers them in its
     /// menu. Neb chose this on 2026-12-21 (option C): one tap for the alarm
     /// that matters now, and one line for each other alarm.
@@ -107,15 +107,10 @@ public enum AlarmList {
                 keys.insert(cycle.key)
             }
             // A ring already marked hands the buttons to the ring after it.
-            var from = now
-            for _ in 0..<4 {
-                guard let cycle = RoutineCycle.around(routine, now: from, calendar: calendar).next, cycle.at > from
-                else { break }
-                if cycle.outcome(in: state) == nil {
-                    if next.map({ cycle.at < $0.at }) ?? true { next = cycle }
-                    break
-                }
-                from = cycle.at
+            if let cycle = RoutineCycle.coming(routine, in: state, now: now, calendar: calendar).open,
+                next.map({ cycle.at < $0.at }) ?? true
+            {
+                next = cycle
             }
         }
         if let next { keys.insert(next.key) }

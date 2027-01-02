@@ -139,13 +139,6 @@ import Testing
         #expect(AlarmList.underWay(tuesday, in: gone, now: now, calendar: calendar) == nil)
     }
 
-    @Test func aRungAlarmWithoutStepsMovesOnAtOnce() {
-        var plain = routine(6, "plain", 21, 30, days: [1, 2, 3, 4, 5, 6, 7])
-        plain.steps = []
-        let state = AlertsState(routines: [plain])
-        #expect(AlarmList.underWay(plain, in: state, now: at(21, 31, day: 22), calendar: calendar) == nil)
-    }
-
     @Test func aRingTimeNamesItsDay() {
         let now = at(21, 36, day: 22)
         #expect(RingDay.word(at(21, 31, day: 22), now: now, calendar: calendar) == "today, Sun 22 Nov")
