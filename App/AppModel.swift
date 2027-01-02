@@ -392,8 +392,17 @@ final class AppModel {
 
     /// The reminder rings again `minutes` after it would have.
     func delay(_ note: EventNotification, of alert: PlannedAlert, minutes: Int) async {
+        await move(note, of: alert, minutes: minutes, to: note.delayed(by: minutes, now: Date()))
+    }
+
+    /// The reminder rings at its own time again.
+    func undelay(_ note: EventNotification, of alert: PlannedAlert) async {
+        await move(note, of: alert, minutes: 1, to: note.alertAt)
+    }
+
+    /// abera.tech goes by `to`. `minutes` is for a server from before it.
+    private func move(_ note: EventNotification, of alert: PlannedAlert, minutes: Int, to: Date) async {
         let key = note.key
-        let to = max(Date(), note.ringsAt).addingTimeInterval(TimeInterval(minutes * 60))
         await edit("The delay of \(alert.title)", { state in Self.noting(key, in: state) { $0.delayedTo = to } }) {
             client throws(APIError) in try await client.delayNotification(key: key, minutes: minutes, until: to)
         }

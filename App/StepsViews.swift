@@ -268,21 +268,16 @@ struct EveryDaysField: View {
     }
 }
 
-/// Delay one ring of an alarm, and its steps, by a typed number and a unit
-/// from the time it rings now: up to 7 days in all. The presets delay in
-/// one tap. Neb asked on 2026-11-26 for a number and a unit, after the
-/// menu stopped at 3 hours.
+/// Delay one ring of an alarm, or one reminder of an event, by a typed
+/// number and a unit from the time it rings now. The presets delay in one
+/// tap. Neb asked on 2026-11-26 for a number and a unit, after the menu
+/// stopped at 3 hours.
 struct DelaySheet: View {
-    @Bindable var model: AppModel
-    let routine: Routine
-    let cycle: RoutineCycle
+    let subject: DelaySubject
     @Environment(\.dismiss) var dismiss
     @State var span = TimeSpan(30, .minutes)
 
-    private var already: Int { cycle.delay(in: routine) ?? 0 }
-    private var planned: Date { cycle.at.addingTimeInterval(-TimeInterval(already * 60)) }
-    private var total: Int { RoutineDelay.total(adding: span.minutes, to: already) }
-    private var problem: String? { RoutineDelay.problem(adding: span.minutes, to: already) }
+    private var problem: String? { subject.problem(span.minutes) }
 
     var body: some View {
         NavigationStack {
@@ -295,35 +290,33 @@ struct DelaySheet: View {
                             .foregroundStyle(.red)
                             .accessibilityIdentifier("delay-problem")
                     } else {
-                        Text(preview)
+                        Text(subject.preview(span.minutes))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("delay-preview")
                     }
                 } footer: {
-                    Text(
-                        "Counts from \(StepText.on(cycle.at, now: Date())), when it rings now. "
-                            + "Planned for \(StepText.on(planned, now: Date())). At most 7 days after that."
-                    )
+                    Text(subject.footer)
                 }
                 Section("In one tap") {
-                    ForEach(StepText.delayChoices, id: \.self) { minutes in
+                    ForEach(subject.choices, id: \.self) { minutes in
                         Button("Delay \(RoutineDelay.words(minutes))") { save(minutes) }
-                            .disabled(RoutineDelay.problem(adding: minutes, to: already) != nil)
+                            .disabled(subject.problem(minutes) != nil)
                             .accessibilityIdentifier("delay-\(minutes)")
                     }
                 }
-                if already > 0 {
+                if let planned = subject.planned {
                     Section {
-                        Button("Ring at \(StepText.clock(planned)) as planned", systemImage: "arrow.uturn.backward") {
-                            Task { await model.undelay(routine, cycle: cycle) }
+                        Button("Ring at \(StepText.clock(planned.at)) as planned", systemImage: "arrow.uturn.backward")
+                        {
+                            planned.restore()
                             dismiss()
                         }
                         .accessibilityIdentifier("delay-clear")
                     }
                 }
             }
-            .navigationTitle("Delay \(routine.label)")
+            .navigationTitle("Delay \(subject.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -339,18 +332,9 @@ struct DelaySheet: View {
         }
     }
 
-    /// "Rings today, Thu 26 Nov at 14:00, and its 4 steps after it."
-    private var preview: String {
-        let at = planned.addingTimeInterval(TimeInterval(total * 60))
-        let steps = cycle.steps.count
-        let tail = steps == 0 ? "" : steps == 1 ? ", and its step after it" : ", and its \(steps) steps after it"
-        return "Rings \(StepText.on(at, now: Date()))\(tail)."
-    }
-
     private func save(_ minutes: Int) {
-        guard RoutineDelay.problem(adding: minutes, to: already) == nil else { return }
-        let total = RoutineDelay.total(adding: minutes, to: already)
-        Task { await model.delay(routine, cycle: cycle, minutes: total) }
+        guard subject.problem(minutes) == nil else { return }
+        subject.save(minutes)
         dismiss()
     }
 }
